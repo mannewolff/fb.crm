@@ -1654,6 +1654,21 @@ describe('AngebotPage — das Storno (Issue #340, Plan #332, E2, E9, E13)', () =
     expect(angaben().queryByText('Stornogrund')).not.toBeInTheDocument();
   });
 
+  it('fuehrt im Stornodialog das Feld „Grund (freiwillig)" mit der Grenze von 2000 Zeichen', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({ ...LEERE_BEREICHE, 'GET /api/angebote/9': json(200, ANGEBOT) });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+    await nutzer.click(aktionen().getByRole('button', { name: 'Stornieren' }));
+    const dialog = within(await screen.findByRole('dialog'));
+
+    expect(dialog.getByRole('textbox', { name: 'Grund (freiwillig)' })).toHaveAttribute(
+      'maxLength',
+      '2000',
+    );
+  });
+
   it('Szenario: Storno zurücknehmen', async () => {
     const nutzer = userEvent.setup();
     const fetchMock = fetchNachPfad({

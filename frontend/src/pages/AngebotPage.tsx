@@ -7,7 +7,6 @@ import DialogContent from '@mui/material/DialogContent';
 import DialogContentText from '@mui/material/DialogContentText';
 import DialogTitle from '@mui/material/DialogTitle';
 import Link from '@mui/material/Link';
-import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import {
   IconArrowBackUp,
@@ -50,6 +49,7 @@ import KupferTaste from '../components/KupferTaste';
 import Monatswahl, { monatOderKeiner, monatswahlWert } from '../components/Monatswahl';
 import { EINHEIT_WORT, MODUS_WORT } from '../components/Positionsmaske';
 import RechnungszustandChip from '../components/RechnungszustandChip';
+import StornogrundFeld from '../components/StornogrundFeld';
 import StorniertChip from '../components/StorniertChip';
 import Tafel, { type TafelSpalte } from '../components/Tafel';
 import Ueberschreitungshinweis from '../components/Ueberschreitungshinweis';
@@ -263,9 +263,6 @@ const STORNIEREN = 'Stornieren';
 /** Der Satz der Rueckfrage: was das Storno bewirkt, und dass es sich zuruecknehmen laesst. */
 const STORNO_FRAGE =
   'Das Angebot zählt danach weder im Forecast noch unter „Angebote in Arbeit“. Es bleibt mit Positionen, Kommentaren und Anlagen nachlesbar, und das Storno lässt sich zurücknehmen.';
-
-/** Die hoechste Laenge des Grundes — dieselbe wie im Server (`AngebotStornoRequest`, E4). */
-const GRUND_LAENGE = 2000;
 
 /** Was die Ansicht gerade weiss. */
 type Stand =
@@ -628,15 +625,7 @@ function Stornodialog({
       <DialogTitle id={titelId}>{STORNIEREN}</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
         <DialogContentText>{STORNO_FRAGE}</DialogContentText>
-        <TextField
-          label="Grund (freiwillig)"
-          value={grund}
-          onChange={(ereignis) => {
-            setzeGrund(ereignis.target.value);
-          }}
-          fullWidth
-          slotProps={{ inputLabel: { shrink: true }, htmlInput: { maxLength: GRUND_LAENGE } }}
-        />
+        <StornogrundFeld wert={grund} setzeWert={setzeGrund} />
       </DialogContent>
       <DialogActions sx={{ padding: '4px 24px 20px', gap: '10px' }}>
         <WeicheTaste onClick={onEnde}>Abbrechen</WeicheTaste>
