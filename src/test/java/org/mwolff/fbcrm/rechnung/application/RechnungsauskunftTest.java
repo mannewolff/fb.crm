@@ -1319,4 +1319,110 @@ class RechnungsauskunftTest {
         .isEqualTo(ueberDieMonate.brutto())
         .isEqualTo(new BigDecimal("1547.40"));
   }
+
+  /* Ursprung ueber 10 Tage Beratung zu 7 % am gegebenen Tag, storniert, samt Stornorechnung. */
+  private static List<Rechnung> stornoPaar(
+      final LocalDate ursprungDatum, final LocalDate stornoDatum) {
+    final Rechnung storniert =
+        Rechnungsdoppel.gestellt(
+                1L,
+                Rechnungsdoppel.ANGEBOT,
+                "R26-0001",
+                List.of(Rechnungsdoppel.beratung("10.00")),
+                ursprungDatum)
+            .storniert("Falscher Kunde", Rechnungsdoppel.ANGELEGT);
+    return List.of(
+        storniert,
+        Rechnung.stornorechnungZu(
+            storniert,
+            "R26-0002",
+            stornoDatum,
+            Rechnungsdoppel.EMPFAENGER_KOPIE,
+            Rechnungsdoppel.ABSENDER_KOPIE,
+            Rechnungsdoppel.ANGELEGT));
+  }
+
+  @Test
+  void gestellte_withUrsprungAndStornorechnungInTheSameMonat_thenTheyCancelOutAndCountTwice() {
+    // Given — Ursprung und Stornorechnung beide im Oktober (Plan #514, E2; #509, Kriterium 16).
+    gegebenerAktuellerSatz("19.00");
+    when(rechnungen.findAlle()).thenReturn(stornoPaar(ERSTER_OKTOBER, ERSTER_OKTOBER.plusDays(5)));
+
+    // When
+    final Gestellte gestellte = auskunft.gestellte();
+
+    // Then — die Betraege heben sich auf, gezaehlt werden zwei Rechnungen, offen ist keine; ohne
+    //         offene Rechnung wird nach Angeboten und Firmen gar nicht gefragt.
+    assertThat(gestellte.jeMonat())
+        .containsOnly(
+            Map.entry(
+                OKTOBER,
+                new Monatsabrechnung(
+                    new BigDecimal("0.00"), new BigDecimal("0.00"), 2, new BigDecimal("0.00"), 0)));
+    assertThat(gestellte.offene()).isEmpty();
+    assertThat(gestellte.mengenJePosition()).isEmpty();
+    verifyNoInteractions(angebote, firmen);
+  }
+
+  @Test
+  void gestellte_withAStornorechnungAloneInItsMonat_thenThatMonatCarriesTheMinus() {
+    // Given — Ursprung im September, Stornorechnung im Oktober, sonst nichts (#509, Kriterien 16
+    //         und 17).
+    gegebenerAktuellerSatz("19.00");
+    when(rechnungen.findAlle()).thenReturn(stornoPaar(LETZTER_SEPTEMBER, ERSTER_OKTOBER));
+
+    // When
+    final Gestellte gestellte = auskunft.gestellte();
+
+    // Then — der September behaelt sein Plus, der Oktober traegt das Minus; in „Offen" keine.
+    assertThat(gestellte.jeMonat().get(SEPTEMBER))
+        .isEqualTo(
+            new Monatsabrechnung(
+                new BigDecimal("1000.00"),
+                new BigDecimal("1070.00"),
+                1,
+                new BigDecimal("0.00"),
+                0));
+    assertThat(gestellte.jeMonat().get(OKTOBER))
+        .isEqualTo(
+            new Monatsabrechnung(
+                new BigDecimal("-1000.00"),
+                new BigDecimal("-1070.00"),
+                1,
+                new BigDecimal("0.00"),
+                0));
+    assertThat(gestellte.offene()).isEmpty();
+  }
+
+  @Test
+  void gestellteRechnungen_withAStorno_thenBothStandAsLinesAndTheStornorechnungWithMinus() {
+    // Given — Ursprung im September, Stornorechnung im Oktober (#509, Kriterium 18).
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    when(rechnungen.findAlle()).thenReturn(stornoPaar(LETZTER_SEPTEMBER, ERSTER_OKTOBER));
+
+    // When
+    final List<GestellteRechnung> zeilen = auskunft.gestellteRechnungen();
+
+    // Then — beide als Zeile, jede mit ihrem Zustand und dem festgeschriebenen Satz des Ursprungs.
+    final BigDecimal sieben = new BigDecimal("7.00");
+    assertThat(zeilen)
+        .containsExactlyInAnyOrder(
+            new GestellteRechnung(
+                LETZTER_SEPTEMBER,
+                new BigDecimal("1000.00"),
+                new BigDecimal("1070.00"),
+                sieben,
+                Rechnungszustand.STORNIERT,
+                Rechnungsdoppel.FIRMA,
+                Rechnungsdoppel.FIRMENNAME),
+            new GestellteRechnung(
+                ERSTER_OKTOBER,
+                new BigDecimal("-1000.00"),
+                new BigDecimal("-1070.00"),
+                sieben,
+                Rechnungszustand.STORNORECHNUNG,
+                Rechnungsdoppel.FIRMA,
+                Rechnungsdoppel.FIRMENNAME));
+  }
 }

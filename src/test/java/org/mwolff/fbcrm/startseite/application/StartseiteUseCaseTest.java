@@ -1143,4 +1143,111 @@ class StartseiteUseCaseTest {
     assertThatThrownBy(() -> offene.rechnungen().clear())
         .isInstanceOf(UnsupportedOperationException.class);
   }
+
+  /*
+   * Was die Rechnungsauskunft nach einem Storno liefert (Plan #514, E2; belegt in
+   * RechnungsauskunftTest): Die stornierte Rechnung zaehlt im Monat ihres Datums mit Plus, die
+   * Stornorechnung im Monat ihres Datums mit Minus, jede als eine Rechnung und keine als offen.
+   * Die Liste der offenen Rechnungen nennt keine von beiden.
+   */
+  private void gegebenEinStorno(final Map<YearMonth, Monatsabrechnung> jeMonat) {
+    when(uebersicht.angebote(Angebotsauswahl.alle())).thenReturn(List.of());
+    when(arbeitszeit.alleAngefallen()).thenReturn(Map.of());
+    when(arbeitszeit.monateMitEintragImZeitraum(ANFANG_LETZTES_JAHR, ENDE_DIESES_JAHR))
+        .thenReturn(Set.of());
+    when(rechnungen.gestellte()).thenReturn(new Gestellte(jeMonat, Map.of(), List.of()));
+  }
+
+  @Test
+  void stand_withAStornoInALaterMonat_thenMaerzKeepsTheNettoAndMaiShowsTheMinus() {
+    // Given — Szenario „Storno in einem spaeteren Monat": Rechnung im Maerz, Storno im Mai
+    //         (#509, Kriterien 16 und 17).
+    final YearMonth mai = YearMonth.of(2026, 5);
+    final Monatsabrechnung maerz =
+        new Monatsabrechnung(
+            new BigDecimal("1000.00"), new BigDecimal("1190.00"), 1, NICHTS_OFFEN, 0);
+    final Monatsabrechnung storno =
+        new Monatsabrechnung(
+            new BigDecimal("-1000.00"), new BigDecimal("-1190.00"), 1, NICHTS_OFFEN, 0);
+    gegebenEinStorno(Map.of(MAERZ, maerz, mai, storno));
+    final Zeitraum.Jahr jahr = new Zeitraum.Jahr(DIESES_JAHR);
+    when(arbeitszeit.alleImZeitraum(jahr.von(), jahr.bis())).thenReturn(Map.of());
+
+    // When
+    final Startseitenstand stand = useCase.stand(Optional.of(jahr));
+
+    // Then — der Maerz zeigt die 1.000,00 € weiter, der Mai −1.000,00 €; im Jahr zaehlen zwei
+    //         Rechnungen, die Summe ist null, und in „Offen" steht keine.
+    assertThat(stand.abgerechnet().monate())
+        .containsExactly(new Abrechnungsmonat(MAERZ, maerz), new Abrechnungsmonat(mai, storno));
+    assertThat(stand.abgerechnet().summe().netto()).isEqualByComparingTo("0.00");
+    assertThat(stand.abgerechnet().summe().brutto()).isEqualByComparingTo("0.00");
+    assertThat(stand.abgerechnet().summe().anzahl()).isEqualTo(2);
+    assertThat(stand.abgerechnet().summe().offenNetto()).isEqualByComparingTo("0.00");
+    assertThat(stand.abgerechnet().summe().offenAnzahl()).isZero();
+    // Und die Rechnung steht nicht mehr unter „Offene Rechnungen".
+    assertThat(stand.offeneRechnungen().anzahl()).isZero();
+    assertThat(stand.offeneRechnungen().netto()).isEqualByComparingTo("0.00");
+    assertThat(stand.offeneRechnungen().rechnungen()).isEmpty();
+  }
+
+  @Test
+  void stand_withAMonatHoldingOnlyAStornorechnung_thenAbgerechnetIsNegative() {
+    // Given — der Mai allein gewaehlt; in ihm steht nur die Stornorechnung (#509, Kriterium 16).
+    final YearMonth mai = YearMonth.of(2026, 5);
+    gegebenEinStorno(
+        Map.of(
+            MAERZ,
+            new Monatsabrechnung(
+                new BigDecimal("1000.00"), new BigDecimal("1190.00"), 1, NICHTS_OFFEN, 0),
+            mai,
+            new Monatsabrechnung(
+                new BigDecimal("-1000.00"), new BigDecimal("-1190.00"), 1, NICHTS_OFFEN, 0)));
+    when(arbeitszeit.alleImZeitraum(mai.atDay(1), mai.atEndOfMonth())).thenReturn(Map.of());
+
+    // When
+    final Startseitenstand stand = useCase.stand(Optional.of(new Zeitraum.Monat(mai)));
+
+    // Then — der Monat der Stornorechnung ist waehlbar und zeigt das Minus als eine Rechnung.
+    assertThat(stand.zeitraum()).isEqualTo(new Zeitraum.Monat(mai));
+    assertThat(stand.abgerechnet().summe().netto()).isEqualByComparingTo("-1000.00");
+    assertThat(stand.abgerechnet().summe().anzahl()).isEqualTo(1);
+  }
+
+  @Test
+  void stand_withUrsprungAndStornorechnungInTheSameMonat_thenTheyCancelOutButCountAsTwo() {
+    // Given — beide im Maerz; die Auskunft summiert sie im Monat (#509, Kriterium 16).
+    final Monatsabrechnung maerz =
+        new Monatsabrechnung(new BigDecimal("0.00"), new BigDecimal("0.00"), 2, NICHTS_OFFEN, 0);
+    gegebenEinStorno(Map.of(MAERZ, maerz));
+    final Zeitraum.Jahr jahr = new Zeitraum.Jahr(DIESES_JAHR);
+    when(arbeitszeit.alleImZeitraum(jahr.von(), jahr.bis())).thenReturn(Map.of());
+
+    // When
+    final Startseitenstand stand = useCase.stand(Optional.of(jahr));
+
+    // Then — der Maerz steht als Monat mit zwei Rechnungen und null Euro.
+    assertThat(stand.abgerechnet().monate()).containsExactly(new Abrechnungsmonat(MAERZ, maerz));
+    assertThat(stand.abgerechnet().summe().anzahl()).isEqualTo(2);
+    assertThat(stand.abgerechnet().summe().netto()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void stand_afterAStornoNichtAbgerechnetShowsTheMengenAgain() {
+    // Given — 20 h erfasst; eine Rechnung ueber 20 h ist storniert. Die Auskunft zaehlt weder sie
+    //         noch ihre Stornorechnung in den Mengen (Plan #514, E3; belegt in
+    //         RechnungsauskunftTest) und nennt darum keine gestellte Menge (#509, Kriterium 13).
+    gegebenImOktober(
+        List.of(angebot(1L, Angebotsstatus.ERLEDIGT, List.of(BERATUNG))),
+        Map.of(BERATUNG_ID, new BigDecimal("20.00")),
+        Map.of(),
+        Map.of());
+
+    // When
+    final Startseitenstand stand = useCase.stand(IM_OKTOBER);
+
+    // Then — die 20 h zu 100,00 € sind wieder „noch nicht abgerechnet".
+    assertThat(stand.nichtAbgerechnet().betrag()).isEqualByComparingTo("2000.00");
+    assertThat(stand.nichtAbgerechnet().anteile()).hasSize(1);
+  }
 }

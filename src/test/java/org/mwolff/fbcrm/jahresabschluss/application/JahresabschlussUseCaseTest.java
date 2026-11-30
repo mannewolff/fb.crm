@@ -10,6 +10,8 @@ import static org.mwolff.fbcrm.rechnung.domain.Rechnungszustand.ABGESCHRIEBEN;
 import static org.mwolff.fbcrm.rechnung.domain.Rechnungszustand.BEZAHLT;
 import static org.mwolff.fbcrm.rechnung.domain.Rechnungszustand.ENTWURF;
 import static org.mwolff.fbcrm.rechnung.domain.Rechnungszustand.GESTELLT;
+import static org.mwolff.fbcrm.rechnung.domain.Rechnungszustand.STORNIERT;
+import static org.mwolff.fbcrm.rechnung.domain.Rechnungszustand.STORNORECHNUNG;
 
 import java.math.BigDecimal;
 import java.time.Clock;
@@ -57,7 +59,13 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  * <p>Die Statusmengen ({@code Angebotsblick}), die Prozentrundung ({@code Quote}), die Gruppierung
  * je Steuersatz ({@code Steuerblick}) und die je Firma ({@code Kundenblick}) werden hier
  * mitgeprueft: Sie sind paket-privat und keine eigene Zusage. Allein das Storno an den Mengen von
- * {@code Angebotsblick} steht zusaetzlich in {@code AngebotsblickTest} (#330, Kriterium 11).
+ * {@code Angebotsblick} steht zusaetzlich in {@code AngebotsblickTest} (#330, Kriterium 11), der
+ * Anteil je Kunde ohne positive Einnahmen in {@code KundenblickTest} (Plan #514, E17).
+ *
+ * <p><b>Das Storno</b> (Plan #514, E2): Die stornierte Rechnung und die Stornorechnung kommen als
+ * gestellte Rechnungen aus der Auskunft, die Stornorechnung mit Minus. Sie zaehlen je im Jahr ihres
+ * Datums in Einnahmen, Steuer, Kunden, Jahresliste und „Gestellt", keine als offen oder
+ * abgeschrieben (#509, Kriterien 18, 24 und 25).
  *
  * <p>Die Uhr steht fest auf dem 31. Dezember 2026 um 23:30 UTC. In der Geschaeftszone ist das schon
  * der 1. Januar 2027, 00:30 Uhr — das laufende Jahr ist darum 2027 und nicht 2026. Am Nullmeridian
@@ -902,5 +910,172 @@ class JahresabschlussUseCaseTest {
     assertThat(useCase.abschluss(Year.of(2025)).arbeitszeit())
         .isEqualTo(
             new Jahresarbeitszeit(new BigDecimal("8.00"), BigDecimal.ZERO, new BigDecimal("0.00")));
+  }
+
+  @Test
+  void abschluss_whenAStornorechnungFallsInTheYear_thenItCountsWithMinusEverywhere() {
+    // Given — 2025: zwei Rechnungen an Adler (19 % und 7 %), dazu die Stornorechnung an Birke zu
+    //         einer Rechnung aus 2024 (Plan #514, E2; #509, Kriterium 18).
+    gegeben(
+        List.of(
+            rechnung(LocalDate.of(2025, 2, 1), "2000.00", "2380.00", "19.00", GESTELLT),
+            rechnung(LocalDate.of(2025, 3, 1), "500.00", "535.00", "7.00", BEZAHLT),
+            new GestellteRechnung(
+                LocalDate.of(2024, 11, 3),
+                new BigDecimal("1000.00"),
+                new BigDecimal("1190.00"),
+                new BigDecimal("19.00"),
+                STORNIERT,
+                7L,
+                "Birke GmbH"),
+            new GestellteRechnung(
+                LocalDate.of(2025, 5, 12),
+                new BigDecimal("-1000.00"),
+                new BigDecimal("-1190.00"),
+                new BigDecimal("19.00"),
+                STORNORECHNUNG,
+                7L,
+                "Birke GmbH")),
+        List.of());
+
+    // When
+    final Jahresabschluss abschluss = useCase.abschluss(Year.of(2025));
+
+    // Then — Einnahmen netto, brutto und Umsatzsteuer tragen das Minus der Stornorechnung.
+    assertThat(abschluss.einnahmen())
+        .isEqualTo(
+            new Einnahmen(
+                new BigDecimal("1500.00"), new BigDecimal("1725.00"), new BigDecimal("225.00")));
+    // Die Zeile zu 19 % traegt 2.000 − 1.000 netto und 380 − 190 Umsatzsteuer.
+    assertThat(abschluss.steuerzeilen())
+        .extracting(Steuerzeile::satz, Steuerzeile::netto, Steuerzeile::umsatzsteuer)
+        .containsExactly(
+            tuple(new BigDecimal("7.00"), new BigDecimal("500.00"), new BigDecimal("35.00")),
+            tuple(new BigDecimal("19.00"), new BigDecimal("1000.00"), new BigDecimal("190.00")));
+    // Birke steht mit Minus und negativem Anteil, Adler mit mehr als 100 % (E17).
+    assertThat(abschluss.kunden())
+        .containsExactly(
+            new Kundenzeile(ADLER, new BigDecimal("2500.00"), new BigDecimal("166.7")),
+            new Kundenzeile("Birke GmbH", new BigDecimal("-1000.00"), new BigDecimal("-66.7")));
+  }
+
+  @Test
+  void abschluss_whenAStornorechnungFallsInTheYear_thenTheErloesJeStundeCountsItWithMinus() {
+    // Given — 2025: 3.000 € gestellt und eine Stornorechnung ueber −1.000 €; 8 Kundenstunden
+    //         (#509, Kriterium 24).
+    gegeben(
+        List.of(
+            rechnung(LocalDate.of(2025, 2, 1), "3000.00", "3570.00", "19.00", BEZAHLT),
+            rechnung(LocalDate.of(2025, 6, 1), "-1000.00", "-1190.00", "19.00", STORNORECHNUNG)),
+        List.of(
+            angebot(LocalDate.of(2025, 1, 1), Angebotsstatus.BESTELLT, position(11, "8", "100"))));
+    stunden2025(Map.of(11L, new BigDecimal("8.00")));
+
+    // When / Then — 2.000,00 € ÷ 8 h = 250,00 €; die Stunden aendert das Storno nicht.
+    assertThat(useCase.abschluss(Year.of(2025)).arbeitszeit())
+        .isEqualTo(
+            new Jahresarbeitszeit(
+                new BigDecimal("8.00"), BigDecimal.ZERO, new BigDecimal("250.00")));
+  }
+
+  @Test
+  void abschluss_thenUrsprungAndStornorechnungCountOnceInGestelltAndNeitherOffenNorAbgeschrieben() {
+    // Given — 2025: Ursprung und Stornorechnung im selben Jahr, dazu eine offene und eine
+    //         abgeschriebene Rechnung (#509, Kriterium 18).
+    gegeben(
+        List.of(
+            rechnung(LocalDate.of(2025, 3, 10), "1000.00", "1190.00", "19.00", STORNIERT),
+            rechnung(LocalDate.of(2025, 5, 4), "-1000.00", "-1190.00", "19.00", STORNORECHNUNG),
+            rechnung(LocalDate.of(2025, 6, 1), "100.00", "119.00", "19.00", GESTELLT),
+            rechnung(LocalDate.of(2025, 7, 1), "70.00", "83.30", "19.00", ABGESCHRIEBEN)),
+        List.of());
+
+    // When
+    final Jahresabschluss abschluss = useCase.abschluss(Year.of(2025));
+
+    // Then — vier gestellt, davon eine offen und eine abgeschrieben; Ursprung und Storno heben
+    //         sich in den Einnahmen auf.
+    assertThat(abschluss.rechnungsstand())
+        .isEqualTo(new Rechnungsstand(4, 1, new BigDecimal("100.00"), 1, new BigDecimal("70.00")));
+    assertThat(abschluss.einnahmen().netto()).isEqualTo(new BigDecimal("170.00"));
+  }
+
+  @Test
+  void abschluss_whenTheStornoFallsInTheFolgejahr_thenTheVorjahrStaysUnchanged() {
+    // Given — Szenario „Storno im Januar auf eine Rechnung vom Dezember": Ursprung im Dezember
+    //         2025, Stornorechnung im Januar 2026 (#509, Kriterium 18).
+    gegeben(
+        List.of(
+            rechnung(LocalDate.of(2025, 12, 10), "1000.00", "1190.00", "19.00", STORNIERT),
+            rechnung(LocalDate.of(2026, 1, 15), "-1000.00", "-1190.00", "19.00", STORNORECHNUNG)),
+        List.of());
+
+    // When
+    final Jahresabschluss vorjahr = useCase.abschluss(Year.of(2025));
+
+    // Then — das Vorjahr zeigt die 1.000,00 € unveraendert, als gestellt und nicht offen.
+    assertThat(vorjahr.einnahmen())
+        .isEqualTo(
+            new Einnahmen(
+                new BigDecimal("1000.00"), new BigDecimal("1190.00"), new BigDecimal("190.00")));
+    assertThat(vorjahr.rechnungsstand())
+        .isEqualTo(new Rechnungsstand(1, 0, new BigDecimal("0.00"), 0, new BigDecimal("0.00")));
+    assertThat(vorjahr.kunden())
+        .containsExactly(
+            new Kundenzeile(ADLER, new BigDecimal("1000.00"), new BigDecimal("100.0")));
+  }
+
+  @Test
+  void jahre_whenAYearHasOnlyAStornorechnung_thenItAppearsWithMinusAndOneRechnung() {
+    // Given — Szenario „Storno im Januar auf eine Rechnung vom Dezember": Das neue Jahr hat
+    //         ausser der Stornorechnung weder Rechnung noch abgegebenes Angebot (#509,
+    //         Kriterium 25).
+    gegeben(
+        List.of(
+            rechnung(LocalDate.of(2025, 12, 10), "1000.00", "1190.00", "19.00", STORNIERT),
+            rechnung(LocalDate.of(2026, 1, 15), "-1000.00", "-1190.00", "19.00", STORNORECHNUNG)),
+        List.of());
+
+    // When
+    final List<Jahreszeile> jahre = useCase.jahre();
+
+    // Then — 2026 steht mit −1.000,00 € und einer Rechnung, 2025 unveraendert.
+    assertThat(jahre)
+        .extracting(
+            Jahreszeile::jahr,
+            Jahreszeile::einnahmenNetto,
+            Jahreszeile::anzahlRechnungen,
+            Jahreszeile::annahmequote)
+        .containsExactly(
+            tuple(Year.of(2026), new BigDecimal("-1000.00"), 1, null),
+            tuple(Year.of(2025), new BigDecimal("1000.00"), 1, null));
+  }
+
+  @Test
+  void abschluss_whenAYearHasOnlyAStornorechnung_thenItOpensWithMinusAndTheAnteilIsNull() {
+    // Given — wie oben; dazu 8 Kundenstunden im Jahr 2026 (#509, Kriterien 24 und 25; E17).
+    gegeben(
+        List.of(
+            rechnung(LocalDate.of(2025, 12, 10), "1000.00", "1190.00", "19.00", STORNIERT),
+            rechnung(LocalDate.of(2026, 1, 15), "-1000.00", "-1190.00", "19.00", STORNORECHNUNG)),
+        List.of(
+            angebot(LocalDate.of(2025, 1, 1), Angebotsstatus.BESTELLT, position(11, "8", "100"))));
+    when(arbeitszeit.alleImZeitraum(LocalDate.of(2026, 1, 1), LocalDate.of(2026, 12, 31)))
+        .thenReturn(Map.of(11L, new BigDecimal("8.00")));
+
+    // When
+    final Jahresabschluss abschluss = useCase.abschluss(LETZTES_JAHR);
+
+    // Then — Einnahmen mit Minus, gestellt eine, nichts offen; der Anteil hat keinen positiven
+    //         Nenner und ist null; der Erloes je Stunde ist negativ.
+    assertThat(abschluss.einnahmen())
+        .isEqualTo(
+            new Einnahmen(
+                new BigDecimal("-1000.00"), new BigDecimal("-1190.00"), new BigDecimal("-190.00")));
+    assertThat(abschluss.rechnungsstand())
+        .isEqualTo(new Rechnungsstand(1, 0, new BigDecimal("0.00"), 0, new BigDecimal("0.00")));
+    assertThat(abschluss.kunden())
+        .containsExactly(new Kundenzeile(ADLER, new BigDecimal("-1000.00"), null));
+    assertThat(abschluss.arbeitszeit().erloesJeStunde()).isEqualTo(new BigDecimal("-125.00"));
   }
 }
