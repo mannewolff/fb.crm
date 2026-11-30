@@ -18,9 +18,12 @@
  * eine Gleitkommazahl: Eine solche Zwischenstufe holte genau den Fehler wieder herein, den die
  * ganzen Zahlen vermeiden.
  *
- * Alle Betraege sind **netto** und nicht negativ — das Backend laesst nichts anderes zu
- * (`@DecimalMin("0")`). Die Zahlenbereiche bleiben damit weit innerhalb der ganzzahlig exakten
- * Spanne von JavaScript.
+ * Was die Maske annimmt, ist nicht negativ — das Backend laesst bei der Eingabe nichts anderes zu
+ * (`@DecimalMin("0")`), und {@link hundertstel} liest darum kein Minus. Die Antworten des Servers
+ * tragen dagegen seit dem Storno auch negative Mengen und Betraege (Plan #514, E16): Die
+ * Stornorechnung steht mit Minus da. Rechnen und Schreiben ({@link betrag}, {@link euro},
+ * {@link dezimal}) sind deshalb vorzeichenfest. Die Zahlenbereiche bleiben weit innerhalb der
+ * ganzzahlig exakten Spanne von JavaScript.
  */
 
 /** Eine Dezimalzahl mit hoechstens zwei Nachkommastellen, Punkt oder Komma als Trenner. */
@@ -31,18 +34,18 @@ const DEZIMAL = /^(\d+)(?:[.,](\d{1,2}))?$/u;
  *
  * Von rechts in Dreiergruppen statt ueber einen regulaeren Ausdruck: Der Lookahead mit
  * wiederholter Gruppe lief bei langen Ziffernfolgen super-linear (Sonar `typescript:S8786`).
- * Ein Vorzeichen bleibt vorne stehen und bekommt keinen Punkt hinter sich.
+ * Erwartet Ziffern ohne Vorzeichen: Die Aufrufer ({@link euro}, `prozentWort`) setzen das Minus
+ * selbst davor, nachdem sie den Betrag ohne Vorzeichen aufgefuellt haben (Plan #514, E16).
  */
-export function mitTausenderpunkt(ganze: string): string {
-  const vorzeichen = ganze.startsWith('-') ? '-' : '';
-  let rest = ganze.slice(vorzeichen.length);
+export function mitTausenderpunkt(ziffern: string): string {
+  let rest = ziffern;
   const gruppen: string[] = [];
   while (rest.length > 3) {
     gruppen.unshift(rest.slice(-3));
     rest = rest.slice(0, -3);
   }
   gruppen.unshift(rest);
-  return vorzeichen + gruppen.join('.');
+  return gruppen.join('.');
 }
 
 /**
@@ -71,11 +74,31 @@ export function hundertstel(wert: string | number): number | null {
  * Der Betrag einer Position in ganzen Cent: Menge mal Einzelpreis, HALF_UP gerundet (E5).
  *
  * Beide Angaben kommen bereits als ganze Zahl herein — die Menge in Hundertsteln, der Preis in
- * Cent, beide aus {@link hundertstel}. Das Produkt steht in Hundertstel-Cent; `+ 50` vor der
- * ganzzahligen Teilung ist die kaufmaennische Rundung fuer nicht negative Werte.
+ * Cent. Das Produkt steht in Hundertstel-Cent; `+ 50` vor der ganzzahligen Teilung ist die
+ * kaufmaennische Rundung.
+ *
+ * **Vorzeichensymmetrisch** wie `RoundingMode.HALF_UP` in `Geldrechnung` (Plan #514, E16): Ein
+ * halber Cent rundet vom Nullpunkt weg, auch im Minus. Die Menge einer Stornorechnung ist negativ,
+ * und ihre Zeile muss genau das Minus der Zeile der Ursprungsrechnung zeigen — `Math.floor` auf
+ * das negative Produkt rundete −250.002,5 Cent zu −250.002 statt zu −250.003. Gerundet wird darum
+ * der Betrag ohne Vorzeichen, und das Vorzeichen kommt danach wieder davor.
  */
 export function betrag(mengeInHundertsteln: number, preisInCent: number): number {
-  return Math.floor((mengeInHundertsteln * preisInCent + 50) / 100);
+  const produkt = mengeInHundertsteln * preisInCent;
+  const gerundet = Math.floor((Math.abs(produkt) + 50) / 100);
+  return produkt < 0 ? -gerundet : gerundet;
+}
+
+/**
+ * Ziffern ohne Vorzeichen, mindestens drei — damit „5" zu „0,05" wird und nicht zu „,5" — und das
+ * Vorzeichen getrennt davor. Ein Minus in den Ziffern stuende sonst hinter den aufgefuellten Nullen
+ * („0-5"); so wird aus −5 Cent „-0,05".
+ */
+function zerlegt(hundertstelWert: number): { vorzeichen: string; ziffern: string } {
+  return {
+    vorzeichen: hundertstelWert < 0 ? '-' : '',
+    ziffern: String(Math.abs(hundertstelWert)).padStart(3, '0'),
+  };
 }
 
 /**
@@ -86,10 +109,9 @@ export function betrag(mengeInHundertsteln: number, preisInCent: number): number
  * immer da — auch bei glatten Betraegen, sonst stuenden in einer Spalte verschieden lange Zahlen.
  */
 export function euro(cent: number): string {
-  // Mindestens drei Ziffern, damit „5" zu „0,05" wird und nicht zu „,5".
-  const ziffern = String(cent).padStart(3, '0');
+  const { vorzeichen, ziffern } = zerlegt(cent);
   const ganze = mitTausenderpunkt(ziffern.slice(0, -2));
-  return `${ganze},${ziffern.slice(-2)} €`;
+  return `${vorzeichen}${ganze},${ziffern.slice(-2)} €`;
 }
 
 /**
@@ -104,7 +126,6 @@ export function euro(cent: number): string {
  * Zahlen, und ein Rumpf mit „2,5" und einer mit „2,50" waeren zwei Formen fuer denselben Wert.
  */
 export function dezimal(hundertstelWert: number, trenner: string): string {
-  // Mindestens drei Ziffern, damit „5" zu „0,05" wird und nicht zu „,5".
-  const ziffern = String(hundertstelWert).padStart(3, '0');
-  return `${ziffern.slice(0, -2)}${trenner}${ziffern.slice(-2)}`;
+  const { vorzeichen, ziffern } = zerlegt(hundertstelWert);
+  return `${vorzeichen}${ziffern.slice(0, -2)}${trenner}${ziffern.slice(-2)}`;
 }

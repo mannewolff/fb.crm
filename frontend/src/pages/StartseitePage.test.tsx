@@ -607,6 +607,36 @@ describe('StartseitePage: Zeitraumwahl (Issue #281; #273 Kriterien 1, 2, 5 bis 9
     );
   });
 
+  it('zeigt eine Stornorechnung im Mai mit Minus und den Maerz unveraendert (Plan #514, E16)', async () => {
+    mitRouten({
+      [JAHR_2026]: json(200, {
+        ...JAHRES_STAND,
+        abgerechnet: {
+          netto: -500,
+          brutto: -595,
+          anzahl: 2,
+          offenNetto: 0,
+          offenAnzahl: 0,
+          monate: [
+            { monat: '2026-03', anzahl: 1, netto: 1000, brutto: 1190, offenNetto: 0, offenAnzahl: 0 },
+            { monat: '2026-05', anzahl: 1, netto: -1500, brutto: -1785, offenNetto: 0, offenAnzahl: 0 },
+          ],
+        },
+      }),
+    });
+
+    renderSeite('/?zeitraum=2026');
+
+    const tafel = await screen.findByRole('table', { name: 'Abgerechnet' });
+    const zeilen = within(tafel).getAllByRole('row').slice(1);
+    expect(zeilen.map((zeile) => zeile.textContent)).toEqual([
+      'März 202611.000,00 €1.190,00 €—',
+      'Mai 20261-1.500,00 €-1.785,00 €—',
+      'Summe 20262-500,00 €-595,00 €—',
+    ]);
+    expect(await kachel(ABGERECHNET)).toHaveTextContent('-500,00 €');
+  });
+
   it('fuehrt vom Monatsnamen auf genau diesen Monat', async () => {
     const nutzer = userEvent.setup();
     mitRouten({

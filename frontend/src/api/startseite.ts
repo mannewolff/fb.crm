@@ -2,6 +2,7 @@ import { apiJson } from './client';
 import {
   FORMFEHLER,
   inHundertsteln,
+  inHundertstelnMitVorzeichen,
   jaNein,
   liste,
   objekt,
@@ -229,8 +230,8 @@ function parseMonatszeile(wert: unknown): Monatszeile {
   return {
     monat: text(zeile.monat),
     anzahl: zahl(zeile.anzahl),
-    nettoInCent: inHundertsteln(zeile.netto),
-    bruttoInCent: inHundertsteln(zeile.brutto),
+    nettoInCent: inHundertstelnMitVorzeichen(zeile.netto),
+    bruttoInCent: inHundertstelnMitVorzeichen(zeile.brutto),
     offenNettoInCent: inHundertsteln(zeile.offenNetto),
     offenAnzahl: zahl(zeile.offenAnzahl),
   };
@@ -270,8 +271,8 @@ function parseNichtAbgerechnet(wert: unknown): NichtAbgerechnet {
 function parseAbgerechnet(wert: unknown): Abgerechnet {
   const kennzahl = objekt(wert);
   return {
-    nettoInCent: inHundertsteln(kennzahl.netto),
-    bruttoInCent: inHundertsteln(kennzahl.brutto),
+    nettoInCent: inHundertstelnMitVorzeichen(kennzahl.netto),
+    bruttoInCent: inHundertstelnMitVorzeichen(kennzahl.brutto),
     anzahl: zahl(kennzahl.anzahl),
     offenNettoInCent: inHundertsteln(kennzahl.offenNetto),
     offenAnzahl: zahl(kennzahl.offenAnzahl),

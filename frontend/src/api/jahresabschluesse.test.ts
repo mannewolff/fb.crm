@@ -64,6 +64,14 @@ describe('parseJahresuebersicht', () => {
     ]);
   });
 
+  it('liest ein Jahr mit nur einer Stornorechnung mit Minus (Plan #514, E16)', () => {
+    expect(
+      parseJahresuebersicht([
+        { jahr: '2027', laeuftNoch: true, netto: -1000, anzahl: 1, annahmequote: null },
+      ])[0].nettoInCent,
+    ).toBe(-100000);
+  });
+
   it('macht aus einer leeren Jahresliste ein leeres Feld', () => {
     expect(parseJahresuebersicht([])).toEqual([]);
   });
@@ -115,6 +123,52 @@ describe('parseJahresabschluss', () => {
         erloesJeStundeInCent: 9524,
       },
     });
+  });
+
+  it('liest Einnahmen, Steuer- und Kundenzeilen, Anteil und Erloes je Stunde mit Minus (Plan #514, E16, E17)', () => {
+    const abschluss = parseJahresabschluss({
+      ...ABSCHLUSS,
+      einnahmen: { netto: -1000, brutto: -1190, umsatzsteuer: -190 },
+      steuerzeilen: [{ satz: 19, netto: -1000, umsatzsteuer: -190 }],
+      kunden: [{ firmaName: 'Muster GmbH', netto: -1000, anteil: null }],
+      arbeitszeit: { kundenStunden: 10, interneStunden: 0, erloesJeStunde: -100 },
+    });
+    expect(abschluss.einnahmen).toEqual({
+      nettoInCent: -100000,
+      bruttoInCent: -119000,
+      umsatzsteuerInCent: -19000,
+    });
+    expect(abschluss.steuerzeilen[0]).toEqual({
+      satzInHundertstelProzent: 1900,
+      nettoInCent: -100000,
+      umsatzsteuerInCent: -19000,
+    });
+    expect(abschluss.kunden[0]).toEqual({
+      firmaName: 'Muster GmbH',
+      nettoInCent: -100000,
+      anteilInHundertstelProzent: null,
+    });
+    expect(abschluss.arbeitszeit.erloesJeStundeInCent).toBe(-10000);
+  });
+
+  it('liest einen negativen Anteil eines Kunden bei positivem Jahr (Plan #514, E17)', () => {
+    const abschluss = parseJahresabschluss({
+      ...ABSCHLUSS,
+      kunden: [
+        { firmaName: 'Muster GmbH', netto: 1100, anteil: 110 },
+        { firmaName: 'Beispiel AG', netto: -100, anteil: -10 },
+      ],
+    });
+    expect(abschluss.kunden[1].anteilInHundertstelProzent).toBe(-1000);
+  });
+
+  it('liest Stunden weiter ohne Vorzeichen', () => {
+    expect(() =>
+      parseJahresabschluss({
+        ...ABSCHLUSS,
+        arbeitszeit: { ...ABSCHLUSS.arbeitszeit, kundenStunden: -1 },
+      }),
+    ).toThrow(TypeError);
   });
 
   it('laesst jede Kennzahl, die fehlen darf, als null durch', () => {

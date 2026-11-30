@@ -1,5 +1,15 @@
 import { apiJson } from './client';
-import { inHundertsteln, inHundertstelnOderNull, jaNein, liste, objekt, text, zahl } from './verengen';
+import {
+  inHundertsteln,
+  inHundertstelnMitVorzeichen,
+  inHundertstelnMitVorzeichenOderNull,
+  inHundertstelnOderNull,
+  jaNein,
+  liste,
+  objekt,
+  text,
+  zahl,
+} from './verengen';
 
 /**
  * Die beiden Wege des Jahresabschlusses: die Uebersicht der Jahre und der Abschluss eines Jahres
@@ -12,6 +22,9 @@ import { inHundertsteln, inHundertstelnOderNull, jaNein, liste, objekt, text, za
  * <b>Die Zahlen tragen hier ihre Einheit im Namen</b>, wie in `api/startseite.ts`: Betraege in
  * ganzen Cent, Stunden in ganzen Hundertsteln, Prozentwerte in ganzen Hundertstel-Prozent — alle
  * ueber {@link inHundertsteln} und damit ueber die Ziffern verengt, nicht ueber Gleitkomma (E18).
+ * Einnahmen, Umsatzsteuer, Steuer- und Kundenzeilen, Anteil und Erloes je Stunde lesen mit
+ * Vorzeichen: Eine Stornorechnung zaehlt mit Minus im Jahr ihres Datums (Plan #514, E16, E17).
+ * Stunden, Quoten und Angebotsvolumen bleiben ohne.
  * Gerechnet und gerundet hat der Server (E10); hier entsteht keine Zahl.
  *
  * <b>Eine nicht berechenbare Kennzahl steht als `null`</b> (E11): Annahmequote, Umsatzanteil und
@@ -100,7 +113,7 @@ function parseJahresuebersichtszeile(wert: unknown): Jahresuebersichtszeile {
   return {
     jahr: text(zeile.jahr),
     laeuftNoch: jaNein(zeile.laeuftNoch),
-    nettoInCent: inHundertsteln(zeile.netto),
+    nettoInCent: inHundertstelnMitVorzeichen(zeile.netto),
     anzahl: zahl(zeile.anzahl),
     annahmequoteInHundertstelProzent: inHundertstelnOderNull(zeile.annahmequote),
   };
@@ -114,9 +127,9 @@ export function parseJahresuebersicht(wert: unknown): readonly Jahresuebersichts
 function parseEinnahmen(wert: unknown): Einnahmen {
   const einnahmen = objekt(wert);
   return {
-    nettoInCent: inHundertsteln(einnahmen.netto),
-    bruttoInCent: inHundertsteln(einnahmen.brutto),
-    umsatzsteuerInCent: inHundertsteln(einnahmen.umsatzsteuer),
+    nettoInCent: inHundertstelnMitVorzeichen(einnahmen.netto),
+    bruttoInCent: inHundertstelnMitVorzeichen(einnahmen.brutto),
+    umsatzsteuerInCent: inHundertstelnMitVorzeichen(einnahmen.umsatzsteuer),
   };
 }
 
@@ -135,8 +148,8 @@ function parseSteuerzeile(wert: unknown): Steuerzeile {
   const zeile = objekt(wert);
   return {
     satzInHundertstelProzent: inHundertstelnOderNull(zeile.satz),
-    nettoInCent: inHundertsteln(zeile.netto),
-    umsatzsteuerInCent: inHundertsteln(zeile.umsatzsteuer),
+    nettoInCent: inHundertstelnMitVorzeichen(zeile.netto),
+    umsatzsteuerInCent: inHundertstelnMitVorzeichen(zeile.umsatzsteuer),
   };
 }
 
@@ -156,8 +169,8 @@ function parseKundenzeile(wert: unknown): Kundenzeile {
   const zeile = objekt(wert);
   return {
     firmaName: text(zeile.firmaName),
-    nettoInCent: inHundertsteln(zeile.netto),
-    anteilInHundertstelProzent: inHundertstelnOderNull(zeile.anteil),
+    nettoInCent: inHundertstelnMitVorzeichen(zeile.netto),
+    anteilInHundertstelProzent: inHundertstelnMitVorzeichenOderNull(zeile.anteil),
   };
 }
 
@@ -166,7 +179,7 @@ function parseArbeitszeit(wert: unknown): Jahresarbeitszeit {
   return {
     kundenStundenInHundertsteln: inHundertsteln(arbeitszeit.kundenStunden),
     interneStundenInHundertsteln: inHundertsteln(arbeitszeit.interneStunden),
-    erloesJeStundeInCent: inHundertstelnOderNull(arbeitszeit.erloesJeStunde),
+    erloesJeStundeInCent: inHundertstelnMitVorzeichenOderNull(arbeitszeit.erloesJeStunde),
   };
 }
 

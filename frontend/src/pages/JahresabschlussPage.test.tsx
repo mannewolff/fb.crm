@@ -179,6 +179,57 @@ describe('JahresabschlussPage — Einnahmen (#287, Kriterium 4)', () => {
   });
 });
 
+describe('JahresabschlussPage — ein Jahr mit Stornorechnung (Plan #514, E16, E17)', () => {
+  it('laedt ein Jahr mit Minus und zeigt Einnahmen, Steuer, Kunden und Erloes je Stunde mit Minus', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, {
+        ...ABSCHLUSS,
+        einnahmen: { netto: -1000, brutto: -1190, umsatzsteuer: -190 },
+        rechnungsstand: {
+          anzahl: 1,
+          offenAnzahl: 0,
+          offenNetto: 0,
+          abgeschriebenAnzahl: 0,
+          abgeschriebenNetto: 0,
+        },
+        steuerzeilen: [{ satz: 19, netto: -1000, umsatzsteuer: -190 }],
+        kunden: [{ firmaName: 'Muster GmbH', netto: -1000, anteil: null }],
+        arbeitszeit: { kundenStunden: 10, interneStunden: 0, erloesJeStunde: -100 },
+      }),
+    });
+
+    renderSeite();
+
+    expect(await kachel('Einnahmen netto')).toHaveTextContent('-1.000,00 €');
+    expect((await datenzeilen('Umsatzsteuer je Steuersatz')).map(zellen)).toEqual([
+      ['19,0 %', '-1.000,00 €', '-190,00 €'],
+    ]);
+    const [kunde] = await datenzeilen('Umsatz je Kunde');
+    expect(zellen(kunde).slice(0, 2)).toEqual(['Muster GmbH', '-1.000,00 €']);
+    expect(kunde).toHaveTextContent('—');
+    expect((await datenzeilen('Arbeitszeit'))[2]).toHaveTextContent('-100,00 €');
+  });
+
+  it('zeigt den negativen Anteil eines Kunden bei positivem Jahr', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, {
+        ...ABSCHLUSS,
+        kunden: [
+          { firmaName: 'Muster GmbH', netto: 1100, anteil: 110 },
+          { firmaName: 'Beispiel AG', netto: -100, anteil: -10 },
+        ],
+      }),
+    });
+
+    renderSeite();
+
+    expect((await datenzeilen('Umsatz je Kunde')).map(zellen)).toEqual([
+      ['Muster GmbH', '1.100,00 €', '110,0 %'],
+      ['Beispiel AG', '-100,00 €', '-10,0 %'],
+    ]);
+  });
+});
+
 describe('JahresabschlussPage — Rechnungen (#287, Kriterium 5)', () => {
   it('nennt die gestellten und davon die offenen und abgeschriebenen je mit Anzahl und Netto', async () => {
     fetchNachPfad({ [WEG]: json(200, ABSCHLUSS) });

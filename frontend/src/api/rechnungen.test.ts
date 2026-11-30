@@ -297,11 +297,43 @@ describe('parseRechnung', () => {
   });
 });
 
+describe('parseRechnung mit Minus (Plan #514, E16)', () => {
+  it('liest Menge, netto, Steuer und brutto mit Vorzeichen', () => {
+    const verengt = parseRechnung({
+      ...GESTELLT,
+      netto: -9600,
+      steuer: -1824,
+      brutto: -11424,
+      zeilen: [{ ...ZEILE, menge: -80 }],
+    });
+    expect(verengt.nettoInCent).toBe(-960000);
+    expect(verengt.steuerInCent).toBe(-182400);
+    expect(verengt.bruttoInCent).toBe(-1142400);
+    expect(verengt.zeilen[0].mengeInHundertsteln).toBe(-8000);
+    expect(verengt.zeilen[0].einzelpreisInCent).toBe(12000);
+  });
+
+  it.each([
+    ['negativer Steuersatz', { ...GESTELLT, steuersatz: -19 }],
+    ['negativ angeboten', { ...GESTELLT, zeilen: [{ ...ZEILE, angeboten: -160 }] }],
+    ['negativ offen', { ...GESTELLT, zeilen: [{ ...ZEILE, offen: -1 }] }],
+  ])('liest Felder, die nie negativ sind, weiter ohne Vorzeichen: %s', (_fall, rumpf) => {
+    expect(() => parseRechnung(rumpf)).toThrow(TypeError);
+  });
+});
+
 describe('parseRechnungenUebersicht', () => {
   it('verengt die Liste aller Rechnungen', () => {
     expect(parseRechnungenUebersicht({ rechnungen: [UEBERSICHT_ZEILE] })).toEqual({
       rechnungen: [UEBERSICHT_ZEILE_VERENGT],
     });
+  });
+
+  it('liest den Bruttobetrag einer Zeile mit Minus (Plan #514, E16)', () => {
+    expect(
+      parseRechnungenUebersicht({ rechnungen: [{ ...UEBERSICHT_ZEILE, brutto: -11424 }] })
+        .rechnungen[0].bruttoInCent,
+    ).toBe(-1142400);
   });
 
   it('verengt einen Entwurf ohne Nummer', () => {
@@ -390,6 +422,17 @@ describe('parseAngebotsabrechnung', () => {
       angefallenInHundertsteln: 2200,
       schreibbar: true,
     });
+  });
+
+  it('liest den Bruttobetrag einer Rechnung am Angebot mit Minus (Plan #514, E16)', () => {
+    expect(
+      parseAngebotsabrechnung({
+        positionen: [],
+        rechnungen: [{ ...STAND_RECHNUNG, brutto: -0.05 }],
+        angefallen: 0,
+        schreibbar: false,
+      }).rechnungen[0].bruttoInCent,
+    ).toBe(-5);
   });
 
   it('verengt den leeren Stand', () => {

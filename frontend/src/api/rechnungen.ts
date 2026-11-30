@@ -4,6 +4,7 @@ import { apiJson, apiOhneInhalt } from './client';
 import {
   FORMFEHLER,
   inHundertsteln,
+  inHundertstelnMitVorzeichen,
   jaNein,
   liste,
   objekt,
@@ -29,7 +30,9 @@ import type { Rechnungszustand } from '../lib/rechnungszustand';
  * tragen — genau wie in `api/angebote.ts`: Die Antwort schickt Dezimalzahlen, hier stehen sie als
  * <b>ganze Zahl</b>, die Mengen in Hundertsteln, das Geld in Cent (E5). Der Steuersatz folgt
  * derselben Regel wie in `api/rechnungseinstellungen.ts` und steht in Hundertstel-Prozent. Verengt
- * wird mit {@link inHundertsteln} und damit ueber die Ziffern, nicht ueber Gleitkomma; dieselben
+ * wird mit {@link inHundertsteln} und damit ueber die Ziffern, nicht ueber Gleitkomma. Menge, netto,
+ * Steuer und brutto lesen mit {@link inHundertstelnMitVorzeichen}: Die Stornorechnung traegt sie
+ * mit Minus (Plan #514, E16); Einzelpreis, Steuersatz und die Mengen am Angebot bleiben ohne. Dieselben
  * Namen bei gewechselter Einheit waeren die gefaehrlichere Wahl — wer `brutto` fuer Euro haelt,
  * rechnet um den Faktor hundert daneben.
  *
@@ -298,7 +301,7 @@ function parseMaskenzeile(wert: unknown): Rechnungsmaskenzeile {
     angebotenInHundertsteln: inHundertsteln(zeile.angeboten),
     abgerechnetInHundertsteln: inHundertsteln(zeile.abgerechnet),
     offenInHundertsteln: inHundertsteln(zeile.offen),
-    mengeInHundertsteln: inHundertsteln(zeile.menge),
+    mengeInHundertsteln: inHundertstelnMitVorzeichen(zeile.menge),
     ueberschreitungInHundertsteln: inHundertsteln(zeile.ueberschreitung),
   };
 }
@@ -317,9 +320,9 @@ export function parseRechnung(wert: unknown): Rechnung {
     zustand: rechnungszustand(rechnung.zustand),
     nummer: textOderNull(rechnung.nummer),
     steuersatzInHundertsteln: inHundertsteln(rechnung.steuersatz),
-    nettoInCent: inHundertsteln(rechnung.netto),
-    steuerInCent: inHundertsteln(rechnung.steuer),
-    bruttoInCent: inHundertsteln(rechnung.brutto),
+    nettoInCent: inHundertstelnMitVorzeichen(rechnung.netto),
+    steuerInCent: inHundertstelnMitVorzeichen(rechnung.steuer),
+    bruttoInCent: inHundertstelnMitVorzeichen(rechnung.brutto),
     zahlungszielTage: zahlOderNull(rechnung.zahlungszielTage),
     empfaenger: parseEmpfaenger(rechnung.empfaenger),
     absender: parseAbsender(rechnung.absender),
@@ -336,7 +339,7 @@ function parseUebersichtZeile(wert: unknown): RechnungZeile {
     firmaId: zahl(zeile.firmaId),
     firmaName: text(zeile.firmaName),
     rechnungDatum: text(zeile.rechnungDatum),
-    bruttoInCent: inHundertsteln(zeile.brutto),
+    bruttoInCent: inHundertstelnMitVorzeichen(zeile.brutto),
     zustand: rechnungszustand(zeile.zustand),
     nachgetragen: jaNein(zeile.nachgetragen),
     dokument: jaNein(zeile.dokument),
@@ -388,7 +391,7 @@ function parseAngebotRechnungZeile(wert: unknown): AngebotRechnungZeile {
     id: zahl(zeile.id),
     nummer: textOderNull(zeile.nummer),
     rechnungDatum: text(zeile.rechnungDatum),
-    bruttoInCent: inHundertsteln(zeile.brutto),
+    bruttoInCent: inHundertstelnMitVorzeichen(zeile.brutto),
     zustand: rechnungszustand(zeile.zustand),
   };
 }
