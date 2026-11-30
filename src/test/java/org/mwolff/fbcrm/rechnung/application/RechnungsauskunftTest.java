@@ -31,6 +31,7 @@ import org.mwolff.fbcrm.firma.domain.FirmaRepository;
 import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnung;
 import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Nummernmuster;
+import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
@@ -302,6 +303,88 @@ class RechnungsauskunftTest {
     assertThat(gestellt)
         .containsOnly(
             Map.entry(Long.valueOf(Rechnungsdoppel.BERATUNG_ID), new BigDecimal("80.00")));
+  }
+
+  /**
+   * Die stornierte Rechnung und ihre Stornorechnung zaehlen im Umsatz ihres Monats, belegen aber
+   * keine Mengen (Plan #514, E3; #509, Kriterien 13 und 16): Nach dem Storno sind die 10 Tage
+   * wieder offen. Monat, Anzahl und Offenes bleiben bei {@code istGestellt} und {@code istOffen}.
+   */
+  @Test
+  void gestellte_withAStornierteRechnungAndItsStornorechnung_thenNeitherCountsInTheMengen() {
+    // Given — eine Rechnung ueber 10 Tage, storniert; dazu eine gestellte ueber die Pauschale.
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    final Rechnung ursprung =
+        Rechnungsdoppel.gestellt(
+            1L,
+            Rechnungsdoppel.ANGEBOT,
+            "R26-0001",
+            List.of(Rechnungsdoppel.beratung("10.00")),
+            LETZTER_SEPTEMBER);
+    final Rechnung storniert = ursprung.storniert(null, Rechnungsdoppel.ANGELEGT);
+    final Rechnung stornorechnung =
+        Rechnung.stornorechnungZu(
+            storniert,
+            "R26-0003",
+            ERSTER_OKTOBER,
+            Rechnungsdoppel.EMPFAENGER_KOPIE,
+            Rechnungsdoppel.ABSENDER_KOPIE,
+            Rechnungsdoppel.ANGELEGT);
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                storniert,
+                stornorechnung,
+                Rechnungsdoppel.gestellt(
+                    2L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0002",
+                    List.of(Rechnungsdoppel.pauschale("1")),
+                    ERSTER_OKTOBER)));
+
+    // When
+    final Gestellte gestellte = auskunft.gestellte();
+
+    // Then — die Beratung belegt keine Menge mehr, weder mit Plus noch mit Minus.
+    assertThat(gestellte.mengenJePosition())
+        .containsOnly(Map.entry(Long.valueOf(Rechnungsdoppel.PAUSCHALE_ID), new BigDecimal("1")));
+    // Und der Umsatz: die stornierte im September, die Stornorechnung mit Minus im Oktober, keine
+    // von beiden offen.
+    assertThat(gestellte.jeMonat().get(SEPTEMBER).netto()).isEqualByComparingTo("1000.00");
+    assertThat(gestellte.jeMonat().get(SEPTEMBER).anzahl()).isEqualTo(1);
+    assertThat(gestellte.jeMonat().get(SEPTEMBER).offenAnzahl()).isZero();
+    assertThat(gestellte.jeMonat().get(OKTOBER).netto()).isEqualByComparingTo("200.00");
+    assertThat(gestellte.jeMonat().get(OKTOBER).anzahl()).isEqualTo(2);
+    assertThat(gestellte.jeMonat().get(OKTOBER).offenAnzahl()).isEqualTo(1);
+    assertThat(gestellte.offene()).hasSize(1);
+  }
+
+  @Test
+  void abgerechneteMengen_withAStornierteRechnungAndItsStornorechnung_thenNeitherCounts() {
+    // Given — der Forecast fragt dieselbe Summierung wie der Abrechnungsstand.
+    final Rechnung storniert =
+        Rechnungsdoppel.gestellt(
+                1L,
+                Rechnungsdoppel.ANGEBOT,
+                "R26-0001",
+                List.of(Rechnungsdoppel.beratung("10.00")),
+                LETZTER_SEPTEMBER)
+            .storniert(null, Rechnungsdoppel.ANGELEGT);
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                storniert,
+                Rechnung.stornorechnungZu(
+                    storniert,
+                    "R26-0002",
+                    ERSTER_OKTOBER,
+                    Rechnungsdoppel.EMPFAENGER_KOPIE,
+                    Rechnungsdoppel.ABSENDER_KOPIE,
+                    Rechnungsdoppel.ANGELEGT)));
+
+    // When / Then
+    assertThat(auskunft.abgerechneteMengen()).isEmpty();
   }
 
   @Test

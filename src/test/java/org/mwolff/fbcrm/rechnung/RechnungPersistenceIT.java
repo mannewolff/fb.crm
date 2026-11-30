@@ -169,6 +169,10 @@ class RechnungPersistenceIT extends AbstractIntegrationTest {
     return transaktion.execute(status -> repository.findById(id));
   }
 
+  private Optional<Rechnung> stornoZu(final long ursprungId) {
+    return transaktion.execute(status -> repository.findStornorechnungZu(ursprungId));
+  }
+
   private boolean vergeben(final String nummer) {
     return Boolean.TRUE.equals(
         transaktion.execute(status -> Boolean.valueOf(repository.existiertNummer(nummer))));
@@ -356,5 +360,62 @@ class RechnungPersistenceIT extends AbstractIntegrationTest {
   void findById_givenAnUnknownId_thenEmpty() {
     // When / Then
     assertThat(gelesen(4711L)).isEmpty();
+  }
+
+  /**
+   * Die Stornorechnung mit negativen Positionen und der stornierte Ursprung mit Grund (V41; Plan
+   * #514, E1 und E10): Beide gehen in die Datenbank und kommen unveraendert zurueck, und die
+   * Gegenrichtung des Verweises findet die Stornorechnung.
+   */
+  @Test
+  void save_givenAStornierteRechnungAndItsStornorechnung_thenReadsBothBackAndFindsTheStorno() {
+    // Given — eine gestellte Rechnung ueber Beratung und Konzeption.
+    final Rechnung ursprung =
+        geschrieben(
+            entwurf(List.of(beratung("3.00"), konzeption()))
+                .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM)
+                .mitDokument("rechnung/1/r.pdf"));
+    final Instant storniertAm = Instant.parse("2026-11-30T10:00:00Z");
+
+    // When — storniert mit Grund, dazu die Stornorechnung mit eigener Nummer.
+    final Rechnung storniert = geschrieben(ursprung.storniert("Falscher Kunde", storniertAm));
+    final Rechnung stornorechnung =
+        geschrieben(
+            Rechnung.stornorechnungZu(
+                    storniert,
+                    "R26-0005",
+                    LocalDate.of(2026, 11, 30),
+                    EMPFAENGER,
+                    ABSENDER,
+                    storniertAm)
+                .mitDokument("rechnung/2/s.pdf"));
+
+    // Then
+    assertThat(gelesen(storniert.requireId()))
+        .hasValueSatisfying(
+            r -> {
+              assertThat(r.zustand()).isEqualTo(Rechnungszustand.STORNIERT);
+              assertThat(r.stornoGrund()).isEqualTo("Falscher Kunde");
+              assertThat(r.stornoZuId()).isNull();
+              assertThat(r.positionen()).containsExactly(beratung("3.00"), konzeption());
+            });
+    assertThat(gelesen(stornorechnung.requireId()))
+        .hasValueSatisfying(
+            r -> {
+              assertThat(r.zustand()).isEqualTo(Rechnungszustand.STORNORECHNUNG);
+              assertThat(r.stornoZuId()).isEqualTo(ursprung.requireId());
+              assertThat(r.stornoGrund()).isNull();
+              assertThat(r.nummer()).isEqualTo("R26-0005");
+              assertThat(r.positionen())
+                  .extracting(Rechnungsposition::menge)
+                  .usingElementComparator(BigDecimal::compareTo)
+                  .containsExactly(new BigDecimal("-3.00"), new BigDecimal("-2.50"));
+              assertThat(r.netto()).isEqualByComparingTo(ursprung.netto().negate());
+            });
+    final Optional<Rechnung> zumUrsprung = stornoZu(ursprung.requireId());
+    final Optional<Rechnung> zurStornorechnung = stornoZu(stornorechnung.requireId());
+    assertThat(zumUrsprung)
+        .hasValueSatisfying(r -> assertThat(r.requireId()).isEqualTo(stornorechnung.requireId()));
+    assertThat(zurStornorechnung).isEmpty();
   }
 }

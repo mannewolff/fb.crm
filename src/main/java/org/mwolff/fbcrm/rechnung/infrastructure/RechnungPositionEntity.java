@@ -18,7 +18,9 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
  *
  * <p>{@code position} ist der Platz in der Reihenfolge und steht nur hier: Am Fachobjekt ist die
  * Reihenfolge die der Liste, und {@code JpaRechnungRepository} vergibt die Plaetze beim Schreiben
- * lueckenlos ab 1 (E24). Der Betrag hat keine Spalte — er wird gerechnet (E5).
+ * lueckenlos ab 1 (E24). Der Betrag hat keine Spalte — er wird gerechnet (E5). Die Menge ist
+ * ungleich 0 ({@code rechnung_position_menge} seit {@code V41__rechnung_storno.sql}); negativ ist
+ * sie nur an der Stornorechnung (Plan #514, E1).
  *
  * <p><b>Die Zeile ist veraenderlich</b> — wie {@code AngebotPositionEntity} und aus demselben
  * Grund: Der Bestand schreibt eine bekannte Zeile fort, statt sie zu ersetzen, und dafuer nimmt

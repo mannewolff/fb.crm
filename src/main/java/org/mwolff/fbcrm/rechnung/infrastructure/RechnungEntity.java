@@ -20,8 +20,8 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 
 /**
- * Die Zeile der Tabelle {@code rechnung} nach {@code V18__rechnung.sql}, {@code V33__version.sql}
- * und {@code V34__geloescht.sql}.
+ * Die Zeile der Tabelle {@code rechnung} nach {@code V18__rechnung.sql}, {@code V33__version.sql},
+ * {@code V34__geloescht.sql} und {@code V41__rechnung_storno.sql}.
  *
  * <p>Das Angebot steht als blosse Kennung und nicht als Beziehung, aus demselben Grund wie bei
  * {@code AngebotEntity}: Angebot und Rechnung sind eigene Wurzeln mit eigenem Lebenszyklus, und
@@ -43,9 +43,13 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  *
  * <p>Einen Ansprechpartner fuehrt die Kopie des Empfaengers nicht (siehe Belegempfaenger und die
  * Spaltenliste in V18); beim Lesen steht dort {@code null}.
+ *
+ * <p>Der Verweis der Stornorechnung auf ihren Ursprung steht als blosse Kennung ({@code
+ * storno_zu_id}) und nicht als Beziehung, aus demselben Grund wie das Angebot: Eine Beziehung luede
+ * die andere Rechnung mit, ohne dass sie gebraucht wuerde (Plan #514, E10).
  */
 /*
- * Dreiunddreissig Spalten ergeben dreiunddreissig Felder. Sechzehn davon tragen die beiden Kopien
+ * Fuenfunddreissig Spalten ergeben fuenfunddreissig Felder. Sechzehn davon tragen die beiden Kopien
  * von Empfaenger und Absender (R8) — sie stehen einzeln, weil eine Kopie aus Spalten besteht und
  * nicht aus einem Textblock. Die Zeile ist die Zeile der Tabelle; sie in Teilzeilen zu zerlegen,
  * nur um die Zahl zu druecken, braeuchte eine Kette von @AttributeOverride und klaerte nichts.
@@ -150,6 +154,12 @@ class RechnungEntity extends LoeschbareZeile {
   @Column(name = "absender_kontoinhaber", length = 200)
   private @Nullable String absenderKontoinhaber;
 
+  @Column(name = "storno_zu_id")
+  private @Nullable Long stornoZuId;
+
+  @Column(name = "storno_grund")
+  private @Nullable String stornoGrund;
+
   /*
    * JPA verlangt einen parameterlosen Konstruktor und fuellt die Felder danach selbst; NullAway
    * sieht diesen Weg nicht und meldete sonst nicht initialisierte Felder. PMD schweigt zum fehlenden
@@ -193,6 +203,8 @@ class RechnungEntity extends LoeschbareZeile {
     this.zahlungszielTage = rechnung.zahlungszielTage();
     this.gestelltAm = rechnung.gestelltAm();
     this.pdfSchluessel = rechnung.pdfSchluessel();
+    this.stornoZuId = rechnung.stornoZuId();
+    this.stornoGrund = rechnung.stornoGrund();
     uebernehmeEmpfaenger(rechnung.empfaenger());
     uebernehmeAbsender(rechnung.absender());
   }
@@ -270,6 +282,14 @@ class RechnungEntity extends LoeschbareZeile {
 
   @Nullable String getPdfSchluessel() {
     return pdfSchluessel;
+  }
+
+  @Nullable Long getStornoZuId() {
+    return stornoZuId;
+  }
+
+  @Nullable String getStornoGrund() {
+    return stornoGrund;
   }
 
   /** Die Kopie des Empfaengers, oder {@code null} — dann ist die Rechnung noch Entwurf. */

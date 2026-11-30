@@ -60,6 +60,18 @@ public interface RechnungRepository {
    */
   Optional<Rechnung> findByIdMitSperre(long id);
 
+  /**
+   * Die Stornorechnung zu einer stornierten Rechnung samt ihren Positionen, oder leer (Plan #514,
+   * E10).
+   *
+   * <p>Die Gegenrichtung des Verweises: Er steht nur an der Stornorechnung ({@link
+   * Rechnung#stornoZuId()}), und der eindeutige Index aus {@code V41__rechnung_storno.sql} laesst
+   * je Ursprung hoechstens eine zu.
+   *
+   * @param ursprungId Kennung der stornierten Rechnung
+   */
+  Optional<Rechnung> findStornorechnungZu(long ursprungId);
+
   /** Legt die Rechnung an oder schreibt sie fort und liefert sie mit gesetzter Kennung zurueck. */
   Rechnung save(Rechnung rechnung);
 

@@ -281,6 +281,29 @@ public record Angebot(
   }
 
   /**
+   * Das Angebot nach dem Storno einer Rechnung wieder als erledigt (Plan #514, E9; #509, Kriterium
+   * 15).
+   *
+   * <p>Der Rueckweg des Sprungs {@link #abgerechnet(Instant)}: Ist nach dem Storno an einer
+   * Position wieder etwas offen, fuehrt der Anwendungsfall das Angebot hierher. Aus {@code
+   * ABGERECHNET} geht es nach {@code ERLEDIGT}, gleich aus welchem Status es auf „Abgerechnet" kam.
+   * Jeder andere Status bleibt, wie er ist, und ebenso ein storniertes Angebot — dort steht die
+   * Statuskette still (#330, E2). Beides ist kein Fehler, sondern ein stiller Schluss: Das Angebot
+   * kommt dann unveraendert zurueck und traegt auch keinen neuen Zeitpunkt.
+   *
+   * <p>Eine eigene Frage nach dem Storno braucht es dafuer nicht: Ein storniertes Angebot steht
+   * nach der Invariante des Konstruktors nie in {@code ABGERECHNET} (E3), faellt also schon unter
+   * „jeder andere Status".
+   *
+   * @param zeitpunkt Zeitpunkt des Wechsels
+   */
+  public Angebot wiederOffen(final Instant zeitpunkt) {
+    return status == Angebotsstatus.ABGERECHNET
+        ? mitStatus(Angebotsstatus.ERLEDIGT, zeitpunkt)
+        : this;
+  }
+
+  /**
    * Das Angebot auf die andere Art gestellt — Kennzeichen und Status zusammen (Issue #226).
    *
    * <p>Der eine Weg, auf dem {@code intern} sich aendert. Den Status waehlt nicht der Aufrufer: Er

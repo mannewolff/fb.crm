@@ -29,7 +29,7 @@ class AbgerechneteMengenTest {
 
   private static Rechnung rechnung(
       final long id, final Rechnungszustand zustand, final List<Rechnungsposition> positionen) {
-    final boolean gestellt = zustand == Rechnungszustand.GESTELLT;
+    final boolean gestellt = zustand.istGestellt();
     return new Rechnung(
         Long.valueOf(id),
         ANGEBOT,
@@ -90,6 +90,57 @@ class AbgerechneteMengenTest {
     // Then — sonst zeigte der Entwurf dieselbe Menge noch einmal als offen (#160, Kriterium 6).
     assertThat(mengen.jePosition())
         .containsOnly(Map.entry(Long.valueOf(KONZEPTION), new BigDecimal("130.00")));
+  }
+
+  /**
+   * Weder die stornierte Rechnung noch die Stornorechnung belegt Mengen (Plan #514, E3; #509,
+   * Kriterium 13): Nach dem Storno einer Rechnung ueber 10 Tage sind genau diese 10 wieder offen —
+   * kein Aufrechnen von Plus und Minus, und die Maske eines Entwurfs sieht keine negative Zeile.
+   */
+  @Test
+  void aus_withAStornierteRechnungAndItsStornorechnung_thenNeitherCounts() {
+    // When
+    final AbgerechneteMengen mengen =
+        AbgerechneteMengen.aus(
+            List.of(
+                rechnung(1L, Rechnungszustand.STORNIERT, List.of(abrechnung(KONZEPTION, "10.00"))),
+                rechnung(
+                    2L, Rechnungszustand.STORNORECHNUNG, List.of(abrechnung(KONZEPTION, "-10.00"))),
+                rechnung(3L, Rechnungszustand.GESTELLT, List.of(abrechnung(SCHULUNG, "2.00")))));
+
+    // Then — die Konzeption steht auf keiner zaehlenden Rechnung mehr.
+    assertThat(mengen.jePosition())
+        .containsOnly(Map.entry(Long.valueOf(SCHULUNG), new BigDecimal("2.00")));
+  }
+
+  @Test
+  void aus_withOnlyAStornorechnung_thenNoNegativeMenge() {
+    // When
+    final AbgerechneteMengen mengen =
+        AbgerechneteMengen.aus(
+            List.of(
+                rechnung(
+                    2L,
+                    Rechnungszustand.STORNORECHNUNG,
+                    List.of(abrechnung(KONZEPTION, "-10.00")))));
+
+    // Then
+    assertThat(mengen.jePosition()).isEmpty();
+  }
+
+  @Test
+  void ohne_withAStornierteRechnung_thenItStillDoesNotCount() {
+    // When — die Ausnahme fuer den eigenen Entwurf hebt den Ausschluss nicht auf.
+    final AbgerechneteMengen mengen =
+        AbgerechneteMengen.ohne(
+            List.of(
+                rechnung(1L, Rechnungszustand.STORNIERT, List.of(abrechnung(KONZEPTION, "10.00"))),
+                rechnung(2L, Rechnungszustand.ENTWURF, List.of(abrechnung(KONZEPTION, "4.00")))),
+            9L);
+
+    // Then
+    assertThat(mengen.jePosition())
+        .containsOnly(Map.entry(Long.valueOf(KONZEPTION), new BigDecimal("4.00")));
   }
 
   @Test

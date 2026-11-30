@@ -6,6 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -51,6 +52,9 @@ class JpaRechnungRepositoryTest {
   private static final Instant GEAENDERT = Instant.parse("2026-10-01T09:15:00Z");
   private static final String ZEITRAUM = "September 2026";
   private static final BigDecimal NEUNZEHN = new BigDecimal("19.00");
+  private static final long STORNO_ID = 12L;
+  private static final LocalDate STORNODATUM = LocalDate.of(2026, 11, 30);
+  private static final Instant STORNIERT_AM = Instant.parse("2026-11-30T10:00:00Z");
 
   private static final Rechnungsposition BERATUNG =
       new Rechnungsposition(
@@ -576,6 +580,125 @@ class JpaRechnungRepositoryTest {
               assertThat(rechnung.geloeschtAm()).isEqualTo(geloeschtAm);
               assertThat(rechnung.geloeschtVon()).isEqualTo(31L);
             });
+  }
+
+  /* Die Stornorechnung zur gestellten Rechnung, mit eigener Kennung — wie nach dem Schreiben. */
+  private static Rechnung stornorechnung() {
+    final Rechnung neu =
+        Rechnung.stornorechnungZu(
+                gestellt(List.of(BERATUNG)),
+                "R26-0017",
+                STORNODATUM,
+                EMPFAENGER,
+                ABSENDER,
+                STORNIERT_AM)
+            .mitDokument("rechnung/12/storno.pdf");
+    return new Rechnung(
+        STORNO_ID,
+        neu.angebotId(),
+        neu.zustand(),
+        neu.rechnungDatum(),
+        neu.leistungszeitraum(),
+        neu.positionen(),
+        neu.nummer(),
+        neu.steuersatz(),
+        neu.zahlungszielTage(),
+        neu.gestelltAm(),
+        neu.pdfSchluessel(),
+        neu.empfaenger(),
+        neu.absender(),
+        neu.createdAt(),
+        neu.updatedAt(),
+        neu.version(),
+        neu.geaendertVon(),
+        neu.geloeschtAm(),
+        neu.geloeschtVon(),
+        neu.stornoZuId(),
+        neu.stornoGrund());
+  }
+
+  @Test
+  void rechnungszeile_givenAStornierteRechnung_thenCarriesTheReasonAndNoReference() {
+    // When — Plan #514, E10: der Grund steht an der stornierten Rechnung.
+    final RechnungEntity zeile =
+        RechnungEntity.aus(gestellt(List.of(BERATUNG)).storniert("Falscher Kunde", STORNIERT_AM));
+
+    // Then
+    assertThat(zeile.getZustand()).isEqualTo(Rechnungszustand.STORNIERT);
+    assertThat(zeile.getStornoGrund()).isEqualTo("Falscher Kunde");
+    assertThat(zeile.getStornoZuId()).isNull();
+  }
+
+  @Test
+  void rechnungszeile_givenAStornorechnung_thenCarriesTheReferenceAndNoReason() {
+    // When — der Verweis steht nur an der Stornorechnung.
+    final RechnungEntity zeile = RechnungEntity.aus(stornorechnung());
+
+    // Then
+    assertThat(zeile.getZustand()).isEqualTo(Rechnungszustand.STORNORECHNUNG);
+    assertThat(zeile.getStornoZuId()).isEqualTo(RECHNUNG_ID);
+    assertThat(zeile.getStornoGrund()).isNull();
+  }
+
+  @Test
+  void findById_givenAStornierteRow_thenReadsTheReasonBack() {
+    // Given
+    when(rechnungen.findById(RECHNUNG_ID))
+        .thenReturn(
+            Optional.of(
+                RechnungEntity.aus(gestellt(List.of()).storniert("Falscher Kunde", STORNIERT_AM))));
+    when(positionen.findByRechnung(RECHNUNG_ID))
+        .thenReturn(List.of(positionszeile((short) 1, BERATUNG)));
+
+    // When / Then
+    assertThat(repository.findById(RECHNUNG_ID))
+        .hasValueSatisfying(
+            rechnung -> {
+              assertThat(rechnung.zustand()).isEqualTo(Rechnungszustand.STORNIERT);
+              assertThat(rechnung.stornoGrund()).isEqualTo("Falscher Kunde");
+              assertThat(rechnung.stornoZuId()).isNull();
+            });
+  }
+
+  @Test
+  void findStornorechnungZu_thenReadsTheStornorechnungWithItsNegativePositions() {
+    // Given — die Gegenrichtung des Verweises liest der Bestand (Plan #514, E10).
+    final Rechnung stornorechnung = stornorechnung();
+    when(rechnungen.findStornorechnungZu(RECHNUNG_ID))
+        .thenReturn(Optional.of(RechnungEntity.aus(stornorechnung)));
+    when(positionen.findByRechnung(STORNO_ID))
+        .thenReturn(
+            List.of(positionszeile(STORNO_ID, (short) 1, stornorechnung.positionen().get(0))));
+
+    // When / Then
+    assertThat(repository.findStornorechnungZu(RECHNUNG_ID))
+        .hasValueSatisfying(
+            gelesen -> {
+              assertThat(gelesen.requireId()).isEqualTo(STORNO_ID);
+              assertThat(gelesen.zustand()).isEqualTo(Rechnungszustand.STORNORECHNUNG);
+              assertThat(gelesen.stornoZuId()).isEqualTo(RECHNUNG_ID);
+              assertThat(gelesen.stornoGrund()).isNull();
+              assertThat(gelesen.nummer()).isEqualTo("R26-0017");
+              assertThat(gelesen.rechnungDatum()).isEqualTo(STORNODATUM);
+              assertThat(gelesen.positionen())
+                  .containsExactly(
+                      new Rechnungsposition(
+                          7L,
+                          "Beratung",
+                          new BigDecimal("-3.00"),
+                          Einheit.STUNDE,
+                          new BigDecimal("120.00")));
+            });
+  }
+
+  @Test
+  void findStornorechnungZu_givenNoStorno_thenEmpty() {
+    // Given
+    when(rechnungen.findStornorechnungZu(RECHNUNG_ID)).thenReturn(Optional.empty());
+
+    // When / Then
+    assertThat(repository.findStornorechnungZu(RECHNUNG_ID)).isEmpty();
+    verifyNoInteractions(positionen);
   }
 
   @ParameterizedTest

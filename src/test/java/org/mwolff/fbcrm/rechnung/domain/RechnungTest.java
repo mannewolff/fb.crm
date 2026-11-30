@@ -8,6 +8,10 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.common.Einheit;
 import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
@@ -29,6 +33,11 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  * GESTELLT} nach {@code BEZAHLT} oder {@code ABGESCHRIEBEN} und von beiden zurueck. Alles andere
  * wird abgewiesen, und <b>nichts Festgeschriebenes</b> aendert sich dabei: Nummer, Steuersatz,
  * Zahlungsziel, Zeitpunkt des Stellens, Dokument, Kopien und Positionen bleiben, wie sie sind.
+ *
+ * <p>Mit dem Storno (Plan #514, E1, E10 und E13) kommen zwei Wege dazu: {@link
+ * Rechnung#storniert(String, Instant)} fuehrt eine gestellte Rechnung nach {@code STORNIERT}, und
+ * {@link Rechnung#stornorechnungZu} baut die Stornorechnung mit negierten Mengen — die einzige
+ * Stelle, die das Vorzeichen setzt.
  */
 class RechnungTest {
 
@@ -45,6 +54,14 @@ class RechnungTest {
   private static final Rechnungsposition HALBER_CENT =
       new Rechnungsposition(
           8L, "Konzeption", new BigDecimal("2.50"), Einheit.PERSONENTAG, new BigDecimal("99.99"));
+
+  /* Ergaenzt HALBER_CENT auf 250,50 netto: Die Steuer dazu liegt mit 47,595 genau auf dem halben Cent. */
+  private static final Rechnungsposition AUF_DEN_HALBEN_CENT =
+      new Rechnungsposition(
+          9L, "Reisekosten", new BigDecimal("1.00"), Einheit.PAUSCHAL, new BigDecimal("0.52"));
+
+  private static final Instant STORNIERT_AM = Instant.parse("2026-11-30T10:00:00Z");
+  private static final LocalDate STORNODATUM = LocalDate.of(2026, 11, 30);
 
   private static final Belegempfaenger EMPFAENGER =
       new Belegempfaenger(
@@ -483,5 +500,354 @@ class RechnungTest {
               assertThat(neu.geloeschtAm()).isEqualTo(zeitpunkt);
               assertThat(neu.geloeschtVon()).isEqualTo(31L);
             });
+  }
+
+  @Test
+  void konstruktor_withSeventeenValues_thenNeitherStornoReferenceNorReason() {
+    // When
+    final Rechnung rechnung = gestellt();
+
+    // Then — so lebt jede Rechnung, bis sie storniert wird.
+    assertThat(rechnung.stornoZuId()).isNull();
+    assertThat(rechnung.stornoGrund()).isNull();
+  }
+
+  @Test
+  void storniert_givenAGestellteRechnung_thenStorniertWithReasonAndKeepsEverythingFixed() {
+    // Given
+    final Rechnung rechnung = gestellt().mitDokument("rechnung/11/abc.pdf");
+
+    // When
+    final Rechnung storniert = rechnung.storniert("Falscher Kunde", STORNIERT_AM);
+
+    // Then — Nummer, Kopien, Positionen und Dokument bleiben; nur Zustand, Grund und Zeitpunkt.
+    assertThat(storniert)
+        .satisfies(
+            r -> assertThat(r.zustand()).isEqualTo(Rechnungszustand.STORNIERT),
+            r -> assertThat(r.stornoGrund()).isEqualTo("Falscher Kunde"),
+            r -> assertThat(r.stornoZuId()).isNull(),
+            r -> assertThat(r.nummer()).isEqualTo("R26-0004"),
+            r -> assertThat(r.steuersatz()).isEqualByComparingTo(NEUNZEHN),
+            r -> assertThat(r.zahlungszielTage()).isEqualTo(10),
+            r -> assertThat(r.gestelltAm()).isEqualTo(GESTELLT_AM),
+            r -> assertThat(r.pdfSchluessel()).isEqualTo("rechnung/11/abc.pdf"),
+            r -> assertThat(r.empfaenger()).isEqualTo(EMPFAENGER),
+            r -> assertThat(r.absender()).isEqualTo(ABSENDER),
+            r -> assertThat(r.positionen()).containsExactly(BERATUNG),
+            r -> assertThat(r.rechnungDatum()).isEqualTo(RECHNUNGSDATUM),
+            r -> assertThat(r.id()).isEqualTo(11L),
+            r -> assertThat(r.createdAt()).isEqualTo(ANGELEGT),
+            r -> assertThat(r.updatedAt()).isEqualTo(STORNIERT_AM));
+  }
+
+  @Test
+  void storniert_givenAReasonWithSpaceAtTheEdge_thenTheReasonIsStripped() {
+    // When
+    final Rechnung storniert = gestellt().storniert("  Falscher Kunde \n", STORNIERT_AM);
+
+    // Then
+    assertThat(storniert.stornoGrund()).isEqualTo("Falscher Kunde");
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"", "   ", " \t\n\r\f\u000B"})
+  void storniert_givenNoOrABlankReason_thenTheReasonIsNull(final String grund) {
+    // When — ein leerer Grund ist kein Grund (Plan #514, E10).
+    final Rechnung storniert = gestellt().storniert(grund, STORNIERT_AM);
+
+    // Then
+    assertThat(storniert.zustand()).isEqualTo(Rechnungszustand.STORNIERT);
+    assertThat(storniert.stornoGrund()).isNull();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Rechnungszustand.class,
+      names = {"BEZAHLT", "ABGESCHRIEBEN"})
+  void storniert_givenABezahlteOrAbgeschriebeneRechnung_thenRejected(
+      final Rechnungszustand zustand) {
+    // Given — erst „Zurueck auf gestellt" (#509, Geklaerter Stand 2).
+    final Rechnung rechnung = gestellt().mitZustand(zustand, GESTELLT_AM);
+
+    // When / Then
+    assertThatThrownBy(() -> rechnung.storniert(null, STORNIERT_AM))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @Test
+  void storniert_givenADraft_thenRejected() {
+    // Given
+    final Rechnung entwurf = entwurf(List.of(BERATUNG));
+
+    // When / Then
+    assertThatThrownBy(() -> entwurf.storniert(null, STORNIERT_AM))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @Test
+  void storniert_givenAnAlreadyStornierteRechnung_thenRejected() {
+    // Given
+    final Rechnung storniert = gestellt().storniert(null, STORNIERT_AM);
+
+    // When / Then
+    assertThatThrownBy(() -> storniert.storniert("noch einmal", STORNIERT_AM))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @Test
+  void storniert_givenAStornorechnung_thenRejected() {
+    // Given
+    final Rechnung stornorechnung = stornorechnungZu(gestellt());
+
+    // When / Then
+    assertThatThrownBy(() -> stornorechnung.storniert(null, STORNIERT_AM))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Rechnungszustand.class,
+      names = {"GESTELLT", "BEZAHLT", "ABGESCHRIEBEN"})
+  void mitZustand_fromAStornierteRechnung_thenRejected(final Rechnungszustand ziel) {
+    // Given — das Storno laesst sich nicht zuruecknehmen (#509, Kriterium 9).
+    final Rechnung storniert = gestellt().storniert(null, STORNIERT_AM);
+
+    // When / Then
+    assertThatThrownBy(() -> storniert.mitZustand(ziel, STORNIERT_AM))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @Test
+  void mitZustand_towardsStorniert_thenRejected() {
+    // Given — storniert wird nur ueber `storniert`, mit Grund und Stornorechnung.
+    final Rechnung rechnung = gestellt();
+
+    // When / Then
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.STORNIERT, STORNIERT_AM))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @Test
+  void stornorechnungZu_thenNegatedCopiesOfThePositionsWithTheSamePrice() {
+    // Given
+    final Rechnung ursprung =
+        entwurf(List.of(BERATUNG, HALBER_CENT))
+            .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM);
+
+    // When
+    final Rechnung stornorechnung = stornorechnungZu(ursprung);
+
+    // Then — dieselbe Angebotsposition, Bezeichnung, Einheit und derselbe Preis; nur die Menge
+    // traegt das Minus (Plan #514, E1).
+    assertThat(stornorechnung.positionen())
+        .containsExactly(
+            new Rechnungsposition(
+                7L, "Beratung", new BigDecimal("-3.00"), Einheit.STUNDE, new BigDecimal("120.00")),
+            new Rechnungsposition(
+                8L,
+                "Konzeption",
+                new BigDecimal("-2.50"),
+                Einheit.PERSONENTAG,
+                new BigDecimal("99.99")));
+  }
+
+  @Test
+  void stornorechnungZu_thenCarriesTheFixedValuesOfTheOriginAndItsOwnNumberDateAndCopies() {
+    // Given
+    final Rechnung ursprung = gestellt().mitDokument("rechnung/11/abc.pdf");
+    final Belegempfaenger empfaenger =
+        new Belegempfaenger(
+            "Adler AG", new Anschrift("Hauptstrasse 1", "28195", "Bremen", "DE"), null, "DE");
+
+    // When
+    final Rechnung stornorechnung =
+        Rechnung.stornorechnungZu(
+            ursprung, "R26-0017", STORNODATUM, empfaenger, ABSENDER, STORNIERT_AM);
+
+    // Then — Steuersatz, Zahlungsziel und Leistungszeitraum vom Ursprung (E13), Nummer, Datum und
+    // Zeitpunkt von heute; das Dokument entsteht erst danach.
+    assertThat(stornorechnung)
+        .satisfies(
+            r -> assertThat(r.id()).isNull(),
+            r -> assertThat(r.angebotId()).isEqualTo(3L),
+            r -> assertThat(r.zustand()).isEqualTo(Rechnungszustand.STORNORECHNUNG),
+            r -> assertThat(r.stornoZuId()).isEqualTo(11L),
+            r -> assertThat(r.stornoGrund()).isNull(),
+            r -> assertThat(r.nummer()).isEqualTo("R26-0017"),
+            r -> assertThat(r.rechnungDatum()).isEqualTo(STORNODATUM),
+            r -> assertThat(r.leistungszeitraum()).isEqualTo(ZEITRAUM),
+            r -> assertThat(r.steuersatz()).isEqualByComparingTo(NEUNZEHN),
+            r -> assertThat(r.zahlungszielTage()).isEqualTo(10),
+            r -> assertThat(r.gestelltAm()).isEqualTo(STORNIERT_AM),
+            r -> assertThat(r.pdfSchluessel()).isNull(),
+            r -> assertThat(r.empfaenger()).isEqualTo(empfaenger),
+            r -> assertThat(r.absender()).isEqualTo(ABSENDER),
+            r -> assertThat(r.createdAt()).isEqualTo(STORNIERT_AM),
+            r -> assertThat(r.updatedAt()).isEqualTo(STORNIERT_AM),
+            r -> assertThat(r.version()).isZero(),
+            r -> assertThat(r.geaendertVon()).isNull(),
+            r -> assertThat(r.geloeschtAm()).isNull(),
+            r -> assertThat(r.geloeschtVon()).isNull());
+  }
+
+  @Test
+  void stornorechnungZu_givenAmountsOnTheHalfCent_thenExactlyTheNegatedSumsOfTheOrigin() {
+    // Given — 2,5 mal 99,99 sind 249,975, dazu 0,52: netto 250,50, Steuer 47,595. Beide liegen
+    // genau auf dem halben Cent; kaufmaennisch gerundet geht das Minus vom Nullpunkt weg.
+    final Rechnung ursprung =
+        entwurf(List.of(HALBER_CENT, AUF_DEN_HALBEN_CENT))
+            .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM);
+
+    // When
+    final Rechnung stornorechnung = stornorechnungZu(ursprung);
+
+    // Then
+    assertThat(ursprung.netto()).isEqualByComparingTo("250.50");
+    assertThat(ursprung.steuer(NEUNZEHN)).isEqualByComparingTo("47.60");
+    assertThat(stornorechnung.netto()).isEqualTo(ursprung.netto().negate());
+    assertThat(stornorechnung.steuer(NEUNZEHN)).isEqualTo(ursprung.steuer(NEUNZEHN).negate());
+    assertThat(stornorechnung.brutto(NEUNZEHN)).isEqualTo(ursprung.brutto(NEUNZEHN).negate());
+    assertThat(stornorechnung.brutto(NEUNZEHN)).isEqualByComparingTo("-298.10");
+  }
+
+  @Test
+  void stornorechnungZu_givenAnAlreadyStornierteRechnung_thenAccepted() {
+    // Given — der Anwendungsfall darf erst stornieren und dann die Stornorechnung bauen.
+    final Rechnung storniert = gestellt().storniert("Falscher Kunde", STORNIERT_AM);
+
+    // When
+    final Rechnung stornorechnung = stornorechnungZu(storniert);
+
+    // Then
+    assertThat(stornorechnung.stornoZuId()).isEqualTo(11L);
+    assertThat(stornorechnung.stornoGrund()).isNull();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Rechnungszustand.class,
+      names = {"BEZAHLT", "ABGESCHRIEBEN"})
+  void stornorechnungZu_givenABezahlteOrAbgeschriebeneRechnung_thenRejected(
+      final Rechnungszustand zustand) {
+    // Given
+    final Rechnung ursprung = gestellt().mitZustand(zustand, GESTELLT_AM);
+
+    // When / Then
+    assertThatThrownBy(() -> stornorechnungZu(ursprung))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @Test
+  void stornorechnungZu_givenADraft_thenRejected() {
+    // Given — ein Entwurf hat weder Nummer noch Steuersatz.
+    final Rechnung entwurf = entwurf(List.of(BERATUNG));
+
+    // When / Then
+    assertThatThrownBy(() -> stornorechnungZu(entwurf))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @Test
+  void stornorechnungZu_givenAStornorechnung_thenRejected() {
+    // Given — eine Stornorechnung storniert man nicht (#509, Kriterium 10).
+    final Rechnung stornorechnung = stornorechnungZu(gestellt()).mitDokument("s.pdf");
+    final Rechnung gespeichert =
+        new Rechnung(
+            12L,
+            stornorechnung.angebotId(),
+            stornorechnung.zustand(),
+            stornorechnung.rechnungDatum(),
+            stornorechnung.leistungszeitraum(),
+            stornorechnung.positionen(),
+            stornorechnung.nummer(),
+            stornorechnung.steuersatz(),
+            stornorechnung.zahlungszielTage(),
+            stornorechnung.gestelltAm(),
+            stornorechnung.pdfSchluessel(),
+            stornorechnung.empfaenger(),
+            stornorechnung.absender(),
+            stornorechnung.createdAt(),
+            stornorechnung.updatedAt(),
+            stornorechnung.version(),
+            null,
+            null,
+            null,
+            stornorechnung.stornoZuId(),
+            null);
+
+    // When / Then
+    assertThatThrownBy(() -> stornorechnungZu(gespeichert))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @Test
+  void uebergaenge_thenKeepTheStornoReferenceAndTheReason() {
+    // Given
+    final Rechnung storniert = gestellt().storniert("Falscher Kunde", STORNIERT_AM);
+    final Rechnung stornorechnung = stornorechnungZu(storniert);
+
+    // When — das Dokument kommt nach, das Konto wird vermerkt.
+    final Rechnung stornierteMitKonto = storniert.mitDokument("rechnung/11/abc.pdf").durch(30L);
+    final Rechnung stornorechnungMitDokument =
+        stornorechnung.mitDokument("rechnung/12/storno.pdf").durch(30L);
+
+    // Then
+    assertThat(stornierteMitKonto.stornoGrund()).isEqualTo("Falscher Kunde");
+    assertThat(stornorechnungMitDokument.stornoZuId()).isEqualTo(11L);
+    assertThat(stornorechnungMitDokument.zustand()).isEqualTo(Rechnungszustand.STORNORECHNUNG);
+    assertThat(stornorechnungMitDokument.pdfSchluessel()).isEqualTo("rechnung/12/storno.pdf");
+  }
+
+  @Test
+  void uebergaenge_givenAStornoReference_thenEveryOtherTransitionKeepsIt() {
+    // Given — eine Rechnung, die Verweis und Grund traegt, auch wenn das fachlich nicht vorkommt:
+    // Jeder Uebergang reicht beide weiter, keiner hebt sie still auf.
+    final Rechnung mitVerweis =
+        new Rechnung(
+            11L,
+            3L,
+            Rechnungszustand.ENTWURF,
+            RECHNUNGSDATUM,
+            ZEITRAUM,
+            List.of(BERATUNG),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            ANGELEGT,
+            ANGELEGT,
+            0L,
+            null,
+            null,
+            null,
+            5L,
+            "Grund");
+
+    // When
+    final List<Rechnung> uebergaenge =
+        List.of(
+            mitVerweis.geaendert(RECHNUNGSDATUM, ZEITRAUM, List.of(BERATUNG), GESTELLT_AM),
+            mitVerweis.gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM),
+            mitVerweis
+                .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM)
+                .mitZustand(Rechnungszustand.BEZAHLT, GESTELLT_AM),
+            mitVerweis.geloescht(31L, GESTELLT_AM));
+
+    // Then
+    assertThat(uebergaenge)
+        .allSatisfy(
+            neu -> {
+              assertThat(neu.stornoZuId()).isEqualTo(5L);
+              assertThat(neu.stornoGrund()).isEqualTo("Grund");
+            });
+  }
+
+  private static Rechnung stornorechnungZu(final Rechnung ursprung) {
+    return Rechnung.stornorechnungZu(
+        ursprung, "R26-0017", STORNODATUM, EMPFAENGER, ABSENDER, STORNIERT_AM);
   }
 }
