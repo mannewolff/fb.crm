@@ -4,6 +4,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -30,6 +32,7 @@ import org.mwolff.fbcrm.firma.domain.FirmaRepository;
 import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnung;
 import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Nummernmuster;
+import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
@@ -110,6 +113,44 @@ class RechnungenUebersichtUseCaseTest {
 
     // Then
     assertThat(zeilen).extracting(Rechnungslistenzeile::id).containsExactly(2L, 3L, 1L);
+  }
+
+  @Test
+  void rechnungen_withAStorno_thenUrsprungAndStornorechnungNameEachOtherAndCarryTheGrund() {
+    // Given — Plan #514, E10: der Verweis steht nur an der Stornorechnung; die Gegenrichtung
+    // ergibt sich aus derselben Liste, ohne weiteren Zug in den Bestand.
+    final Rechnung ursprung = Rechnungsdoppel.storniert(1L, "R26-0001");
+    final Rechnung storno = Rechnungsdoppel.stornorechnung(2L, ursprung, "R26-0002");
+    final Rechnung unberuehrt =
+        Rechnungsdoppel.gestellt(3L, "R26-0003", List.of(Rechnungsdoppel.beratung("5.00")));
+    when(rechnungen.findAlle()).thenReturn(List.of(ursprung, storno, unberuehrt));
+    when(angebote.findAlle(Optional.empty())).thenReturn(List.of(Rechnungsdoppel.angebot()));
+    when(firmen.findAllById(any()))
+        .thenReturn(List.of(Rechnungsdoppel.firma(Rechnungsdoppel.FIRMA, "Adler AG")));
+    gegebeneEinstellungen("19.00");
+
+    // When
+    final List<Rechnungslistenzeile> zeilen = useCase.rechnungen();
+
+    // Then — die Stornorechnung ist eine eigene Zeile mit negativem Betrag (Kriterium 10).
+    assertThat(zeilen).extracting(Rechnungslistenzeile::id).containsExactly(2L, 3L, 1L);
+    assertThat(zeilen.get(0).zustand()).isEqualTo(Rechnungszustand.STORNORECHNUNG);
+    assertThat(zeilen.get(0).brutto()).isEqualByComparingTo("-1070.00");
+    assertThat(zeilen.get(0).storno())
+        .isEqualTo(
+            new Stornoangaben(
+                Rechnungsdoppel.RECHNUNGSSTORNOGRUND,
+                null,
+                new Rechnungsverweis(1L, "R26-0001", LocalDate.of(2026, 9, 30))));
+    assertThat(zeilen.get(1).storno()).isEqualTo(Stornoangaben.KEINE);
+    assertThat(zeilen.get(2).zustand()).isEqualTo(Rechnungszustand.STORNIERT);
+    assertThat(zeilen.get(2).storno())
+        .isEqualTo(
+            new Stornoangaben(
+                Rechnungsdoppel.RECHNUNGSSTORNOGRUND,
+                new Rechnungsverweis(2L, "R26-0002", Rechnungsdoppel.STORNODATUM),
+                null));
+    verify(rechnungen, never()).findStornorechnungZu(anyLong());
   }
 
   @Test

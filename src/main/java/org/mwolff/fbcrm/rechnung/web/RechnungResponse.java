@@ -20,6 +20,9 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  * zahlungszielTage} und die beiden Kopien {@code empfaenger} und {@code absender} — sie werden mit
  * dem Stellen festgeschrieben (Kriterium 14).
  *
+ * <p>Die Zustaende {@code STORNIERT} und {@code STORNORECHNUNG} gehen wie jeder andere als Text
+ * hinaus; die Betraege der Stornorechnung tragen ein fuehrendes Minus (Plan #514, E11).
+ *
  * <p><b>Der {@code firmaName} einer gestellten Rechnung kommt aus der Kopie</b> und nicht von der
  * Firma von heute; entschieden wird das in {@code RechnungLesenUseCase}, das hier die fertige
  * Ansicht liefert. Die {@code firmaId} bleibt die der Firma — sie ist der Griff, mit dem die
@@ -44,6 +47,12 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  * @param zeilen je Position des Angebots eine Zeile, in der Reihenfolge des Angebots
  * @param version der Stand der Rechnung, den die Oberflaeche beim naechsten schreibenden Schritt
  *     mit {@code If-Match} vorlegt (Plan #415, E2)
+ * @param stornoGrund der freiwillige Grund des Stornos, an beiden Seiten aus der Ursprungsrechnung,
+ *     sonst {@code null} (Plan #514, E10, E11)
+ * @param stornorechnung an der stornierten Rechnung der Verweis auf ihre Stornorechnung, sonst
+ *     {@code null}
+ * @param ursprung an der Stornorechnung der Verweis auf die Rechnung, die sie aufhebt, sonst {@code
+ *     null}
  */
 public record RechnungResponse(
     long id,
@@ -63,7 +72,10 @@ public record RechnungResponse(
     @Nullable BelegempfaengerResponse empfaenger,
     @Nullable BelegabsenderResponse absender,
     List<RechnungZeileResponse> zeilen,
-    long version) {
+    long version,
+    @Nullable String stornoGrund,
+    @Nullable RechnungsverweisResponse stornorechnung,
+    @Nullable RechnungsverweisResponse ursprung) {
 
   /** Die Sicht der Oberflaeche auf eine Rechnung. */
   static RechnungResponse of(final Rechnungsansicht ansicht) {
@@ -87,6 +99,9 @@ public record RechnungResponse(
         BelegempfaengerResponse.of(rechnung.empfaenger()),
         BelegabsenderResponse.of(rechnung.absender()),
         ansicht.zeilen().stream().map(RechnungZeileResponse::of).toList(),
-        rechnung.version());
+        rechnung.version(),
+        ansicht.storno().grund(),
+        RechnungsverweisResponse.of(ansicht.storno().stornorechnung()),
+        RechnungsverweisResponse.of(ansicht.storno().ursprung()));
   }
 }

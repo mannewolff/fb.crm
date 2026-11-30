@@ -20,6 +20,7 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -44,6 +45,11 @@ import org.springframework.transaction.annotation.Transactional;
  * Beleg weiterhin, was der Kunde darauf gelesen hat. Die Kennung bleibt die der Firma — sie ist der
  * Griff, mit dem die Oberflaeche zu ihr springt, und eine Kopie hat keinen. Die Firma wird deshalb
  * auch bei einer gestellten Rechnung gelesen, aus demselben Grund wie der Steuersatz.
+ *
+ * <p><b>Zum Storno nennt die Ansicht die andere Seite und den Grund</b> (Plan #514, E10, E11): An
+ * der Stornorechnung den Ursprung ueber ihren Verweis, an der stornierten Rechnung die
+ * Stornorechnung ueber {@link RechnungRepository#findStornorechnungZu(long)}. Der Grund kommt an
+ * beiden Seiten aus der Ursprungsrechnung.
  */
 @Service
 @Transactional(readOnly = true)
@@ -99,7 +105,23 @@ public class RechnungLesenUseCase {
         kopie == null ? firma.name() : kopie.firma(),
         angebot.titel(),
         GeltenderSteuersatz.fuer(rechnung, einstellungen.lies().steuersatz()),
-        zeilen);
+        zeilen,
+        Stornoangaben.fuer(rechnung, gegenstueck(rechnung)));
+  }
+
+  /*
+   * Die andere Seite des Stornos (Plan #514, E10): Der Verweis steht nur an der Stornorechnung, die
+   * Gegenrichtung liest das Repository. Gefragt wird nur, wo es eine andere Seite geben kann.
+   */
+  private @Nullable Rechnung gegenstueck(final Rechnung rechnung) {
+    final @Nullable Long ursprungId = rechnung.stornoZuId();
+    if (ursprungId != null) {
+      return rechnungen.findById(ursprungId).orElse(null);
+    }
+    if (rechnung.zustand() == Rechnungszustand.STORNIERT) {
+      return rechnungen.findStornorechnungZu(rechnung.requireId()).orElse(null);
+    }
+    return null;
   }
 
   private static Abrechnungszeile zeile(

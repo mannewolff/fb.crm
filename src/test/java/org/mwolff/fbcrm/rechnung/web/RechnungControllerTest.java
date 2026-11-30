@@ -1,10 +1,12 @@
 package org.mwolff.fbcrm.rechnung.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -17,6 +19,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -34,19 +37,28 @@ import org.mwolff.fbcrm.common.Bearbeitungskonflikt;
 import org.mwolff.fbcrm.common.Urheber;
 import org.mwolff.fbcrm.common.web.Bedingungskopf;
 import org.mwolff.fbcrm.common.web.GlobalExceptionHandler;
+import org.mwolff.fbcrm.rechnung.application.AbrechenbareAngeboteUseCase;
 import org.mwolff.fbcrm.rechnung.application.Abrechnungsangabe;
+import org.mwolff.fbcrm.rechnung.application.AbrechnungsstandUseCase;
+import org.mwolff.fbcrm.rechnung.application.Angebotsabrechnung;
 import org.mwolff.fbcrm.rechnung.application.RechnungAendernUseCase;
+import org.mwolff.fbcrm.rechnung.application.RechnungAnlegenUseCase;
 import org.mwolff.fbcrm.rechnung.application.RechnungDaten;
 import org.mwolff.fbcrm.rechnung.application.RechnungDokumentLesenUseCase;
 import org.mwolff.fbcrm.rechnung.application.RechnungGeaendert;
 import org.mwolff.fbcrm.rechnung.application.RechnungGeloescht;
 import org.mwolff.fbcrm.rechnung.application.RechnungLesenUseCase;
 import org.mwolff.fbcrm.rechnung.application.RechnungLoeschenUseCase;
+import org.mwolff.fbcrm.rechnung.application.RechnungMitBetrag;
 import org.mwolff.fbcrm.rechnung.application.RechnungNichtGefunden;
 import org.mwolff.fbcrm.rechnung.application.RechnungOhnePosition;
 import org.mwolff.fbcrm.rechnung.application.RechnungStellenUseCase;
 import org.mwolff.fbcrm.rechnung.application.RechnungZustandSetzenUseCase;
+import org.mwolff.fbcrm.rechnung.application.RechnungenUebersichtUseCase;
+import org.mwolff.fbcrm.rechnung.application.Rechnungslistenzeile;
+import org.mwolff.fbcrm.rechnung.application.Rechnungsverweis;
 import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
+import org.mwolff.fbcrm.rechnung.application.Stornoangaben;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -95,6 +107,12 @@ class RechnungControllerTest {
 
   /** Das angemeldete Konto. */
   private static final long ANGEMELDET = 31L;
+
+  /** Die Stornorechnung zu {@link Webdoppel#RECHNUNG}. */
+  private static final long STORNORECHNUNG = 8L;
+
+  /** Die Ursprungsrechnung, wenn {@link Webdoppel#RECHNUNG} die Stornorechnung ist. */
+  private static final long URSPRUNG = 6L;
 
   /** Das Konto, das inzwischen geaendert hat. */
   private static final long ANNA = 30L;
@@ -166,6 +184,179 @@ class RechnungControllerTest {
         .andExpect(jsonPath("$.netto").value(8000.00))
         .andExpect(jsonPath("$.steuer").value(1520.00))
         .andExpect(jsonPath("$.brutto").value(9520.00));
+  }
+
+  @Test
+  void lesen_withoutStorno_thenStornoGrundStornorechnungAndUrsprungAreNull() throws Exception {
+    // Given
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(Webdoppel.ansicht(Webdoppel.gestelltMitKopien("0001-2026", "10.00"), "0"));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.zustand").value("GESTELLT"))
+        .andExpect(jsonPath("$.stornoGrund").value(nullValue()))
+        .andExpect(jsonPath("$.stornorechnung").value(nullValue()))
+        .andExpect(jsonPath("$.ursprung").value(nullValue()));
+  }
+
+  @Test
+  void lesen_aStornierteRechnung_thenItCarriesTheGrundAndNamesItsStornorechnung() throws Exception {
+    // Given — Plan #514, E11: der Ursprung nennt die Stornorechnung mit Kennung, Nummer, Datum.
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansicht(
+                Webdoppel.storniert("0001-2026", "10.00"),
+                new Stornoangaben(
+                    Webdoppel.STORNOGRUND,
+                    new Rechnungsverweis(STORNORECHNUNG, "0002-2026", Webdoppel.STORNODATUM),
+                    null)));
+
+    // When / Then — der Zustand geht unveraendert als Text hinaus.
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.zustand").value("STORNIERT"))
+        .andExpect(jsonPath("$.stornoGrund").value(Webdoppel.STORNOGRUND))
+        .andExpect(jsonPath("$.stornorechnung.id").value(STORNORECHNUNG))
+        .andExpect(jsonPath("$.stornorechnung.nummer").value("0002-2026"))
+        .andExpect(jsonPath("$.stornorechnung.datum").exists())
+        .andExpect(jsonPath("$.ursprung").value(nullValue()))
+        .andExpect(jsonPath("$.brutto").value(1070.00));
+  }
+
+  @Test
+  void lesen_aStornorechnung_thenItCarriesTheGrundNamesItsUrsprungAndCarriesAMinus()
+      throws Exception {
+    // Given — die Stornorechnung zu 0001-2026; der Grund kommt aus dem Ursprung (E10, E11).
+    final var ursprung = Webdoppel.storniert("0001-2026", "10.00");
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansicht(
+                Webdoppel.stornorechnung(Webdoppel.RECHNUNG, ursprung, "0002-2026"),
+                new Stornoangaben(
+                    Webdoppel.STORNOGRUND,
+                    null,
+                    new Rechnungsverweis(URSPRUNG, "0001-2026", Webdoppel.RECHNUNGSDATUM))));
+
+    // When / Then — Betraege mit Minus in derselben Schreibweise wie positive (fuehrendes -).
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.zustand").value("STORNORECHNUNG"))
+        .andExpect(jsonPath("$.nummer").value("0002-2026"))
+        .andExpect(jsonPath("$.stornoGrund").value(Webdoppel.STORNOGRUND))
+        .andExpect(jsonPath("$.stornorechnung").value(nullValue()))
+        .andExpect(jsonPath("$.ursprung.id").value(URSPRUNG))
+        .andExpect(jsonPath("$.ursprung.nummer").value("0001-2026"))
+        .andExpect(jsonPath("$.ursprung.datum").exists())
+        .andExpect(jsonPath("$.netto").value(-1000.00))
+        .andExpect(jsonPath("$.steuer").value(-70.00))
+        .andExpect(jsonPath("$.brutto").value(-1070.00))
+        .andExpect(content().string(containsString("\"brutto\":-1070.00")));
+  }
+
+  @Test
+  void uebersicht_thenTheStornierteRechnungAndTheStornorechnungAreTwoZeilenWithTheirZustand()
+      throws Exception {
+    // Given — Kriterium 10: die Stornorechnung ist eine eigene Zeile mit negativem Betrag.
+    final RechnungenUebersichtUseCase uebersicht = mock(RechnungenUebersichtUseCase.class);
+    final MockMvc liste =
+        MockMvcBuilders.standaloneSetup(
+                new RechnungenController(uebersicht, mock(AbrechenbareAngeboteUseCase.class)))
+            .build();
+    when(uebersicht.rechnungen())
+        .thenReturn(
+            List.of(
+                new Rechnungslistenzeile(
+                    false,
+                    STORNORECHNUNG,
+                    "0002-2026",
+                    Webdoppel.FIRMA,
+                    Webdoppel.FIRMENNAME,
+                    Webdoppel.STORNODATUM,
+                    new BigDecimal("-1070.00"),
+                    Rechnungszustand.STORNORECHNUNG,
+                    true,
+                    new Stornoangaben(
+                        Webdoppel.STORNOGRUND,
+                        null,
+                        new Rechnungsverweis(URSPRUNG, "0001-2026", Webdoppel.RECHNUNGSDATUM))),
+                new Rechnungslistenzeile(
+                    false,
+                    URSPRUNG,
+                    "0001-2026",
+                    Webdoppel.FIRMA,
+                    Webdoppel.FIRMENNAME,
+                    Webdoppel.RECHNUNGSDATUM,
+                    new BigDecimal("1070.00"),
+                    Rechnungszustand.STORNIERT,
+                    true,
+                    new Stornoangaben(
+                        Webdoppel.STORNOGRUND,
+                        new Rechnungsverweis(STORNORECHNUNG, "0002-2026", Webdoppel.STORNODATUM),
+                        null))));
+
+    // When / Then
+    liste
+        .perform(get("/api/rechnungen"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rechnungen.length()").value(2))
+        .andExpect(jsonPath("$.rechnungen[0].zustand").value("STORNORECHNUNG"))
+        .andExpect(jsonPath("$.rechnungen[0].brutto").value(-1070.00))
+        .andExpect(jsonPath("$.rechnungen[0].stornoGrund").value(Webdoppel.STORNOGRUND))
+        .andExpect(jsonPath("$.rechnungen[0].ursprung.id").value(URSPRUNG))
+        .andExpect(jsonPath("$.rechnungen[0].ursprung.nummer").value("0001-2026"))
+        .andExpect(jsonPath("$.rechnungen[0].ursprung.datum").exists())
+        .andExpect(jsonPath("$.rechnungen[0].stornorechnung").value(nullValue()))
+        .andExpect(jsonPath("$.rechnungen[1].zustand").value("STORNIERT"))
+        .andExpect(jsonPath("$.rechnungen[1].brutto").value(1070.00))
+        .andExpect(jsonPath("$.rechnungen[1].stornoGrund").value(Webdoppel.STORNOGRUND))
+        .andExpect(jsonPath("$.rechnungen[1].stornorechnung.id").value(STORNORECHNUNG))
+        .andExpect(jsonPath("$.rechnungen[1].stornorechnung.nummer").value("0002-2026"))
+        .andExpect(jsonPath("$.rechnungen[1].stornorechnung.datum").exists())
+        .andExpect(jsonPath("$.rechnungen[1].ursprung").value(nullValue()))
+        .andExpect(content().string(containsString("\"brutto\":-1070.00")));
+  }
+
+  @Test
+  void abrechnung_thenTheKarteRechnungenShowsUrsprungAndStornorechnungAsTwoZeilen()
+      throws Exception {
+    // Given — Kriterium 14: beide je als eigene Zeile mit ihrem Zustand.
+    final AbrechnungsstandUseCase abrechnungsstand = mock(AbrechnungsstandUseCase.class);
+    final MockMvc karte =
+        MockMvcBuilders.standaloneSetup(
+                new AngebotRechnungenController(
+                    mock(RechnungAnlegenUseCase.class), lesen, abrechnungsstand))
+            .build();
+    final var ursprung = Webdoppel.storniert("0001-2026", "10.00");
+    when(abrechnungsstand.zu(Webdoppel.ANGEBOT))
+        .thenReturn(
+            new Angebotsabrechnung(
+                List.of(),
+                List.of(
+                    new RechnungMitBetrag(
+                        Webdoppel.stornorechnung(STORNORECHNUNG, ursprung, "0002-2026"),
+                        new BigDecimal("-1070.00")),
+                    new RechnungMitBetrag(ursprung, new BigDecimal("1070.00"))),
+                BigDecimal.ZERO,
+                true));
+
+    // When / Then
+    karte
+        .perform(get("/api/angebote/" + Webdoppel.ANGEBOT + "/abrechnung"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rechnungen.length()").value(2))
+        .andExpect(jsonPath("$.rechnungen[0].id").value(STORNORECHNUNG))
+        .andExpect(jsonPath("$.rechnungen[0].nummer").value("0002-2026"))
+        .andExpect(jsonPath("$.rechnungen[0].zustand").value("STORNORECHNUNG"))
+        .andExpect(jsonPath("$.rechnungen[0].brutto").value(-1070.00))
+        .andExpect(jsonPath("$.rechnungen[1].id").value(Webdoppel.RECHNUNG))
+        .andExpect(jsonPath("$.rechnungen[1].zustand").value("STORNIERT"))
+        .andExpect(jsonPath("$.rechnungen[1].brutto").value(1070.00))
+        .andExpect(content().string(containsString("\"brutto\":-1070.00")));
   }
 
   @Test
