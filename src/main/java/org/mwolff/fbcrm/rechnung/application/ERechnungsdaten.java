@@ -31,8 +31,12 @@ import org.mwolff.fbcrm.common.Iban;
  * @param steuersatz Steuersatz in Prozent
  * @param steuer Steuer auf die Netto-Summe
  * @param brutto Brutto-Summe
- * @param faelligkeit Rechnungsdatum plus Zahlungsziel (BT-9, E8)
- * @param zahlungsbedingung der Satz ueber das Zahlungsziel, wie er gedruckt wird (BT-20, E8)
+ * @param faelligkeit Rechnungsdatum plus Zahlungsziel (BT-9, E8); bei einer Stornorechnung {@code
+ *     null}, weil sie nichts zu zahlen hat (Plan #514, E7)
+ * @param zahlungsbedingung der Satz ueber das Zahlungsziel, wie er gedruckt wird (BT-20, E8); bei
+ *     einer Stornorechnung {@code null}
+ * @param stornobezug bei einer Stornorechnung Nummer und Datum der Rechnung, die sie aufhebt, sonst
+ *     {@code null} (Plan #514, E8); er allein macht aus der E-Rechnung eine mit der Belegart 384
  */
 public record ERechnungsdaten(
     String nummer,
@@ -45,8 +49,9 @@ public record ERechnungsdaten(
     BigDecimal steuersatz,
     BigDecimal steuer,
     BigDecimal brutto,
-    LocalDate faelligkeit,
-    String zahlungsbedingung) {
+    @Nullable LocalDate faelligkeit,
+    @Nullable String zahlungsbedingung,
+    @Nullable Stornobezug stornobezug) {
 
   /** Nimmt die Positionen als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public ERechnungsdaten {

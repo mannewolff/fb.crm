@@ -119,7 +119,8 @@ record Probedruckdaten(@Nullable String name, RechnungDruckdaten druckdaten) {
         STEUERSATZ,
         steuer,
         netto.add(steuer),
-        ZAHLUNGSZIEL_TAGE);
+        ZAHLUNGSZIEL_TAGE,
+        null);
   }
 
   private static Druckposition position(final int nummer) {

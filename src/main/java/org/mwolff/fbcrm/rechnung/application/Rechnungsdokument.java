@@ -21,8 +21,14 @@ import java.io.InputStream;
  * <p>Wer den Strom bekommt, schliesst ihn — bei der Auslieferung ueber HTTP tut das der Konverter,
  * der ihn wegschreibt.
  *
+ * <p>Das Kennzeichen {@code stornorechnung} steht aus demselben Grund daneben (Plan #514, E14): Die
+ * Stornorechnung geht unter einem eigenen Namen hinaus, damit man sie im Ordner ohne Oeffnen von
+ * der Rechnung unterscheidet.
+ *
  * @param nummer die Rechnungsnummer, die der Beleg traegt
+ * @param stornorechnung ob der Beleg eine Stornorechnung ist
  * @param groesse Groesse des Dokuments in Byte
  * @param inhalt der offene Datenstrom der Bytes
  */
-public record Rechnungsdokument(String nummer, long groesse, InputStream inhalt) {}
+public record Rechnungsdokument(
+    String nummer, boolean stornorechnung, long groesse, InputStream inhalt) {}

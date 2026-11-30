@@ -90,7 +90,8 @@ class RechnungslayoutTest {
         new BigDecimal(steuersatz),
         new BigDecimal("334.40"),
         new BigDecimal("2094.40"),
-        zahlungszielTage);
+        zahlungszielTage,
+        null);
   }
 
   static RechnungDruckdaten vorlageDaten() {
@@ -410,7 +411,8 @@ class RechnungslayoutTest {
             new BigDecimal("19"),
             new BigDecimal("334.40"),
             new BigDecimal("2094.40"),
-            10);
+            10,
+            null);
 
     // When
     final List<Druckelement> elemente = Rechnungslayout.setze(ohneZeitraum);
@@ -732,5 +734,126 @@ class RechnungslayoutTest {
       final Druckelement.Text letzte = text(elemente, "Stunden Leistung " + zahl);
       assertThat(text(elemente, "Gesamtbetrag netto").seite()).isEqualTo(letzte.seite());
     }
+  }
+
+  /** Die Stornorechnung zur Rechnung der Vorlage: dieselben Positionen mit Minus und ihr Bezug. */
+  private static RechnungDruckdaten stornodaten() {
+    return new RechnungDruckdaten(
+        ABSENDER,
+        EMPFAENGER,
+        "0004-2026",
+        LocalDate.of(2026, 10, 30),
+        "September 2026",
+        List.of(
+            position("-3", Einheit.STUNDE, "KI Beratung am 15.09.2026", "120.00", "-360.00"),
+            position("-2.5", Einheit.PERSONENTAG, "Workshop", "480.00", "-1200.00"),
+            position("-1", Einheit.PAUSCHAL, "Reisekosten", "200.00", "-200.00")),
+        new BigDecimal("-1760.00"),
+        new BigDecimal("19"),
+        new BigDecimal("-334.40"),
+        new BigDecimal("-2094.40"),
+        10,
+        new Stornobezug("0003-2026", LocalDate.of(2026, 9, 28)));
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenTitelUndBezugszeileStehenUeberDerAnrede() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(stornodaten());
+
+    // Then — der Titel an seiner Stelle, die Bezugszeile eine Zeile darunter, die Anrede um diese
+    // Zeile tiefer als auf der Rechnung.
+    assertThat(text(elemente, "Stornorechnung 0004-2026"))
+        .extracting(Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(550, Schrift.FETT);
+    assertThat(text(elemente, "zu Rechnung 0003-2026 vom 28.09.2026"))
+        .extracting(Druckelement.Text::x, Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(71, 537, Schrift.NORMAL);
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(510);
+    assertThat(inhalte(elemente)).doesNotContain("Rechnung 0004-2026");
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenWederEinleitungssatzNochZahlungsziel() {
+    // When
+    final List<Druckelement> storno = Rechnungslayout.setze(stornodaten());
+    final List<Druckelement> rechnung = Rechnungslayout.setze(vorlageDaten());
+
+    // Then — die Tabelle steht wie auf der Rechnung, und der Gruss rueckt an die Stelle des
+    // Satzes zum Zahlungsziel; der Name folgt ihm im gewohnten Abstand.
+    assertThat(inhalte(storno))
+        .noneMatch(inhalt -> inhalt.startsWith("Für meine Leistungen"))
+        .noneMatch(inhalt -> inhalt.startsWith("Bitte überweisen"));
+    assertThat(text(storno, "Mit freundlichen Grüßen").y())
+        .isEqualTo(text(rechnung, "Bitte überweisen Sie den Betrag innerhalb von 10 Tagen").y());
+    assertThat(text(storno, "Mit freundlichen Grüßen").y() - 16)
+        .isEqualTo(
+            text(
+                    storno,
+                    gesetzt -> gesetzt.text().equals("Max Mustermann") && gesetzt.groesse() == 11)
+                .y());
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenMengenUndBetraegeStehenMitBindestrichMinus() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(stornodaten());
+
+    // Then — Mengen, Gesamtpreise und Summen negativ, der Einzelpreis positiv.
+    assertThat(inhalte(elemente))
+        .contains(
+            "-3",
+            "-2,5",
+            "-1",
+            "120,00 €",
+            "-360,00 €",
+            "-1.200,00 €",
+            "-1.760,00 €",
+            "-334,40 €",
+            "-2.094,40 €");
+    assertThat(text(elemente, "-2.094,40 €").ausrichtung()).isEqualTo(Ausrichtung.RECHTS);
+  }
+
+  @Test
+  void setze_givenAStornobezugAndTheSchlussPasstNichtMehr_thenGrussUndNameGoToTheNaechsteSeite() {
+    // Given — dreizehn Positionen: Auf der Rechnung wandert der Schluss damit auf Seite zwei. Der
+    // Schluss der Stornorechnung ist um den Satz zum Zahlungsziel kuerzer und passt noch.
+    final List<Druckposition> dreizehn =
+        IntStream.rangeClosed(1, 13)
+            .mapToObj(
+                nummer -> position("-1", Einheit.STUNDE, "Leistung " + nummer, "120.00", "-120.00"))
+            .toList();
+    final RechnungDruckdaten storno = stornodaten();
+    final RechnungDruckdaten daten =
+        new RechnungDruckdaten(
+            storno.absender(),
+            storno.empfaenger(),
+            storno.nummer(),
+            storno.rechnungDatum(),
+            storno.leistungszeitraum(),
+            dreizehn,
+            storno.netto(),
+            storno.steuersatz(),
+            storno.steuer(),
+            storno.brutto(),
+            storno.zahlungszielTage(),
+            storno.stornobezug());
+
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(daten);
+
+    // Then
+    assertThat(text(elemente, "Mit freundlichen Grüßen").seite()).isEqualTo(1);
+  }
+
+  @Test
+  void setze_withoutStornobezug_thenTitelEinleitungUndZahlungszielBleiben() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(vorlageDaten());
+
+    // Then
+    assertThat(inhalte(elemente))
+        .noneMatch(inhalt -> inhalt.startsWith("Stornorechnung") || inhalt.startsWith("zu "));
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(523);
   }
 }

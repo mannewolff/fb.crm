@@ -18,6 +18,7 @@ import org.mwolff.fbcrm.rechnung.application.RechnungDruckdaten.Druckposition;
 import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 
 /**
  * Die Uebersetzung einer gestellten Rechnung in das, was auf ihrem Beleg steht (Plan #169, E7,
@@ -30,6 +31,9 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
  *
  * <p>Dasselbe gilt fuer die Daten der E-Rechnung (Plan #461, E19): Sie entstehen aus derselben
  * festgeschriebenen Rechnung, mit der Faelligkeit als Datum und dem gedruckten Zahlungssatz (E8).
+ *
+ * <p>Die Stornorechnung bekommt ihre Ursprungsrechnung mit (Plan #514, E8): Aus ihr entsteht der
+ * {@link Stornobezug}, und ihre E-Rechnung traegt weder Faelligkeit noch Zahlungsbedingung (E7).
  */
 class RechnungsbelegTest {
 
@@ -93,13 +97,27 @@ class RechnungsbelegTest {
 
   private static ERechnungsdaten erechnungsdaten(final int zahlungszielTage) {
     return Rechnungsbeleg.erechnungsdaten(
-        gestellt(zahlungszielTage, EMPFAENGER_MIT_LAND, ABSENDER_MIT_BANK));
+        gestellt(zahlungszielTage, EMPFAENGER_MIT_LAND, ABSENDER_MIT_BANK), null);
+  }
+
+  /** Das Datum der Stornorechnung, einen Monat nach der Ursprungsrechnung. */
+  private static final LocalDate STORNODATUM = LocalDate.of(2026, 10, 30);
+
+  /** Die Stornorechnung zur gestellten Rechnung, als E-Rechnung mit Land und Bankfeldern. */
+  private static Rechnung stornorechnung(final Rechnung ursprung) {
+    return Rechnung.stornorechnungZu(
+        ursprung,
+        "0002-2026",
+        STORNODATUM,
+        EMPFAENGER_MIT_LAND,
+        ABSENDER_MIT_BANK,
+        Instant.parse("2026-10-30T09:00:00Z"));
   }
 
   @Test
   void druckdaten_thenEveryAngabeComesFromTheFrozenRechnung() {
     // When
-    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(gestellt());
+    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(gestellt(), null);
 
     // Then
     assertThat(daten)
@@ -115,7 +133,7 @@ class RechnungsbelegTest {
   @Test
   void druckdaten_thenTheSummenAreTheOnesTheRechnungCalculated() {
     // When — 80 Stunden zu 100,00 € und eine Pauschale zu 1.200,00 €, 7 Prozent.
-    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(gestellt());
+    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(gestellt(), null);
 
     // Then
     assertThat(daten)
@@ -129,7 +147,7 @@ class RechnungsbelegTest {
   @Test
   void druckdaten_thenEveryPositionBecomesAZeileInItsOrder() {
     // When
-    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(gestellt());
+    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(gestellt(), null);
 
     // Then — der Gesamtpreis ist der gerundete Betrag der Position und nichts Nachgerechnetes.
     assertThat(daten.positionen())
@@ -261,5 +279,85 @@ class RechnungsbelegTest {
                 Einheit.PAUSCHAL,
                 new BigDecimal("1200.00"),
                 new BigDecimal("1200.00")));
+  }
+
+  @Test
+  void druckdaten_withoutUrsprung_thenThereIsNoStornobezug() {
+    // When
+    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(gestellt(), null);
+
+    // Then — eine gewoehnliche Rechnung bleibt, wie sie war.
+    assertThat(daten.stornobezug()).isNull();
+  }
+
+  @Test
+  void druckdaten_givenAUrsprung_thenTheStornobezugNamesItsNummerAndDatum() {
+    // Given
+    final Rechnung ursprung = gestellt();
+    final Rechnung storno = stornorechnung(ursprung);
+
+    // When
+    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(storno, ursprung);
+
+    // Then — Nummer und Datum der Stornorechnung sind ihre eigenen, der Bezug der des Ursprungs.
+    assertThat(storno.zustand()).isEqualTo(Rechnungszustand.STORNORECHNUNG);
+    assertThat(daten)
+        .satisfies(
+            beleg ->
+                assertThat(beleg.stornobezug())
+                    .isEqualTo(new Stornobezug("0001-2026", RECHNUNGSDATUM)),
+            beleg -> assertThat(beleg.nummer()).isEqualTo("0002-2026"),
+            beleg -> assertThat(beleg.rechnungDatum()).isEqualTo(STORNODATUM));
+  }
+
+  @Test
+  void druckdaten_givenAStornorechnung_thenMengenAndBetraegeAreNegativeAndThePreisPositive() {
+    // Given
+    final Rechnung ursprung = gestellt();
+
+    // When
+    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(stornorechnung(ursprung), ursprung);
+
+    // Then — das Vorzeichen setzt die Domaene; der Beleg traegt es nur weiter.
+    assertThat(daten.positionen())
+        .extracting(Druckposition::anzahl, Druckposition::einzelpreis, Druckposition::gesamtpreis)
+        .containsExactly(
+            tuple(new BigDecimal("-80.00"), new BigDecimal("100.00"), new BigDecimal("-8000.00")),
+            tuple(new BigDecimal("-1"), new BigDecimal("1200.00"), new BigDecimal("-1200.00")));
+    assertThat(daten)
+        .satisfies(
+            beleg -> assertThat(beleg.netto()).isEqualByComparingTo("-9200.00"),
+            beleg -> assertThat(beleg.steuer()).isEqualByComparingTo("-644.00"),
+            beleg -> assertThat(beleg.brutto()).isEqualByComparingTo("-9844.00"));
+  }
+
+  @Test
+  void erechnungsdaten_withoutUrsprung_thenThereIsNoStornobezug() {
+    // When
+    final ERechnungsdaten daten = erechnungsdaten(14);
+
+    // Then
+    assertThat(daten.stornobezug()).isNull();
+  }
+
+  @Test
+  void erechnungsdaten_givenAUrsprung_thenStornobezugAndNeitherFaelligkeitNorZahlungsbedingung() {
+    // Given
+    final Rechnung ursprung = gestellt(14, EMPFAENGER_MIT_LAND, ABSENDER_MIT_BANK);
+
+    // When
+    final ERechnungsdaten daten =
+        Rechnungsbeleg.erechnungsdaten(stornorechnung(ursprung), ursprung);
+
+    // Then — eine Stornorechnung hat nichts zu zahlen (Plan #514, E7).
+    assertThat(daten)
+        .satisfies(
+            beleg ->
+                assertThat(beleg.stornobezug())
+                    .isEqualTo(new Stornobezug("0001-2026", RECHNUNGSDATUM)),
+            beleg -> assertThat(beleg.nummer()).isEqualTo("0002-2026"),
+            beleg -> assertThat(beleg.faelligkeit()).isNull(),
+            beleg -> assertThat(beleg.zahlungsbedingung()).isNull(),
+            beleg -> assertThat(beleg.brutto()).isEqualByComparingTo("-9844.00"));
   }
 }

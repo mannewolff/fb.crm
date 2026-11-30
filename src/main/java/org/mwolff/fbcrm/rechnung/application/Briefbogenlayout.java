@@ -259,6 +259,10 @@ public final class Briefbogenlayout {
   /**
    * Ort und Datum am rechten Rand, darunter Titel, Anrede und Einleitungssatz am linken.
    *
+   * <p>Bei einer Stornorechnung (Plan #514, E8) heisst der Titel „Stornorechnung", unter ihm steht
+   * die Zeile des Bezugs, und die Anrede rueckt um diese Zeile nach unten. Der Einleitungssatz
+   * entfaellt; die Tabelle haelt zur Anrede den Abstand, den sie sonst zum Einleitungssatz haelt.
+   *
    * @param beginn die Grundlinie von Ort und Datum: der eingestellte Beginn des Inhalts
    * @return die Hoehe der oberen Linie der Tabelle
    */
@@ -270,6 +274,7 @@ public final class Briefbogenlayout {
         GROESSE_KLEIN,
         Ausrichtung.RECHTS,
         Belegschreibweisen.ortUndDatum(daten.absender().anschrift().ort(), daten.rechnungDatum()));
+    final @Nullable Stornobezug bezug = daten.stornobezug();
     int hoehe = beginn - ABSTAND_TITEL;
     elemente.add(
         new Druckelement.Text(
@@ -280,9 +285,16 @@ public final class Briefbogenlayout {
             GROESSE_TEXT,
             SCHWARZ,
             Ausrichtung.LINKS,
-            "Rechnung " + daten.nummer()));
+            (bezug == null ? "Rechnung " : "Stornorechnung ") + daten.nummer()));
+    if (bezug != null) {
+      hoehe -= ZEILE;
+      text(links, hoehe, GROESSE_TEXT, Ausrichtung.LINKS, bezug.zeile());
+    }
     hoehe -= ABSTAND_ANREDE;
     text(links, hoehe, GROESSE_TEXT, Ausrichtung.LINKS, Belegschreibweisen.ANREDE);
+    if (bezug != null) {
+      return hoehe - ABSTAND_TABELLE;
+    }
     hoehe -= ABSTAND_EINLEITUNG;
     text(
         links,
@@ -293,17 +305,23 @@ public final class Briefbogenlayout {
     return hoehe - ABSTAND_TABELLE;
   }
 
-  /** Zahlungsziel, Gruss und — wenn es ihn gibt — der Name; zerrissen wird der Block nicht. */
+  /**
+   * Zahlungsziel, Gruss und — wenn es ihn gibt — der Name; zerrissen wird der Block nicht. Eine
+   * Stornorechnung nennt kein Zahlungsziel, ihr Gruss steht an seiner Stelle.
+   */
   private void schluss(final int tabelleUnten) {
-    final int tiefe = name == null ? ABSTAND_GRUSS : ABSTAND_GRUSS + ABSTAND_NAME;
+    final boolean mitZahlungsziel = daten.stornobezug() == null;
+    final int tiefe = (mitZahlungsziel ? ABSTAND_GRUSS : 0) + (name == null ? 0 : ABSTAND_NAME);
     int hoehe = tabelle.platzFuer(tabelleUnten - ABSTAND_NACH_TABELLE, tiefe);
-    text(
-        links,
-        hoehe,
-        GROESSE_TEXT,
-        Ausrichtung.LINKS,
-        Belegschreibweisen.zahlungssatz(daten.zahlungszielTage()));
-    hoehe -= ABSTAND_GRUSS;
+    if (mitZahlungsziel) {
+      text(
+          links,
+          hoehe,
+          GROESSE_TEXT,
+          Ausrichtung.LINKS,
+          Belegschreibweisen.zahlungssatz(daten.zahlungszielTage()));
+      hoehe -= ABSTAND_GRUSS;
+    }
     text(links, hoehe, GROESSE_TEXT, Ausrichtung.LINKS, Belegschreibweisen.GRUSS);
     if (name != null) {
       text(links, hoehe - ABSTAND_NAME, GROESSE_TEXT, Ausrichtung.LINKS, name);

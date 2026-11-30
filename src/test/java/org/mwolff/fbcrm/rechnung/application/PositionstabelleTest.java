@@ -83,7 +83,8 @@ class PositionstabelleTest {
         new BigDecimal("19"),
         new BigDecimal("334.40"),
         new BigDecimal("2094.40"),
-        10);
+        10,
+        null);
   }
 
   /** Die Tabelle, deren Rueckruf jedes neue Blatt notiert und eine Marke darauf legt. */

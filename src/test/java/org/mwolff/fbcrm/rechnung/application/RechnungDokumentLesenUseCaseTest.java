@@ -11,6 +11,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
@@ -69,6 +70,7 @@ class RechnungDokumentLesenUseCaseTest {
 
     // Then — Byte fuer Byte das, was im Speicher liegt; die Groesse nennt dieselbe Zahl.
     assertThat(dokument.nummer()).isEqualTo(NUMMER);
+    assertThat(dokument.stornorechnung()).isFalse();
     assertThat(dokument.groesse()).isEqualTo(INHALT.length);
     try (InputStream strom = dokument.inhalt()) {
       assertThat(strom.readAllBytes()).isEqualTo(INHALT);
@@ -94,6 +96,49 @@ class RechnungDokumentLesenUseCaseTest {
     try (InputStream strom = dokument.inhalt()) {
       assertThat(strom.readAllBytes()).isEqualTo(INHALT);
     }
+  }
+
+  @Test
+  void lese_aStornorechnung_thenItIsMarkedAsStornorechnung() throws IOException {
+    // Given — Plan #514, E14: Der Dateiname der Stornorechnung entsteht aus diesem Kennzeichen.
+    final Rechnung stornorechnung =
+        Rechnung.stornorechnungZu(
+                gestellteRechnung(),
+                "0002-2026",
+                LocalDate.of(2026, 10, 30),
+                Rechnungsdoppel.EMPFAENGER_KOPIE,
+                Rechnungsdoppel.ABSENDER_KOPIE,
+                Instant.parse("2026-10-30T09:00:00Z"))
+            .mitDokument(SCHLUESSEL);
+    when(rechnungen.findById(RECHNUNG)).thenReturn(Optional.of(stornorechnung));
+    when(dokumente.lies(SCHLUESSEL)).thenReturn(INHALT.clone());
+
+    // When
+    final Rechnungsdokument dokument = useCase.lese(RECHNUNG);
+
+    // Then
+    assertThat(dokument.nummer()).isEqualTo("0002-2026");
+    assertThat(dokument.stornorechnung()).isTrue();
+    try (InputStream strom = dokument.inhalt()) {
+      assertThat(strom.readAllBytes()).isEqualTo(INHALT);
+    }
+  }
+
+  @Test
+  void lese_aStornierteRechnung_thenItIsNoStornorechnung() {
+    // Given — die aufgehobene Rechnung bleibt mit ihrem Dokument eine Rechnung.
+    when(rechnungen.findById(RECHNUNG))
+        .thenReturn(
+            Optional.of(
+                gestellteRechnung().storniert("falscher Empfänger", Rechnungsdoppel.ANGELEGT)));
+    when(dokumente.lies(SCHLUESSEL)).thenReturn(INHALT.clone());
+
+    // When
+    final Rechnungsdokument dokument = useCase.lese(RECHNUNG);
+
+    // Then
+    assertThat(dokument.nummer()).isEqualTo(NUMMER);
+    assertThat(dokument.stornorechnung()).isFalse();
   }
 
   @Test

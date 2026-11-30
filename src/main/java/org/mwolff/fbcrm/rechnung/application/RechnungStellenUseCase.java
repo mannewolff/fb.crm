@@ -252,8 +252,8 @@ public class RechnungStellenUseCase {
    * Probedruck.
    */
   private Rechnung mitDokument(final Rechnung festgeschrieben) {
-    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(festgeschrieben);
-    final byte[] cii = schreiber.cii(Rechnungsbeleg.erechnungsdaten(festgeschrieben));
+    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(festgeschrieben, null);
+    final byte[] cii = schreiber.cii(Rechnungsbeleg.erechnungsdaten(festgeschrieben, null));
     final Briefbogen bogen = briefboegen.lies();
     final Briefpapierblatt blatt = bogen.blatt();
     final byte[] pdf =

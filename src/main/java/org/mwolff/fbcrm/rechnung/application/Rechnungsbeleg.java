@@ -2,6 +2,7 @@ package org.mwolff.fbcrm.rechnung.application;
 
 import java.math.BigDecimal;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.common.Iban;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Kaeufer;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Position;
@@ -35,6 +36,12 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
  * <p>Aus derselben Rechnung entstehen auch die {@link ERechnungsdaten} (Plan #461, E19): ein Record
  * je Ausgabe. Fuer sie kommen IBAN, Kontoinhaber und das Laenderkuerzel des Kunden dazu, die eine
  * E-Rechnung verlangt; dass sie vorliegen, prueft das Stellen, bevor es festschreibt.
+ *
+ * <p><b>Die Stornorechnung</b> bekommt ihre Ursprungsrechnung mit (Plan #514, E8): Aus ihr entsteht
+ * der {@link Stornobezug} mit Nummer und Datum, und er ist das einzige Signal des Stornos fuer
+ * Druck und E-Rechnung. Eine Stornorechnung hat nichts zu zahlen; ihre E-Rechnung traegt darum
+ * weder Faelligkeit noch Zahlungsbedingung (E7). Ihr Vorzeichen setzt die Domaene beim Bauen der
+ * Stornorechnung, hier wird nichts negiert.
  */
 final class Rechnungsbeleg {
 
@@ -44,8 +51,9 @@ final class Rechnungsbeleg {
    * Alles, was auf dem Dokument dieser Rechnung steht.
    *
    * @param gestellt eine gestellte Rechnung
+   * @param ursprung bei einer Stornorechnung die Rechnung, die sie aufhebt, sonst {@code null}
    */
-  static RechnungDruckdaten druckdaten(final Rechnung gestellt) {
+  static RechnungDruckdaten druckdaten(final Rechnung gestellt, final @Nullable Rechnung ursprung) {
     final BigDecimal satz = Objects.requireNonNull(gestellt.steuersatz());
     return new RechnungDruckdaten(
         Objects.requireNonNull(gestellt.absender()),
@@ -58,7 +66,16 @@ final class Rechnungsbeleg {
         satz,
         gestellt.steuer(satz),
         gestellt.brutto(satz),
-        Objects.requireNonNull(gestellt.zahlungszielTage()));
+        Objects.requireNonNull(gestellt.zahlungszielTage()),
+        stornobezug(ursprung));
+  }
+
+  /* Nummer und Datum der Ursprungsrechnung; ohne Ursprung gibt es keinen Bezug. */
+  private static @Nullable Stornobezug stornobezug(final @Nullable Rechnung ursprung) {
+    if (ursprung == null) {
+      return null;
+    }
+    return new Stornobezug(Objects.requireNonNull(ursprung.nummer()), ursprung.rechnungDatum());
   }
 
   private static Druckposition zeile(final Rechnungsposition position) {
@@ -74,14 +91,17 @@ final class Rechnungsbeleg {
    * Alles, was in der E-Rechnung dieser Rechnung steht (Plan #461, E19).
    *
    * <p>Die Faelligkeit ist das Rechnungsdatum plus das Zahlungsziel, die Zahlungsbedingung der
-   * Satz, der gedruckt wird (E8).
+   * Satz, der gedruckt wird (E8). Eine Stornorechnung traegt beides nicht (Plan #514, E7).
    *
    * @param gestellt eine gestellte Rechnung, deren Kopien IBAN, Kontoinhaber und Laenderkuerzel
    *     tragen
+   * @param ursprung bei einer Stornorechnung die Rechnung, die sie aufhebt, sonst {@code null}
    */
-  static ERechnungsdaten erechnungsdaten(final Rechnung gestellt) {
+  static ERechnungsdaten erechnungsdaten(
+      final Rechnung gestellt, final @Nullable Rechnung ursprung) {
     final BigDecimal satz = Objects.requireNonNull(gestellt.steuersatz());
     final int zahlungsziel = Objects.requireNonNull(gestellt.zahlungszielTage());
+    final @Nullable Stornobezug bezug = stornobezug(ursprung);
     return new ERechnungsdaten(
         Objects.requireNonNull(gestellt.nummer()),
         gestellt.rechnungDatum(),
@@ -93,8 +113,9 @@ final class Rechnungsbeleg {
         satz,
         gestellt.steuer(satz),
         gestellt.brutto(satz),
-        gestellt.rechnungDatum().plusDays(zahlungsziel),
-        Belegschreibweisen.zahlungssatz(zahlungsziel));
+        bezug == null ? gestellt.rechnungDatum().plusDays(zahlungsziel) : null,
+        bezug == null ? Belegschreibweisen.zahlungssatz(zahlungsziel) : null,
+        bezug);
   }
 
   private static Verkaeufer verkaeufer(final Belegabsender absender) {

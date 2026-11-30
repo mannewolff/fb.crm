@@ -17,6 +17,7 @@ import javax.xml.parsers.ParserConfigurationException;
 import javax.xml.xpath.XPath;
 import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.common.Einheit;
@@ -25,6 +26,7 @@ import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Kaeufer;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Position;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Verkaeufer;
+import org.mwolff.fbcrm.rechnung.application.Stornobezug;
 import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
 
@@ -37,6 +39,10 @@ import org.xml.sax.SAXException;
  * nehmen (fachliche Quelle #460, Kriterium 2). Per XPath wird abgelesen, dass jede Angabe an ihrer
  * Stelle steht und dieselbe ist, die auf dem Dokument steht (Kriterium 3): Die Norm verlangt nur
  * einen Teil der Felder, und eine fehlende freiwillige Angabe bemerkte der Validator nicht.
+ *
+ * <p>Die Stornorechnung (Plan #514, E7, E8) erkennt der Schreiber allein am {@link Stornobezug}:
+ * Sie traegt die Belegart 384, den Bezug auf die Ursprungsrechnung und keine Zahlungsbedingung,
+ * ihre Mengen und Betraege stehen negativ, der Einzelpreis positiv.
  */
 class CiiSchreiberTest {
 
@@ -92,7 +98,8 @@ class CiiSchreiberTest {
           new BigDecimal("627.00"),
           new BigDecimal("3927.00"),
           DATUM.plusDays(14),
-          "Bitte überweisen Sie den Betrag innerhalb von 14 Tagen");
+          "Bitte überweisen Sie den Betrag innerhalb von 14 Tagen",
+          null);
 
   /** Nur mit Steuernummer, ohne BIC, ohne Leistungszeitraum, sofort faellig. */
   private static final ERechnungsdaten NUR_STEUERNUMMER =
@@ -115,7 +122,8 @@ class CiiSchreiberTest {
           new BigDecimal("180.50"),
           new BigDecimal("1130.50"),
           DATUM,
-          "Bitte überweisen Sie den Betrag sofort");
+          "Bitte überweisen Sie den Betrag sofort",
+          null);
 
   /** Sieben Prozent und eine Menge mit Nachkommastellen; nur die USt-IdNr. */
   private static final ERechnungsdaten SIEBEN_PROZENT =
@@ -144,7 +152,43 @@ class CiiSchreiberTest {
           new BigDecimal("42.00"),
           new BigDecimal("642.00"),
           DATUM.plusDays(30),
-          "Bitte überweisen Sie den Betrag innerhalb von 30 Tagen");
+          "Bitte überweisen Sie den Betrag innerhalb von 30 Tagen",
+          null);
+
+  /** Die Stornorechnung zu {@link #MIT_UST_ID}: dieselben Positionen mit Minus und ihr Bezug. */
+  private static final ERechnungsdaten STORNO =
+      new ERechnungsdaten(
+          "R26-0050",
+          DATUM.plusDays(20),
+          "September 2026",
+          MIT_UST_ID.verkaeufer(),
+          KUNDE,
+          List.of(
+              new Position(
+                  "Beratung",
+                  new BigDecimal("-12.00"),
+                  Einheit.STUNDE,
+                  new BigDecimal("100.00"),
+                  new BigDecimal("-1200.00")),
+              new Position(
+                  "Workshop",
+                  new BigDecimal("-2"),
+                  Einheit.PERSONENTAG,
+                  new BigDecimal("800.00"),
+                  new BigDecimal("-1600.00")),
+              new Position(
+                  "Projektpauschale",
+                  new BigDecimal("-1"),
+                  Einheit.PAUSCHAL,
+                  new BigDecimal("500.00"),
+                  new BigDecimal("-500.00"))),
+          new BigDecimal("-3300.00"),
+          new BigDecimal("19.00"),
+          new BigDecimal("-627.00"),
+          new BigDecimal("-3927.00"),
+          null,
+          null,
+          new Stornobezug("R26-0042", DATUM));
 
   private static final String KOPF = "/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/";
 
@@ -169,7 +213,8 @@ class CiiSchreiberTest {
           "rsm", "urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100",
           "ram",
               "urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100",
-          "udt", "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100");
+          "udt", "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100",
+          "qdt", "urn:un:unece:uncefact:data:standard:QualifiedDataType:100");
 
   private final CiiSchreiber schreiber = new CiiSchreiber();
 
@@ -469,7 +514,8 @@ class CiiSchreiberTest {
             new BigDecimal("190"),
             new BigDecimal("1190"),
             DATUM,
-            "Bitte überweisen Sie den Betrag sofort");
+            "Bitte überweisen Sie den Betrag sofort",
+            null);
 
     // When
     final byte[] xml = schreiber.cii(ganz);
@@ -481,6 +527,143 @@ class CiiSchreiberTest {
         .isEqualTo("190.00");
     assertThat(wert(xml, SUMMEN + "ram:GrandTotalAmount")).isEqualTo("1190.00");
     assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @Test
+  void cii_givenAStornobezug_thenTheValidatorReportsNoFehler() {
+    // When
+    final byte[] xml = schreiber.cii(STORNO);
+
+    // Then — negative Mengen und Summen, positive Preise, ohne Faelligkeit: BR-27 und BR-CO-25
+    // sind erfuellt.
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @Test
+  void cii_givenAStornobezug_thenTheTypeCodeIs384AndTheBezugStandsAsHinweis() {
+    // When
+    final byte[] xml = schreiber.cii(STORNO);
+
+    // Then (E7) — der Bezug zuerst, danach der Leistungszeitraum.
+    assertThat(wert(xml, KOPF + "ram:ID")).isEqualTo("R26-0050");
+    assertThat(wert(xml, KOPF + "ram:TypeCode")).isEqualTo("384");
+    assertThat(wert(xml, KOPF + "ram:IssueDateTime/udt:DateTimeString")).isEqualTo("20261021");
+    assertThat(anzahl(xml, KOPF + "ram:IncludedNote")).isEqualTo(2);
+    assertThat(wert(xml, KOPF + "ram:IncludedNote[1]/ram:Content"))
+        .isEqualTo("Stornorechnung zu Rechnung R26-0042 vom 01.10.2026");
+    assertThat(wert(xml, KOPF + "ram:IncludedNote[2]/ram:Content"))
+        .isEqualTo("Leistungszeitraum: September 2026");
+  }
+
+  @Test
+  void cii_givenAStornobezug_thenTheInvoiceReferencedDocumentNamesNummerAndDatum() {
+    // When
+    final byte[] xml = schreiber.cii(STORNO);
+
+    // Then (BT-25, BT-26) — nach den Summen, wie das Schema es verlangt.
+    final String bezug = ABRECHNUNG + "ram:InvoiceReferencedDocument/";
+    assertThat(wert(xml, bezug + "ram:IssuerAssignedID")).isEqualTo("R26-0042");
+    assertThat(wert(xml, bezug + "ram:FormattedIssueDateTime/qdt:DateTimeString"))
+        .isEqualTo("20261001");
+    assertThat(wert(xml, bezug + "ram:FormattedIssueDateTime/qdt:DateTimeString/@format"))
+        .isEqualTo("102");
+    assertThat(
+            anzahl(
+                xml,
+                ABRECHNUNG
+                    + "ram:SpecifiedTradeSettlementHeaderMonetarySummation"
+                    + "/following-sibling::ram:InvoiceReferencedDocument"))
+        .isOne();
+  }
+
+  @Test
+  void cii_givenAStornobezug_thenThereIsNeitherDueDateNorZahlungsbedingung() {
+    // When
+    final byte[] xml = schreiber.cii(STORNO);
+
+    // Then (BT-9, BT-20) — kein leeres Element bleibt zurueck.
+    assertThat(anzahl(xml, ABRECHNUNG + "ram:SpecifiedTradePaymentTerms")).isZero();
+    assertThat(anzahl(xml, "//ram:DueDateDateTime")).isZero();
+  }
+
+  @Test
+  void cii_givenAStornobezug_thenMengenAndSummenAreNegativeAndTheEinzelpreisPositive() {
+    // When
+    final byte[] xml = schreiber.cii(STORNO);
+
+    // Then
+    assertThat(position(xml, 1))
+        .containsExactly("1", "Beratung", "100.00", "-12.00", "VAT", "S", "19.00", "-1200.00");
+    assertThat(position(xml, 3))
+        .containsExactly("3", "Projektpauschale", "500.00", "-1", "VAT", "S", "19.00", "-500.00");
+    final String steuer = ABRECHNUNG + "ram:ApplicableTradeTax/";
+    assertThat(wert(xml, steuer + "ram:CalculatedAmount")).isEqualTo("-627.00");
+    assertThat(wert(xml, steuer + "ram:BasisAmount")).isEqualTo("-3300.00");
+    assertThat(wert(xml, SUMMEN + "ram:LineTotalAmount")).isEqualTo("-3300.00");
+    assertThat(wert(xml, SUMMEN + "ram:TaxBasisTotalAmount")).isEqualTo("-3300.00");
+    assertThat(wert(xml, SUMMEN + "ram:TaxTotalAmount")).isEqualTo("-627.00");
+    assertThat(wert(xml, SUMMEN + "ram:GrandTotalAmount")).isEqualTo("-3927.00");
+    assertThat(wert(xml, SUMMEN + "ram:DuePayableAmount")).isEqualTo("-3927.00");
+  }
+
+  @Test
+  void cii_withoutStornobezug_thenThereIsNoInvoiceReferencedDocument() {
+    // When
+    final byte[] xml = schreiber.cii(MIT_UST_ID);
+
+    // Then — die gewoehnliche Rechnung bleibt, wie sie war.
+    assertThat(wert(xml, KOPF + "ram:TypeCode")).isEqualTo("380");
+    assertThat(anzahl(xml, ABRECHNUNG + "ram:InvoiceReferencedDocument")).isZero();
+    assertThat(anzahl(xml, KOPF + "ram:IncludedNote")).isOne();
+  }
+
+  @Test
+  void cii_withOnlyAFaelligkeit_thenThePaymentTermsCarryOnlyIt() {
+    // Given — Faelligkeit ohne Zahlungsbedingung; jede der beiden steht fuer sich.
+    final ERechnungsdaten nurFaelligkeit = mitZahlung(DATUM, null);
+
+    // When
+    final byte[] xml = schreiber.cii(nurFaelligkeit);
+
+    // Then
+    final String bedingung = ABRECHNUNG + "ram:SpecifiedTradePaymentTerms/";
+    assertThat(wert(xml, bedingung + "ram:DueDateDateTime/udt:DateTimeString"))
+        .isEqualTo("20261001");
+    assertThat(anzahl(xml, bedingung + "ram:Description")).isZero();
+  }
+
+  @Test
+  void cii_withOnlyAZahlungsbedingung_thenThePaymentTermsCarryOnlyIt() {
+    // Given
+    final ERechnungsdaten nurBedingung = mitZahlung(null, "Bitte überweisen Sie den Betrag sofort");
+
+    // When
+    final byte[] xml = schreiber.cii(nurBedingung);
+
+    // Then
+    final String bedingung = ABRECHNUNG + "ram:SpecifiedTradePaymentTerms/";
+    assertThat(wert(xml, bedingung + "ram:Description"))
+        .isEqualTo("Bitte überweisen Sie den Betrag sofort");
+    assertThat(anzahl(xml, bedingung + "ram:DueDateDateTime")).isZero();
+  }
+
+  private static ERechnungsdaten mitZahlung(
+      final @Nullable LocalDate faelligkeit, final @Nullable String zahlungsbedingung) {
+    final ERechnungsdaten vorlage = NUR_STEUERNUMMER;
+    return new ERechnungsdaten(
+        vorlage.nummer(),
+        vorlage.rechnungDatum(),
+        vorlage.leistungszeitraum(),
+        vorlage.verkaeufer(),
+        vorlage.kaeufer(),
+        vorlage.positionen(),
+        vorlage.netto(),
+        vorlage.steuersatz(),
+        vorlage.steuer(),
+        vorlage.brutto(),
+        faelligkeit,
+        zahlungsbedingung,
+        null);
   }
 
   private static ERechnungsdaten mitVerkaeufer(final Verkaeufer verkaeufer) {
@@ -505,7 +688,8 @@ class CiiSchreiberTest {
         vorlage.steuer(),
         vorlage.brutto(),
         vorlage.faelligkeit(),
-        vorlage.zahlungsbedingung());
+        vorlage.zahlungsbedingung(),
+        vorlage.stornobezug());
   }
 
   /** Zeilennummer, Bezeichnung, Preis, Menge, Steuerart, Kategorie, Satz und Betrag. */

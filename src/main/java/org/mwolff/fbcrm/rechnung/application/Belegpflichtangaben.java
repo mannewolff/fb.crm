@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.eigeneangaben.domain.EigeneAngaben;
 import org.mwolff.fbcrm.firma.domain.Firma;
+import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 
 /**
  * Was auf einem Beleg stehen muss, bevor er hinausgehen darf (#160, Kriterium 13).
@@ -26,6 +27,13 @@ import org.mwolff.fbcrm.firma.domain.Firma;
  * <p>Leer zaehlt wie fehlend. Die eigenen Angaben halten eine fehlende Angabe als {@code null}
  * (E9), die Firma einen Namen als Pflichtspalte; ein Name aus Leerzeichen ist dort trotzdem
  * moeglich und auf einem Beleg kein Name.
+ *
+ * <p><b>Die zweite Pruefung</b> gilt einer festgeschriebenen Kopie der eigenen Angaben, einem
+ * {@link Belegabsender} (Plan #514, E5): Die Stornorechnung traegt die Absenderangaben ihrer
+ * Ursprungsrechnung, und ist eine E-Rechnung faellig, muss diese Kopie dieselben Angaben tragen wie
+ * die eigenen Angaben beim Stellen. Feldnamen und Meldungen sind dieselben, damit die Maske sie an
+ * denselben Feldern zeigt. Fehlendes aus den heutigen eigenen Angaben zu ergaenzen, ist Sache des
+ * Anwendungsfalls, nicht dieser Pruefung.
  */
 final class Belegpflichtangaben {
 
@@ -47,16 +55,14 @@ final class Belegpflichtangaben {
    */
   static void pruefe(final EigeneAngaben eigene, final Firma firma) {
     final Map<String, List<String>> fehlend = new LinkedHashMap<>();
-    final Anschrift meine = eigene.anschrift();
-    sammle(fehlend, "name", eigene.name());
-    sammle(fehlend, "strasse", meine.strasse());
-    sammle(fehlend, "plz", meine.plz());
-    sammle(fehlend, "ort", meine.ort());
-    sammle(fehlend, "iban", eigene.iban());
-    sammle(fehlend, "kontoinhaber", eigene.kontoinhaber());
-    if (fehlt(eigene.steuernummer()) && fehlt(eigene.umsatzsteuerId())) {
-      fehlend.put("steuernummer", List.of(STEUERANGABE_FEHLT));
-    }
+    sammleEigene(
+        fehlend,
+        eigene.name(),
+        eigene.anschrift(),
+        eigene.iban(),
+        eigene.kontoinhaber(),
+        eigene.steuernummer(),
+        eigene.umsatzsteuerId());
     final Anschrift ihre = firma.anschrift();
     sammle(fehlend, "firma.name", firma.name());
     sammle(fehlend, "firma.strasse", ihre.strasse());
@@ -64,6 +70,52 @@ final class Belegpflichtangaben {
     sammle(fehlend, "firma.ort", ihre.ort());
     if (!fehlend.isEmpty()) {
       throw new PflichtangabenFehlen(fehlend);
+    }
+  }
+
+  /**
+   * Prueft eine festgeschriebene Kopie der eigenen Angaben und wirft, wenn eine Pflichtangabe fehlt
+   * (Plan #514, E5).
+   *
+   * <p>Es zaehlen dieselben Angaben unter denselben Feldnamen und mit denselben Meldungen wie bei
+   * den eigenen Angaben in {@link #pruefe(EigeneAngaben, Firma)}; die Firma prueft diese Pruefung
+   * nicht.
+   *
+   * @param absender die Kopie der eigenen Angaben, wie sie auf dem Beleg stehen soll
+   * @throws PflichtangabenFehlen wenn mindestens eine Pflichtangabe fehlt; die Ausnahme nennt alle
+   */
+  static void pruefe(final Belegabsender absender) {
+    final Map<String, List<String>> fehlend = new LinkedHashMap<>();
+    sammleEigene(
+        fehlend,
+        absender.name(),
+        absender.anschrift(),
+        absender.iban(),
+        absender.kontoinhaber(),
+        absender.steuernummer(),
+        absender.umsatzsteuerId());
+    if (!fehlend.isEmpty()) {
+      throw new PflichtangabenFehlen(fehlend);
+    }
+  }
+
+  /* Die Pflichtangaben des Absenders — eine Stelle fuer die eigenen Angaben und ihre Kopie. */
+  private static void sammleEigene(
+      final Map<String, List<String>> fehlend,
+      final @Nullable String name,
+      final Anschrift anschrift,
+      final @Nullable String iban,
+      final @Nullable String kontoinhaber,
+      final @Nullable String steuernummer,
+      final @Nullable String umsatzsteuerId) {
+    sammle(fehlend, "name", name);
+    sammle(fehlend, "strasse", anschrift.strasse());
+    sammle(fehlend, "plz", anschrift.plz());
+    sammle(fehlend, "ort", anschrift.ort());
+    sammle(fehlend, "iban", iban);
+    sammle(fehlend, "kontoinhaber", kontoinhaber);
+    if (fehlt(steuernummer) && fehlt(umsatzsteuerId)) {
+      fehlend.put("steuernummer", List.of(STEUERANGABE_FEHLT));
     }
   }
 

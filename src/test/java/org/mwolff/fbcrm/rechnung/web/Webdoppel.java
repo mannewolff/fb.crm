@@ -107,7 +107,7 @@ final class Webdoppel {
    * @param nummer die Rechnungsnummer, aus der der Dateiname entsteht
    */
   static Rechnungsdokument dokument(final String nummer) {
-    return new Rechnungsdokument(nummer, PDF.length, new ByteArrayInputStream(PDF.clone()));
+    return new Rechnungsdokument(nummer, false, PDF.length, new ByteArrayInputStream(PDF.clone()));
   }
 
   /** Das bestellte Angebot mit seiner einen Position. */

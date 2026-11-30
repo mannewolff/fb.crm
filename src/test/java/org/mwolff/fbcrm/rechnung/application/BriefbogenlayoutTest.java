@@ -101,7 +101,8 @@ class BriefbogenlayoutTest {
         new BigDecimal("19"),
         new BigDecimal("22.80"),
         new BigDecimal("142.80"),
-        10);
+        10,
+        null);
   }
 
   private static RechnungDruckdaten daten(final int positionen) {
@@ -597,5 +598,86 @@ class BriefbogenlayoutTest {
               assertThat(linie.vonX()).isBetween(71, 503);
               assertThat(linie.bisX()).isBetween(71, 503);
             });
+  }
+
+  /** Die Stornorechnung zur Rechnung 0003-2026: eine Position mit Minus, Bezug auf den Ursprung. */
+  private static RechnungDruckdaten stornodaten() {
+    return new RechnungDruckdaten(
+        ABSENDER,
+        EMPFAENGER,
+        "0004-2026",
+        LocalDate.of(2026, 10, 30),
+        "September 2026",
+        List.of(
+            new Druckposition(
+                new BigDecimal("-1"),
+                Einheit.STUNDE,
+                "Leistung 1",
+                new BigDecimal("120.00"),
+                new BigDecimal("-120.00"))),
+        new BigDecimal("-120.00"),
+        new BigDecimal("19"),
+        new BigDecimal("-22.80"),
+        new BigDecimal("-142.80"),
+        10,
+        new Stornobezug("0003-2026", LocalDate.of(2026, 9, 28)));
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenTitelUndBezugszeileStehenUeberDerAnrede() {
+    // When — bei der Vorgabe beginnt der Inhalt bei 563, der Titel steht 54 Punkte darunter.
+    final List<Druckelement> elemente = Briefbogenlayout.setze(stornodaten(), bogen(VORGABE));
+
+    // Then — die Bezugszeile eine Zeile unter dem Titel, die Anrede um diese Zeile tiefer.
+    assertThat(text(elemente, "Stornorechnung 0004-2026"))
+        .extracting(Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(509, Schrift.FETT);
+    assertThat(text(elemente, "zu Rechnung 0003-2026 vom 28.09.2026"))
+        .extracting(Druckelement.Text::x, Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(71, 496, Schrift.NORMAL);
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(469);
+    assertThat(inhalte(elemente)).doesNotContain("Rechnung 0004-2026");
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenWederEinleitungssatzNochZahlungsziel() {
+    // When
+    final List<Druckelement> storno = Briefbogenlayout.setze(stornodaten(), bogen(VORGABE));
+    final List<Druckelement> rechnung = Briefbogenlayout.setze(daten(1), bogen(VORGABE));
+
+    // Then — ohne Einleitungssatz rueckt die Tabelle um 11 Punkte hoeher als bei der Rechnung, und
+    // der Gruss steht dort, wo dort der Satz zum Zahlungsziel steht.
+    assertThat(inhalte(storno))
+        .noneMatch(inhalt -> inhalt.startsWith("Für meine Leistungen"))
+        .noneMatch(inhalt -> inhalt.startsWith("Bitte überweisen"));
+    assertThat(text(storno, "Anzahl").y()).isEqualTo(text(rechnung, "Anzahl").y() + 11);
+    assertThat(text(storno, "Mit freundlichen Grüßen").y())
+        .isEqualTo(
+            text(rechnung, "Bitte überweisen Sie den Betrag innerhalb von 10 Tagen").y() + 11);
+    assertThat(text(storno, "Max Mustermann").y())
+        .isEqualTo(text(storno, "Mit freundlichen Grüßen").y() - 16);
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenMengenUndBetraegeStehenMitBindestrichMinus() {
+    // When
+    final List<Druckelement> elemente = Briefbogenlayout.setze(stornodaten(), bogen(VORGABE));
+
+    // Then — der Einzelpreis bleibt positiv.
+    assertThat(inhalte(elemente)).contains("-1", "120,00 €", "-120,00 €", "-22,80 €", "-142,80 €");
+  }
+
+  @Test
+  void setze_withoutStornobezug_thenTitelEinleitungUndZahlungszielBleiben() {
+    // When
+    final List<Druckelement> elemente = Briefbogenlayout.setze(daten(1), bogen(VORGABE));
+
+    // Then
+    assertThat(inhalte(elemente))
+        .contains(
+            "Rechnung 0003-2026",
+            "Für meine Leistungen im September 2026 stelle ich Ihnen in Rechnung",
+            "Bitte überweisen Sie den Betrag innerhalb von 10 Tagen")
+        .noneMatch(inhalt -> inhalt.startsWith("Stornorechnung") || inhalt.startsWith("zu "));
   }
 }

@@ -28,6 +28,9 @@ import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
  * @param steuer Steuer auf die Netto-Summe
  * @param brutto Brutto-Summe
  * @param zahlungszielTage Zahlungsziel in Tagen; 0 bedeutet sofort faellig
+ * @param stornobezug bei einer Stornorechnung Nummer und Datum der Rechnung, die sie aufhebt, sonst
+ *     {@code null} (Plan #514, E8); ist er gesetzt, traegt der Beleg den Titel „Stornorechnung" mit
+ *     der Zeile des Bezugs, keinen Einleitungssatz und keinen Satz zum Zahlungsziel
  */
 public record RechnungDruckdaten(
     Belegabsender absender,
@@ -40,7 +43,8 @@ public record RechnungDruckdaten(
     BigDecimal steuersatz,
     BigDecimal steuer,
     BigDecimal brutto,
-    int zahlungszielTage) {
+    int zahlungszielTage,
+    @Nullable Stornobezug stornobezug) {
 
   /** Nimmt die Positionen als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public RechnungDruckdaten {

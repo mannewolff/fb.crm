@@ -18,6 +18,7 @@ import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Kaeufer;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Position;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Verkaeufer;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsschreiber;
+import org.mwolff.fbcrm.rechnung.application.Stornobezug;
 import org.springframework.stereotype.Component;
 
 /**
@@ -38,6 +39,14 @@ import org.springframework.stereotype.Component;
  *
  * <p>Die Betraege stehen mit zwei Nachkommastellen und sind die, die die Rechnung gerechnet hat;
  * Menge, Einzelpreis und Steuersatz stehen, wie sie sind.
+ *
+ * <p><b>Die Stornorechnung</b> erkennt der Schreiber allein am {@link Stornobezug} (Plan #514, E7,
+ * E8). Sie traegt die Belegart 384, „korrigierte Rechnung", den Bezug auf die Ursprungsrechnung als
+ * {@code InvoiceReferencedDocument} mit Nummer und Datum (BT-25, BT-26) und zusaetzlich als Hinweis
+ * (BT-22). Faelligkeit (BT-9) und Zahlungsbedingung (BT-20) fehlen; BR-CO-25 verlangt sie bei
+ * negativem Zahlbetrag nicht. Mengen, Positionsbetraege, Summen und Steuer stehen negativ, der
+ * Einzelpreis positiv, wie BR-27 es verlangt — das Vorzeichen bringen die Daten mit, hier wird
+ * nichts negiert.
  */
 /*
  * PMD.TooManyMethods: Jede Methode schreibt einen Abschnitt der Norm — Kopf, Position, Partei,
@@ -55,11 +64,17 @@ class CiiSchreiber implements ERechnungsschreiber {
 
   private static final String UDT = "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100";
 
+  /** Der Namensraum des formatierten Datums im Bezug auf die Ursprungsrechnung (BT-26). */
+  private static final String QDT = "urn:un:unece:uncefact:data:standard:QualifiedDataType:100";
+
   /** Das Profil EN 16931 ohne Erweiterung (BT-24). */
   private static final String PROFIL = "urn:cen.eu:en16931:2017";
 
   /** Handelsrechnung (BT-3). */
   private static final String RECHNUNG = "380";
+
+  /** Korrigierte Rechnung (BT-3): die Belegart der Stornorechnung (Plan #514, E7). */
+  private static final String KORRIGIERTE_RECHNUNG = "384";
 
   /** Das Element, das in CII einen Code aus einer Codeliste traegt. */
   private static final String TYPE_CODE = "TypeCode";
@@ -113,6 +128,7 @@ class CiiSchreiber implements ERechnungsschreiber {
     xml.writeNamespace("rsm", RSM);
     xml.writeNamespace("ram", RAM);
     xml.writeNamespace("udt", UDT);
+    xml.writeNamespace("qdt", QDT);
     kontext(xml);
     kopf(xml, daten);
     xml.writeStartElement("rsm", "SupplyChainTradeTransaction", RSM);
@@ -138,15 +154,25 @@ class CiiSchreiber implements ERechnungsschreiber {
   private static void kopf(final XMLStreamWriter xml, final ERechnungsdaten daten)
       throws XMLStreamException {
     xml.writeStartElement("rsm", "ExchangedDocument", RSM);
+    final @Nullable Stornobezug bezug = daten.stornobezug();
     element(xml, "ID", daten.nummer());
-    element(xml, TYPE_CODE, RECHNUNG);
+    element(xml, TYPE_CODE, bezug == null ? RECHNUNG : KORRIGIERTE_RECHNUNG);
     zeitpunkt(xml, "IssueDateTime", daten.rechnungDatum());
+    if (bezug != null) {
+      hinweis(xml, "Stornorechnung " + bezug.zeile());
+    }
     final String leistungszeitraum = daten.leistungszeitraum();
     if (leistungszeitraum != null) {
-      beginne(xml, "IncludedNote");
-      element(xml, "Content", "Leistungszeitraum: " + leistungszeitraum);
-      xml.writeEndElement();
+      hinweis(xml, "Leistungszeitraum: " + leistungszeitraum);
     }
+    xml.writeEndElement();
+  }
+
+  /** Ein Hinweis zum Beleg (BT-22). */
+  private static void hinweis(final XMLStreamWriter xml, final String text)
+      throws XMLStreamException {
+    beginne(xml, "IncludedNote");
+    element(xml, "Content", text);
     xml.writeEndElement();
   }
 
@@ -249,11 +275,45 @@ class CiiSchreiber implements ERechnungsschreiber {
     element(xml, "CategoryCode", NORMALSATZ);
     element(xml, "RateApplicablePercent", daten.steuersatz().toPlainString());
     xml.writeEndElement();
-    beginne(xml, "SpecifiedTradePaymentTerms");
-    element(xml, "Description", daten.zahlungsbedingung());
-    zeitpunkt(xml, "DueDateDateTime", daten.faelligkeit());
-    xml.writeEndElement();
+    zahlungsbedingung(xml, daten);
     summen(xml, daten);
+    bezug(xml, daten.stornobezug());
+    xml.writeEndElement();
+  }
+
+  /**
+   * Zahlungsbedingung (BT-20) und Faelligkeit (BT-9); fehlen beide, wie bei der Stornorechnung,
+   * entsteht kein leeres Element.
+   */
+  private static void zahlungsbedingung(final XMLStreamWriter xml, final ERechnungsdaten daten)
+      throws XMLStreamException {
+    final @Nullable String bedingung = daten.zahlungsbedingung();
+    final @Nullable LocalDate faelligkeit = daten.faelligkeit();
+    if (bedingung == null && faelligkeit == null) {
+      return;
+    }
+    beginne(xml, "SpecifiedTradePaymentTerms");
+    wennVorhanden(xml, "Description", bedingung);
+    if (faelligkeit != null) {
+      zeitpunkt(xml, "DueDateDateTime", faelligkeit);
+    }
+    xml.writeEndElement();
+  }
+
+  /** Der Bezug auf die Ursprungsrechnung mit Nummer und Datum (BT-25, BT-26). */
+  private static void bezug(final XMLStreamWriter xml, final @Nullable Stornobezug bezug)
+      throws XMLStreamException {
+    if (bezug == null) {
+      return;
+    }
+    beginne(xml, "InvoiceReferencedDocument");
+    element(xml, "IssuerAssignedID", bezug.nummer());
+    beginne(xml, "FormattedIssueDateTime");
+    xml.writeStartElement("qdt", "DateTimeString", QDT);
+    xml.writeAttribute("format", FORMAT_102);
+    xml.writeCharacters(DATUM.format(bezug.datum()));
+    xml.writeEndElement();
+    xml.writeEndElement();
     xml.writeEndElement();
   }
 

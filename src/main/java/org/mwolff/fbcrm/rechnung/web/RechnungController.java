@@ -159,7 +159,7 @@ public class RechnungController {
     return ResponseEntity.ok()
         .header(
             HttpHeaders.CONTENT_DISPOSITION,
-            Anlagekopf.contentDisposition(Rechnungsdateiname.fuer(dokument.nummer())))
+            Anlagekopf.contentDisposition(Rechnungsdateiname.fuer(dokument)))
         .header(Anlagekopf.INHALTSREGEL, Anlagekopf.SANDKASTEN)
         .contentType(MediaType.APPLICATION_PDF)
         .contentLength(dokument.groesse())

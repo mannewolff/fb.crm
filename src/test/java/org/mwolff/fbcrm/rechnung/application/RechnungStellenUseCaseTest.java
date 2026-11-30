@@ -731,7 +731,7 @@ class RechnungStellenUseCaseTest {
     assertThat(gesetzt.getValue())
         .isEqualTo(
             Briefbogenlayout.setze(
-                Rechnungsbeleg.druckdaten(festgeschrieben.getValue()), MIT_BRIEFPAPIER));
+                Rechnungsbeleg.druckdaten(festgeschrieben.getValue(), null), MIT_BRIEFPAPIER));
   }
 
   @Test
@@ -743,7 +743,8 @@ class RechnungStellenUseCaseTest {
     verify(rechnungen).saveAndFlush(festgeschrieben.capture());
     verify(drucker).druckeERechnung(gesetzt.capture(), isNull(), eq(CII));
     assertThat(gesetzt.getValue())
-        .isEqualTo(Rechnungslayout.setze(Rechnungsbeleg.druckdaten(festgeschrieben.getValue())));
+        .isEqualTo(
+            Rechnungslayout.setze(Rechnungsbeleg.druckdaten(festgeschrieben.getValue(), null)));
     verifyNoInteractions(briefpapier);
   }
 
@@ -754,7 +755,7 @@ class RechnungStellenUseCaseTest {
 
     // Then
     verify(rechnungen).saveAndFlush(festgeschrieben.capture());
-    verify(schreiber).cii(Rechnungsbeleg.erechnungsdaten(festgeschrieben.getValue()));
+    verify(schreiber).cii(Rechnungsbeleg.erechnungsdaten(festgeschrieben.getValue(), null));
   }
 
   @Test
