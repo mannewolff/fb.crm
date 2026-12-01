@@ -538,6 +538,39 @@ class RechnungStornierenUseCaseTest {
   }
 
   @Test
+  void storniere_givenOnlyAnUmsatzsteuerIdAtTheCopy_thenTheSteuernummerOfTodayIsNotAdded() {
+    // Given — die Kopie traegt nur die USt-IdNr.; heute sind Steuernummer und USt-IdNr. hinterlegt.
+    final Belegabsender voll = vollerAbsender();
+    final Belegabsender nurUstId =
+        new Belegabsender(
+            voll.name(),
+            voll.berufsbezeichnung(),
+            voll.anschrift(),
+            voll.email(),
+            voll.telefon(),
+            null,
+            "DE999999999",
+            voll.bankverbindung(),
+            voll.webadresse(),
+            voll.iban(),
+            voll.bic(),
+            voll.kontoinhaber());
+    bisZumDokument(
+        mitKopien(Rechnungsdoppel.EMPFAENGER_KOPIE, nurUstId), Rechnungsdoppel.eigeneAngaben());
+    eRechnungGelingt();
+    danachTraegtDasAngebot();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then — eine Steuerangabe genuegt: Die Kopie bleibt, wie sie festgeschrieben wurde.
+    assertThat(dieStornorechnung().absender())
+        .satisfies(
+            absender -> assertThat(absender.steuernummer()).isNull(),
+            absender -> assertThat(absender.umsatzsteuerId()).isEqualTo("DE999999999"));
+  }
+
+  @Test
   void storniere_givenABankOnlyAsFreitext_thenTheIbanOfTodayReplacesIt() {
     // Given / When — die Kopie traegt die Bank nur als Freitext (vor den Bankfeldern).
     storniereGelingt();
