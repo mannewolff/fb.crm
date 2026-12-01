@@ -65,6 +65,20 @@ describe('Konfliktmeldung', () => {
     expect(screen.queryByRole('button', { name: 'Neu laden' })).not.toBeInTheDocument();
   });
 
+  it('zeigt bei einem geloeschten Eintrag ohne Uebersicht keine Taste', () => {
+    renderMitTheme(
+      <MemoryRouter>
+        <Konfliktmeldung ursache={abweisung('gelöscht')} onNeuLaden={vi.fn()} jetzt={JETZT} />
+      </MemoryRouter>,
+    );
+
+    const meldung = screen.getByRole('alert');
+    expect(meldung).toHaveTextContent('Nicht ausgeführt');
+    expect(meldung).toHaveTextContent('Anna Muster hat diesen Eintrag inzwischen gelöscht (14:05).');
+    expect(screen.queryByRole('link', { name: 'Zur Übersicht' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Neu laden' })).not.toBeInTheDocument();
+  });
+
   it('zeigt nichts, wo kein Bearbeitungskonflikt vorliegt', () => {
     zeigen(new ApiError(409, 'Der Zustand passt nicht.', {}));
 
