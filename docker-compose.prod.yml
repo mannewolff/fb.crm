@@ -9,8 +9,18 @@
 #   - Caddy (lokaler self-signed-Proxy) laeuft NICHT: er ist dem Profil "local-tls"
 #     zugeordnet und wird ohne aktives Profil nicht gestartet.
 #   - Postgres/MinIO bleiben unveraendert rein intern (keine Host-Ports).
+#   - postgres, minio und fbcrm-api tragen die Restart-Regel unless-stopped: Nach einem Absturz
+#     und nach einem Neustart des Servers starten sie von selbst; ein mit
+#     "docker compose stop" angehaltener Dienst bleibt angehalten (Sicherung).
 services:
+  postgres:
+    restart: unless-stopped
+
+  minio:
+    restart: unless-stopped
+
   fbcrm-api:
+    restart: unless-stopped
     environment:
       # Fester Wert, bewusst KEINE ${...}-Interpolation: Das Overlay erbt den
       # environment:-Block des Basis-Compose (dort FBCRM_DEV_MODE=true) und ueberschreibt

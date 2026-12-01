@@ -287,6 +287,12 @@ Traefik und startet Caddy nicht. Aufruf:
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
+**Neustart von selbst.** Mit dem Overlay starten die Dienste `postgres`, `minio` und `fbcrm-api`
+nach einem Absturz und nach einem Neustart des Servers von selbst wieder (`restart: unless-stopped`).
+Ein mit `docker compose stop` angehaltener Dienst, etwa für die Sicherung, bleibt angehalten, bis er
+mit `docker compose start` wieder gestartet wird — auch über einen Neustart des Servers hinweg. Der
+Basis-Stack ohne Overlay hat diese Regel nicht: Dort bleibt ein abgestürzter Dienst liegen.
+
 **Nicht ohne Overlay starten.** Ein `docker compose up -d --build` ohne `-f` liest nur
 `docker-compose.yml`: Die Anwendung hängt dann nicht am Netz `web`, trägt keine Traefik-Labels und
 läuft mit `FBCRM_DEV_MODE=true`; Traefik antwortet auf die Domain mit 404, und Caddy startet mit.
