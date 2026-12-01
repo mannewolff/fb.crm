@@ -106,6 +106,8 @@ class ERechnungIT extends AbstractIntegrationTest {
 
   private static final String UDT = "urn:un:unece:uncefact:data:standard:UnqualifiedDataType:100";
 
+  private static final String QDT = "urn:un:unece:uncefact:data:standard:QualifiedDataType:100";
+
   private static final String HANDEL = "/rsm:CrossIndustryInvoice/rsm:SupplyChainTradeTransaction/";
 
   private static final String ABRECHNUNG = HANDEL + "ram:ApplicableHeaderTradeSettlement/";
@@ -539,6 +541,115 @@ class ERechnungIT extends AbstractIntegrationTest {
     assertThat(eingebettete(pdf)).isEmpty();
   }
 
+  @Test
+  void storno_thenTheStornorechnungIsAnERechnungOfType384WithTheReference() throws Exception {
+    // Given — eine neu gestellte Rechnung an einen Kunden in Deutschland zu 19 % (Plan #514, E6).
+    final RechnungResponse ursprung = neueRechnungGestellt();
+
+    // When — storniert und die Stornorechnung heruntergeladen wie in der Oberflaeche.
+    final RechnungResponse storno = lese(storniert(ursprung));
+    final byte[] xml = facturX(heruntergeladen(storno.id()));
+
+    // Then — KoSIT ohne Fehler im Szenario EN 16931, Belegart 384 und der Bezug (E7).
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+    final Document cii = gelesen(xml);
+    stornoStimmt(cii, storno, ursprung);
+  }
+
+  @Test
+  void storno_givenARechnungFromBeforeV39_thenKositReportsNoError() throws Exception {
+    // Given — eine Rechnung von vor V39: Land nur als Name, Bankverbindung als Freitext (E6).
+    final long angebotId = bestelltesAngebot();
+    final long positionId =
+        Objects.requireNonNull(
+                jdbc.queryForObject(
+                    "SELECT id FROM angebot_position WHERE angebot_id = ? AND bezeichnung = ?",
+                    Long.class,
+                    angebotId,
+                    "Beratung"))
+            .longValue();
+    final RechnungResponse ursprung = lese(aeltereRechnung(angebotId, positionId));
+
+    // When
+    final RechnungResponse storno = lese(storniert(ursprung));
+    final byte[] xml = facturX(heruntergeladen(storno.id()));
+
+    // Then — trotzdem eine E-Rechnung, die die Pruefung besteht, mit IBAN von heute (#509, 23).
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+    final Document cii = gelesen(xml);
+    stornoStimmt(cii, storno, ursprung);
+    bankverbindungStimmt(cii, Objects.requireNonNull(storno.absender()));
+  }
+
+  /** Storniert ueber die Schnittstelle und liefert die Kennung der Stornorechnung. */
+  private long storniert(final RechnungResponse ursprung) {
+    final ResponseEntity<RechnungResponse> antwort =
+        rufAufStand(
+            "/api/rechnungen/" + ursprung.id() + "/storno",
+            HttpMethod.POST,
+            null,
+            RechnungResponse.class,
+            "rechnung",
+            ursprung.id());
+    assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.OK);
+    return Objects.requireNonNull(Objects.requireNonNull(antwort.getBody()).stornorechnung()).id();
+  }
+
+  /**
+   * TypeCode 384, BT-25/BT-26 der Ursprungsrechnung, ohne Faelligkeit, und dieselben negativen
+   * Positionen und Summen wie das Dokument (E7).
+   */
+  private static void stornoStimmt(
+      final Document cii, final RechnungResponse storno, final RechnungResponse ursprung)
+      throws Exception {
+    assertThat(wert(cii, "/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:TypeCode"))
+        .isEqualTo("384");
+    assertThat(wert(cii, "/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/ram:ID"))
+        .isEqualTo(storno.nummer());
+    final String bezug = ABRECHNUNG + "ram:InvoiceReferencedDocument/";
+    assertThat(wert(cii, bezug + "ram:IssuerAssignedID")).isEqualTo(ursprung.nummer());
+    assertThat(wert(cii, bezug + "ram:FormattedIssueDateTime/qdt:DateTimeString"))
+        .isEqualTo(tag(ursprung.rechnungDatum()));
+    assertThat(anzahl(cii, ABRECHNUNG + "ram:SpecifiedTradePaymentTerms/ram:DueDateDateTime"))
+        .isZero();
+    final List<RechnungZeileResponse> zeilen =
+        storno.zeilen().stream().filter(zeile -> zeile.menge().signum() != 0).toList();
+    assertThat(zeilen).isNotEmpty().allSatisfy(zeile -> assertThat(zeile.menge()).isNegative());
+    assertThat(anzahl(cii, HANDEL + "ram:IncludedSupplyChainTradeLineItem"))
+        .isEqualTo(zeilen.size());
+    for (int i = 0; i < zeilen.size(); i++) {
+      final RechnungZeileResponse zeile = zeilen.get(i);
+      final String position = HANDEL + "ram:IncludedSupplyChainTradeLineItem[" + (i + 1) + "]/";
+      assertThat(
+              new BigDecimal(
+                  wert(cii, position + "ram:SpecifiedLineTradeDelivery/ram:BilledQuantity")))
+          .isEqualByComparingTo(zeile.menge());
+      assertThat(
+              new BigDecimal(
+                  wert(
+                      cii,
+                      position
+                          + "ram:SpecifiedLineTradeAgreement/ram:NetPriceProductTradePrice"
+                          + "/ram:ChargeAmount")))
+          .isEqualByComparingTo(zeile.einzelpreis())
+          .isPositive();
+      assertThat(
+              wert(
+                  cii,
+                  position
+                      + "ram:SpecifiedLineTradeSettlement"
+                      + "/ram:SpecifiedTradeSettlementLineMonetarySummation/ram:LineTotalAmount"))
+          .isEqualTo(
+              zeile
+                  .menge()
+                  .multiply(zeile.einzelpreis())
+                  .setScale(2, RoundingMode.HALF_UP)
+                  .toString());
+    }
+    assertThat(storno.brutto()).isNegative();
+    summenStimmen(cii, storno);
+  }
+
   private long aeltereRechnung(final long angebotId, final long positionId) {
     final long rechnungId =
         Objects.requireNonNull(
@@ -708,7 +819,8 @@ class ERechnungIT extends AbstractIntegrationTest {
   /** Die drei Praefixe der CII. */
   private static final class Namensraeume implements NamespaceContext {
 
-    private static final Map<String, String> PRAEFIXE = Map.of("rsm", RSM, "ram", RAM, "udt", UDT);
+    private static final Map<String, String> PRAEFIXE =
+        Map.of("rsm", RSM, "ram", RAM, "udt", UDT, "qdt", QDT);
 
     @Override
     public String getNamespaceURI(final String praefix) {
