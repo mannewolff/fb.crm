@@ -1,8 +1,9 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, test, vi } from 'vitest';
 
+import RechnungenPage from './RechnungenPage';
 import RechnungPage from './RechnungPage';
 import { KopfPfadProvider } from '../components/KopfPfad';
 import { alsJson, fetchNachPfad, json, leer, problem } from '../test/fetchNachPfad';
@@ -910,9 +911,13 @@ describe('RechnungPage — die gestellte Rechnung (Kriterien 14, 15 und 24)', ()
     expect(screen.queryAllByRole('textbox')).toEqual([]);
     expect(screen.queryByRole('button', { name: 'Speichern' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Rechnung stellen' })).not.toBeInTheDocument();
+    // Das Menue ⋯ bietet an der gestellten Rechnung nur noch das Storno an (#525).
+    await userEvent.setup().click(
+      screen.getByRole('button', { name: 'Aktionen für diese Rechnung' }),
+    );
     expect(
-      screen.queryByRole('button', { name: 'Aktionen für diese Rechnung' }),
-    ).not.toBeInTheDocument();
+      (await screen.findAllByRole('menuitem')).map((eintrag) => eintrag.textContent),
+    ).toEqual(['Stornieren']);
   });
 
   it('nennt fehlenden Zeitraum und fehlendes Zahlungsziel als Wort', async () => {
@@ -932,8 +937,10 @@ describe('RechnungPage — die gestellte Rechnung (Kriterien 14, 15 und 24)', ()
 describe('RechnungPage — der Ausgang der Forderung (Issue #253)', () => {
   /** Die Tasten der Kopfkarte in ihrer Reihenfolge. */
   function aktionen(): readonly (string | null)[] {
+    // Das Menue ⋯ zaehlt nicht mit: Es traegt keine Aufschrift, sondern einen Namen (#525).
     return within(screen.getByTestId('rechnung-aktionen'))
       .getAllByRole('button')
+      .filter((taste) => !taste.hasAttribute('aria-haspopup'))
       .map((taste) => taste.textContent);
   }
 
@@ -1424,5 +1431,340 @@ describe('RechnungPage — inzwischen geloescht (#411, Kriterium 6; Plan #415, E
     );
     expect(screen.getByRole('link', { name: 'Zur Übersicht' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Deine Eingaben' })).not.toBeInTheDocument();
+  });
+});
+
+describe('RechnungPage — stornieren (#509; Plan #514, E11, E12)', () => {
+  const WEG_STORNO = 'POST /api/rechnungen/4/storno';
+  const GRUND = 'falscher Empfänger';
+  const VERWEIS_STORNO = { id: 8, nummer: '0002-2026', datum: '2026-11-03' };
+  const VERWEIS_URSPRUNG = { id: 4, nummer: '0001-2026', datum: '2026-10-01' };
+
+  /** Die stornierte Rechnung: Sie nennt ihre Stornorechnung und den Grund. */
+  const STORNIERT = {
+    ...GESTELLT,
+    zustand: 'STORNIERT',
+    version: 6,
+    stornoGrund: GRUND,
+    stornorechnung: VERWEIS_STORNO,
+  };
+
+  /** Die Stornorechnung: Sie nennt ihren Ursprung und traegt die Betraege mit Minus. */
+  const STORNORECHNUNG = {
+    ...GESTELLT,
+    id: 8,
+    zustand: 'STORNORECHNUNG',
+    nummer: '0002-2026',
+    rechnungDatum: '2026-11-03',
+    netto: -9600,
+    steuer: -1824,
+    brutto: -11424,
+    zeilen: [{ ...ZEILE_STUNDEN, menge: -80 }, ZEILE_PAUSCHAL],
+    version: 0,
+    stornoGrund: GRUND,
+    ursprung: VERWEIS_URSPRUNG,
+  };
+
+  /** Die Zeile der Uebersicht zu einer Rechnung der Seite. */
+  function uebersichtszeile(rechnung: {
+    readonly id: number;
+    readonly nummer: string;
+    readonly firmaId: number;
+    readonly firmaName: string;
+    readonly rechnungDatum: string;
+    readonly brutto: number;
+    readonly zustand: string;
+  }) {
+    return {
+      id: rechnung.id,
+      nummer: rechnung.nummer,
+      firmaId: rechnung.firmaId,
+      firmaName: rechnung.firmaName,
+      rechnungDatum: rechnung.rechnungDatum,
+      brutto: rechnung.brutto,
+      zustand: rechnung.zustand,
+      nachgetragen: false,
+      dokument: true,
+    };
+  }
+
+  /** Die Seite samt Uebersicht „Rechnungen", damit der Weg von dort herueber geht. */
+  function renderMitUebersicht(adresse: string) {
+    return renderMitTheme(
+      <MemoryRouter initialEntries={[adresse]}>
+        <KopfPfadProvider>
+          <Routes>
+            <Route path="/rechnungen" element={<RechnungenPage />} />
+            <Route path="/rechnungen/:rechnungId" element={<RechnungPage />} />
+          </Routes>
+        </KopfPfadProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  /** Oeffnet „Stornieren" im Menue ⋯ und gibt den Dialog heraus. */
+  async function stornofrage(nutzer: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+    await waehle(nutzer, 'Stornieren');
+    return screen.findByRole('dialog');
+  }
+
+  /** Die Angaben des Kopfes als Text. */
+  function kopf(): HTMLElement {
+    return screen.getByTestId('rechnung-angaben');
+  }
+
+  test('Szenario: Eine bezahlte Rechnung hat keine Taste', async () => {
+    fetchNachPfad({ [WEG]: json(200, BEZAHLT) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(
+      screen.queryByRole('button', { name: 'Aktionen für diese Rechnung' }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Stornieren' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Stornieren' })).not.toBeInTheDocument();
+  });
+
+  test('Szenario: Nach „Zurück auf gestellt“ lässt sie sich stornieren', async () => {
+    fetchNachPfad({ [WEG]: json(200, BEZAHLT), [WEG_ZUSTAND]: json(200, GESTELLT) });
+    const nutzer = userEvent.setup();
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await nutzer.click(screen.getByRole('button', { name: 'Zurück auf gestellt' }));
+    await screen.findByText('Gestellt');
+    await nutzer.click(screen.getByRole('button', { name: 'Aktionen für diese Rechnung' }));
+
+    expect(await screen.findByRole('menuitem', { name: 'Stornieren' })).toBeInTheDocument();
+  });
+
+  test('Szenario: ReadOnly sieht nur', async () => {
+    alsRolle('READ_ONLY');
+    fetchNachPfad({
+      'GET /api/rechnungen': json(200, {
+        rechnungen: [uebersichtszeile(STORNORECHNUNG), uebersichtszeile(STORNIERT)],
+      }),
+      [WEG]: json(200, STORNIERT),
+      'GET /api/rechnungen/8': json(200, STORNORECHNUNG),
+    });
+    const nutzer = userEvent.setup();
+
+    renderMitUebersicht('/rechnungen');
+    const tafel = await screen.findByRole('table', { name: 'Rechnungen' });
+    expect(within(tafel).getByText('Storniert')).toBeInTheDocument();
+    expect(within(tafel).getByText('Stornorechnung')).toBeInTheDocument();
+
+    // Die stornierte Rechnung: Kennzeichen, Verweis auf die Stornorechnung und der Grund.
+    await nutzer.click(within(tafel).getByRole('link', { name: '0001-2026' }));
+    await screen.findByRole('heading', { level: 1, name: 'Rechnung 0001-2026' });
+    expect(within(kopf()).getByText('Storniert')).toBeInTheDocument();
+    expect(within(kopf()).getByText(GRUND)).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Aktionen für diese Rechnung' }),
+    ).not.toBeInTheDocument();
+
+    // Die Stornorechnung: Kennzeichen, Verweis zurueck und derselbe Grund.
+    await nutzer.click(within(kopf()).getByRole('link', { name: '0002-2026 vom 03.11.2026' }));
+    await screen.findByRole('heading', { level: 1, name: 'Rechnung 0002-2026' });
+    expect(within(kopf()).getByText('Stornorechnung')).toBeInTheDocument();
+    expect(within(kopf()).getByText(GRUND)).toBeInTheDocument();
+    expect(within(kopf()).getByRole('link', { name: '0001-2026 vom 01.10.2026' })).toHaveAttribute(
+      'href',
+      '/rechnungen/4',
+    );
+    expect(screen.queryAllByRole('button')).toEqual([]);
+  });
+
+  it('zeigt ReadOnly an einer gestellten Rechnung kein Menue ⋯ mit „Stornieren" (Kriterium 20)', async () => {
+    alsRolle('READ_ONLY');
+    fetchNachPfad({ [WEG]: json(200, GESTELLT) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(
+      screen.queryByRole('button', { name: 'Aktionen für diese Rechnung' }),
+    ).not.toBeInTheDocument();
+  });
+
+  test('Szenario: Stornieren, nachdem eine Kollegin bezahlt markiert hat', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({
+      [WEG]: nacheinander(json(200, GESTELLT), json(200, BEZAHLT)),
+      [WEG_STORNO]: abweisung('Anna'),
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    const dialog = await stornofrage(nutzer);
+    await nutzer.type(within(dialog).getByRole('textbox', { name: 'Grund (freiwillig)' }), GRUND);
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Stornieren' }));
+
+    // Abgewiesen: Die Meldung nennt Anna und die Uhrzeit, der Grund bleibt stehen.
+    const meldung = await within(dialog).findByRole('alert');
+    expect(meldung).toHaveTextContent('Nicht ausgeführt');
+    expect(meldung).toHaveTextContent('Anna hat diesen Eintrag inzwischen geändert (10:42).');
+    expect(within(dialog).getByRole('textbox', { name: 'Grund (freiwillig)' })).toHaveValue(GRUND);
+    expect(vorgelegteStaende(fetchMock, WEG_STORNO)).toEqual(['"5"']);
+    // Keine Stornorechnung: Die Rechnung steht unveraendert auf „Gestellt".
+    expect(within(kopf()).queryByText('Storniert')).not.toBeInTheDocument();
+
+    // „Neu laden" holt Annas Stand; danach passt die Taste nicht mehr.
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Neu laden' }));
+    expect(await within(kopf()).findByText('Bezahlt')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Aktionen für diese Rechnung' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('storniert nach der Bestaetigung und zeigt die Rechnung neu mit Verweis und Grund', async () => {
+    const nutzer = userEvent.setup();
+    let rumpf: unknown = null;
+    fetchNachPfad({
+      [WEG]: json(200, GESTELLT),
+      [WEG_STORNO]: (gesendet) => {
+        rumpf = alsJson(gesendet);
+        return json(200, STORNIERT)();
+      },
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    const dialog = await stornofrage(nutzer);
+    expect(dialog).toHaveTextContent('11.424,00 €');
+    await nutzer.type(within(dialog).getByRole('textbox', { name: 'Grund (freiwillig)' }), GRUND);
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Stornieren' }));
+
+    expect(await within(kopf()).findByText('Storniert')).toBeInTheDocument();
+    expect(rumpf).toEqual({ grund: GRUND });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(within(kopf()).getByRole('link', { name: '0002-2026 vom 03.11.2026' })).toHaveAttribute(
+      'href',
+      '/rechnungen/8',
+    );
+    expect(within(kopf()).getByText(GRUND)).toBeInTheDocument();
+    // Keine Zustandstasten und kein Menue mehr; „Herunterladen" bleibt.
+    expect(within(screen.getByTestId('rechnung-aktionen')).queryAllByRole('button')).toEqual([]);
+    expect(screen.getByRole('link', { name: 'Herunterladen' })).toBeInTheDocument();
+  });
+
+  it('schickt nichts, wenn der Dialog abgebrochen wird', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({ [WEG]: json(200, GESTELLT) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    const dialog = await stornofrage(nutzer);
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/rechnungen/4/storno', expect.anything());
+    expect(within(kopf()).getByText('Gestellt')).toBeInTheDocument();
+  });
+
+  it('zeigt bei 422 die fehlenden Absenderangaben, im Dialog und danach ueber dem Beleg', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      [WEG]: json(200, GESTELLT),
+      [WEG_STORNO]: problem(422, 'Fuer das Stornieren fehlen Pflichtangaben.', {
+        steuernummer: ['Diese Angabe ist fuer eine Rechnung noetig.'],
+      }),
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    const dialog = await stornofrage(nutzer);
+    await nutzer.type(within(dialog).getByRole('textbox', { name: 'Grund (freiwillig)' }), GRUND);
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Stornieren' }));
+
+    const imDialog = await within(dialog).findByTestId('rechnung-pflichtangaben');
+    expect(imDialog).toHaveTextContent('Für das Stornieren fehlen noch Angaben:');
+    expect(within(imDialog).getByText(/^Steuernummer —/u)).toBeInTheDocument();
+    expect(within(imDialog).getByRole('link', { name: 'Eigene Angaben' })).toHaveAttribute(
+      'href',
+      '/eigene-angaben',
+    );
+    // Der Empfaenger ist festgeschrieben; zu ergaenzen gibt es nur die eigenen Angaben.
+    expect(within(imDialog).queryByRole('link', { name: 'Adler AG' })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('textbox', { name: 'Grund (freiwillig)' })).toHaveValue(GRUND);
+
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('rechnung-pflichtangaben')).toHaveTextContent('Steuernummer');
+    expect(within(kopf()).getByText('Gestellt')).toBeInTheDocument();
+  });
+
+  it('zeigt „Nummer schon vergeben" als Meldung wie beim Stellen', async () => {
+    const nutzer = userEvent.setup();
+    const satz = 'Diese Rechnungsnummer ist schon vergeben: 0002-2026';
+    fetchNachPfad({ [WEG]: json(200, GESTELLT), [WEG_STORNO]: problem(409, satz) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    const dialog = await stornofrage(nutzer);
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Stornieren' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(satz);
+    expect(screen.queryByTestId('rechnung-pflichtangaben')).not.toBeInTheDocument();
+  });
+
+  it('meldet einen Ausfall beim Stornieren mit eigenem Satz', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      [WEG]: json(200, GESTELLT),
+      [WEG_STORNO]: () => Promise.reject(new Error('Leitung weg')),
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    const dialog = await stornofrage(nutzer);
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Stornieren' }));
+
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Die Rechnung wurde nicht storniert. Bitte später erneut versuchen.',
+    );
+  });
+
+  it.each([
+    ['STORNIERT', () => STORNIERT],
+    ['STORNORECHNUNG', () => STORNORECHNUNG],
+  ])('zeigt an %s keine Zustandstasten und kein Menue', async (_zustand, rechnung) => {
+    fetchNachPfad({ [WEG]: json(200, rechnung()) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    const aktionen = within(screen.getByTestId('rechnung-aktionen'));
+    expect(aktionen.queryAllByRole('button')).toEqual([]);
+    expect(aktionen.getByRole('link', { name: 'Herunterladen' })).toBeInTheDocument();
+  });
+
+  it('zeigt an der Stornorechnung die Positionen und Summen mit Minus', async () => {
+    fetchNachPfad({ [WEG]: json(200, STORNORECHNUNG) });
+
+    renderSeite();
+    const tafel = await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(within(tafel).getByText('Entwicklung')).toBeInTheDocument();
+    expect(within(tafel).queryByText('Konzept')).not.toBeInTheDocument();
+    expect(screen.getByTestId('zeile-betrag-11')).toHaveTextContent('-9.600,00 €');
+    expect(screen.getByTestId('rechnung-brutto')).toHaveTextContent('-11.424,00 €');
+  });
+
+  it('zeigt keinen Grund, wo keiner festgehalten ist', async () => {
+    fetchNachPfad({ [WEG]: json(200, { ...STORNIERT, stornoGrund: null }) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(within(kopf()).queryByText('Grund des Stornos')).not.toBeInTheDocument();
+    expect(within(kopf()).getByText('Stornorechnung')).toBeInTheDocument();
   });
 });

@@ -146,6 +146,16 @@ function abschnitt(kennung: Kennung, name: string): string {
     .join('\n');
 }
 
+/** Der Text eines `###`-Unterabschnitts im Text eines Abschnitts, bis zum naechsten `###`. */
+function unterabschnitt(text: string, name: string): string {
+  const zeilen = text.split('\n');
+  const start = zeilen.indexOf(`### ${name}`);
+  expect(start, `Unterabschnitt „${name}"`).toBeGreaterThanOrEqual(0);
+  const rest = zeilen.slice(start + 1);
+  const ende = rest.findIndex((zeile) => zeile.startsWith('### '));
+  return rest.slice(0, ende === -1 ? undefined : ende).join('\n');
+}
+
 function abschnittsnamen(kennung: Kennung): string[] {
   return teilNach(kennung).dokument.bloecke.flatMap((b) =>
     b.art === 'ueberschrift' && b.ebene === 2 ? [b.text] : [],
@@ -417,6 +427,32 @@ describe('Szenarien des Fachplans (E16)', () => {
     expect(text).toMatch(/Unter „Mitarbeitende" gilt es beim Speichern in der Maske „Konto bearbeiten"/u);
     expect(text).toMatch(/Dass sich die Person selbst an- oder abmeldet, weist nichts ab/u);
     expect(text).toMatch(/\*\*Ergebnis:\*\*/u);
+  });
+
+  it('Szenario: Rechnung stornieren (#509, Kriterium 22)', () => {
+    const rechnungen = abschnitt('bedienung', 'Rechnungen');
+    const jahre = abschnitt('bedienung', 'Jahresabschlüsse');
+
+    expect(unterabschnitt(rechnungen, 'Rechnung stornieren')).toMatch(
+      /Menü ⋯[\s\S]*„Stornieren"[\s\S]*Stornorechnung[\s\S]*nicht zurücknehmen/u,
+    );
+    expect(unterabschnitt(rechnungen, 'Eine gestellte Rechnung ändert sich nicht mehr')).toMatch(
+      /Der Weg zurück ist ein Storno, siehe „Rechnung stornieren"/u,
+    );
+    expect(unterabschnitt(abschnitt('bedienung', 'Angebote'), 'Der Status und sein Weg')).toMatch(
+      /Storno einer Rechnung[\s\S]*„Abgerechnet"[\s\S]*„Erledigt"/u,
+    );
+    expect(unterabschnitt(abschnitt('bedienung', 'Startseite'), 'Geschäftsstand lesen')).toMatch(
+      /Stornorechnung zählt in „Abgerechnet" mit Minus/u,
+    );
+    expect(jahre).toMatch(/Stornorechnung zählt[\s\S]*mit Minus[\s\S]*Erlös je Stunde/u);
+    expect(jahre).toMatch(/Ein Jahr erscheint, sobald[^.]*Stornorechnung/u);
+    expect(unterabschnitt(abschnitt('bedienung', 'Gleichzeitig arbeiten'), 'Rechnung')).toMatch(
+      /Auch „Stornieren" wird abgewiesen/u,
+    );
+    expect(
+      unterabschnitt(abschnitt('bedienung', 'Mitarbeitende und Rollen'), 'Was jede Rolle darf'),
+    ).toMatch(/ReadOnly storniert keine Rechnung/u);
   });
 
   it('Szenario: Arbeitszeit je Person (Kriterium 10, #410)', () => {

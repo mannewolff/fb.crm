@@ -149,6 +149,10 @@ Angaben oder den Briefbogen geändert, wird trotzdem gestellt — mit dem Stand 
 Dasselbe gilt für „Als bezahlt markieren", „Abschreiben" und „Zurück auf gestellt": Nach einer
 Abweisung holt „Neu laden" den aktuellen Zustand der Rechnung, danach wählt man die Taste erneut,
 wenn sie noch passt.
+Auch „Stornieren" wird abgewiesen, wenn sich die Rechnung seit dem Öffnen geändert hat, etwa weil
+sie inzwischen bezahlt ist: Es entsteht keine Stornorechnung, keine Nummer ist verbraucht, die
+Meldung steht in der Rückfrage, und der eingegebene Grund bleibt stehen. Eine Änderung am Angebot
+weist das Stornieren nicht ab.
 
 „Entwurf löschen" löscht nur den Entwurf, den man gesehen hat: Hat ihn ein anderer seit dem Öffnen
 geändert, bleibt er stehen, und die Meldung nennt die Änderung. Ist der Entwurf inzwischen gelöscht
@@ -460,6 +464,11 @@ Angebot den Zustand „Storniert" und zählt weder im Forecast noch unter „Ang
 bleibt mit Positionen, Kommentaren und Anlagen nachlesbar, und „Storno zurücknehmen" stellt es
 wieder her.
 
+Nach dem Storno einer Rechnung sind ihre Mengen am Angebot wieder offen. Stand das Angebot auf
+„Abgerechnet" und ist danach etwas offen, steht es wieder auf „Erledigt", gleich aus welchem Status
+es auf „Abgerechnet" kam; ist weiter nichts offen, bleibt es auf „Abgerechnet". Ein storniertes
+Angebot behält seinen Status.
+
 ### Kommentare
 
 In der Karte „Kommentare" den Text in das Feld „Neuer Kommentar" schreiben und
@@ -572,10 +581,38 @@ meldet dann Verstöße.
 Für die Begleitmail eignet sich etwa dieser Satz: „Die angehängte Rechnung ist eine E-Rechnung im
 Format ZUGFeRD (EN 16931); die Rechnungsdaten sind maschinenlesbar eingebettet."
 
+### Rechnung stornieren
+
+Eine gestellte Rechnung, die so nicht hätte hinausgehen sollen, etwa an den falschen Kunden, mit
+einer falschen Menge oder für einen Auftrag, der doch nicht zustande kam, hebt ein Storno auf.
+Storniert wird immer die ganze Rechnung.
+
+1. Auf der Seite der Rechnung das Menü ⋯ öffnen und „Stornieren" wählen. Den Eintrag gibt es nur
+   an einer Rechnung im Zustand „Gestellt"; eine bezahlte oder abgeschriebene Rechnung zuerst mit
+   „Zurück auf gestellt" zurücknehmen.
+2. Die Rückfrage nennt Nummer und Bruttobetrag der Rechnung. Unter „Grund (freiwillig)" lässt sich
+   festhalten, warum storniert wird; der Grund steht nur in fb.crm, auf keinem Dokument.
+3. Mit „Stornieren" bestätigen. „Abbrechen" ändert nichts und verbraucht keine Nummer.
+
+fb.crm schreibt dazu eine Stornorechnung mit der nächsten Nummer aus dem Nummernkreis und dem Datum
+von heute. Sie nennt Nummer und Datum der Ursprungsrechnung und trägt denselben Empfänger, dieselben
+Positionen, Steuer und Summen mit Minus. „Herunterladen" gibt sie als PDF heraus, als E-Rechnung wie
+jede gestellte Rechnung; ging die Ursprungsrechnung an einen Kunden außerhalb Deutschlands oder
+trägt sie 0 % Steuer, als gewöhnliches PDF. Die Ursprungsrechnung trägt danach den Zustand
+„Storniert", die Stornorechnung steht als eigene Zeile mit dem Zustand „Stornorechnung" in der
+Übersicht „Rechnungen". Beide Seiten nennen einander mit Nummer und Datum, führen zueinander und
+zeigen den Grund. Die Mengen der stornierten Rechnung sind am Angebot wieder offen und lassen sich
+neu abrechnen. Das Storno lässt sich nicht zurücknehmen; „Als bezahlt markieren", „Abschreiben" und
+„Zurück auf gestellt" gibt es an beiden Rechnungen nicht mehr.
+
+Fehlt für die Stornorechnung eine eigene Angabe, nennt fb.crm sie in der Rückfrage unter „Für das
+Stornieren fehlen noch Angaben:", und die Rechnung bleibt „Gestellt". Trägt schon eine andere
+Rechnung die nächste Nummer, sagt die Meldung das wie beim Stellen.
+
 ### Eine gestellte Rechnung ändert sich nicht mehr
 
 Sie lässt sich weder bearbeiten noch löschen.
-Der Weg zurück ist ein Storno; eine Taste dafür bietet fb.crm bisher nicht.
+Der Weg zurück ist ein Storno, siehe „Rechnung stornieren".
 
 **Ergebnis:** Die Rechnung steht mit Nummer, Betrag und Zustand „Gestellt" in der Übersicht
 „Rechnungen", in der Karte „Rechnungen" ihres Angebots, und ihr PDF lässt sich herunterladen.
@@ -604,6 +641,12 @@ sie an diesen Stellen, die Startseite zeigt sie nur.
    Aufgeklappt stehen die Positionen nach Monat, der früheste zuerst, und Positionen ohne Monat
    am Ende des Jahres. Die Spalte „Monat“ vor „Position“ nennt den Monat und bleibt bei einer
    Position ohne Monat leer.
+
+Eine Stornorechnung zählt in „Abgerechnet" mit Minus im Monat und Jahr ihres eigenen Datums, die
+stornierte Rechnung weiter mit ihrem Betrag im Monat ihres Rechnungsdatums; liegen beide im selben
+Monat, heben sie sich in dessen Summe auf. In der Zahl der Rechnungen und in der Spalte „Rechnungen"
+der Monate zählt die Stornorechnung als eigene Rechnung. Weder die stornierte Rechnung noch die
+Stornorechnung zählt zu „Offene Rechnungen" oder in der Spalte „Offen".
 
 **Ergebnis:** Man sieht ohne weiteren Weg, wie das Geschäft im gewählten Zeitraum steht und was
 noch zu erwarten ist.
@@ -652,8 +695,8 @@ die Bilanz der Angebote und die Arbeitszeit. Er ist eine Auswertung, keine Buchh
 
 **Einstieg:** In der Schiene unter „Geschäft" „Jahresabschlüsse" wählen. Die Übersicht nennt je
 Jahr „Einnahmen netto", „Rechnungen" und „Annahmequote", das jüngste Jahr zuerst; das laufende
-trägt den Hinweis „läuft noch". Ein Jahr erscheint, sobald es eine gestellte Rechnung oder ein
-abgegebenes Angebot hat.
+trägt den Hinweis „läuft noch". Ein Jahr erscheint, sobald es eine gestellte Rechnung, ein
+abgegebenes Angebot oder auch nur eine Stornorechnung hat.
 
 ### Abschluss eines Jahres ansehen
 
@@ -666,6 +709,15 @@ abgegebenes Angebot hat.
    internen Projekten und dem Erlös je Stunde.
 
 Lässt sich eine Kennzahl nicht berechnen, steht ein Strich und daneben der Grund.
+
+Eine Stornorechnung zählt im Jahr ihres Datums mit Minus: in „Einnahmen netto", „Einnahmen brutto",
+„Enthaltene Umsatzsteuer", „Umsatzsteuer je Steuersatz", „Umsatz je Kunde" und im Erlös je Stunde,
+der mit denselben Einnahmen netto rechnet wie der Kopf der Seite. Sind die Einnahmen netto eines
+Jahres dadurch negativ, ist es auch der Erlös je Stunde. In der Karte „Rechnungen" zählen die
+stornierte Rechnung und die Stornorechnung je einmal in „Gestellt", im Jahr ihres jeweiligen Datums,
+und keine von beiden in „davon heute offen" oder „davon abgeschrieben". In der Übersicht zählt die
+Stornorechnung mit Minus in „Einnahmen netto" und als eine Rechnung in „Rechnungen". Ein Storno im
+Folgejahr ändert die Zahlen des Vorjahres nicht.
 
 **Ergebnis:** Man sieht die Zahlen eines Jahres zusammen auf einer Seite.
 
@@ -750,7 +802,8 @@ Person meldet sich danach wieder mit ihrer Adresse an.
   „Mitarbeitende" steht ReadOnly nicht offen. Bei Firmen, Angeboten, Rechnungen und in der
   Arbeitszeit fehlen ReadOnly die Tasten zum Anlegen, Ändern, Stellen, Stornieren, Hochladen,
   Kommentieren und „Zeit erfassen"; Anlagen und Rechnungen lassen sich weiter ansehen und
-  herunterladen.
+  herunterladen. ReadOnly storniert keine Rechnung, sieht aber stornierte Rechnungen,
+  Stornorechnungen und den Grund.
 
 ### Der letzte C-Level
 

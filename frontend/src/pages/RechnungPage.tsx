@@ -10,6 +10,7 @@ import Link from '@mui/material/Link';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import {
+  IconBan,
   IconCircleCheck,
   IconCircleX,
   IconDeviceFloppy,
@@ -32,7 +33,12 @@ import {
   rechnungStellen,
   setzeRechnungszustand,
 } from '../api/rechnungen';
-import type { AbrechnungsangabeEingabe, Rechnung, Rechnungsmaskenzeile } from '../api/rechnungen';
+import type {
+  AbrechnungsangabeEingabe,
+  Rechnung,
+  Rechnungsmaskenzeile,
+  Rechnungsverweis,
+} from '../api/rechnungen';
 import { useRechte } from '../auth/rechte';
 import AktionsMenue from '../components/AktionsMenue';
 import Bereitschaftsrahmen from '../components/Bereitschaftsrahmen';
@@ -44,6 +50,7 @@ import type { PfadVerweis } from '../components/KopfPfad';
 import Konfliktmeldung from '../components/Konfliktmeldung';
 import KupferTaste, { kupferSx } from '../components/KupferTaste';
 import { EINHEIT_WORT } from '../components/Positionsmaske';
+import RechnungStornodialog, { STORNIEREN } from '../components/RechnungStornodialog';
 import RechnungszustandChip from '../components/RechnungszustandChip';
 import Tafel, { type TafelSpalte } from '../components/Tafel';
 import Ueberschreitungshinweis from '../components/Ueberschreitungshinweis';
@@ -138,6 +145,13 @@ import { ABSTAND_BUEHNE, RADIUS_RUND, TASTE_INNENABSTAND, ZAHLEN_KLASSE } from '
  * <b>Ist der Entwurf inzwischen geloescht</b> (#411, Kriterium 6; Plan #415, E16, E17), wird jeder
  * Schritt darauf abgewiesen, auch das Loeschen selbst. Statt „Neu laden" fuehrt „Zur Übersicht"
  * zurueck, und die eigenen Werte stehen sofort in {@link EigeneEingaben} zum Kopieren.
+ *
+ * <b>Das Storno steht im ⋯-Menue der gestellten Rechnung</b> (#509, Kriterien 1, 9 bis 11, 20, 21;
+ * Plan #514, E11, E12): nur im Zustand „Gestellt" und nur mit Schreibrecht, nicht neben den Tasten
+ * des Ausgangs. Die Rueckfrage ist {@link RechnungStornodialog}; sie bleibt bei einer Abweisung
+ * offen und zeigt die Meldung selbst, mit denselben Bausteinen wie beim Stellen. Die stornierte
+ * Rechnung und die Stornorechnung haben keine Zustandstasten mehr, nennen einander im Kopf mit
+ * Nummer und Datum und zeigen den Grund.
  */
 
 const NICHT_GEFUNDEN = 'Diese Rechnung gibt es nicht.';
@@ -161,7 +175,11 @@ const LOESCHEN_FRAGE =
 const STELLEN = 'Rechnung stellen';
 const OHNE_MENGE =
   'Ohne eine Position mit einer Menge über 0 lässt sich die Rechnung nicht stellen.';
-const PFLICHTANGABEN = 'Für das Stellen fehlen noch Angaben:';
+/** Der Satz ueber der Liste fehlender Angaben — je Schritt, der an ihnen scheitert. */
+const PFLICHTANGABEN = {
+  stellen: 'Für das Stellen fehlen noch Angaben:',
+  stornieren: 'Für das Stornieren fehlen noch Angaben:',
+} as const;
 const KEIN_ZIEL = 'nicht festgelegt';
 const BEZAHLT = 'Als bezahlt markieren';
 const ABSCHREIBEN = 'Abschreiben';
@@ -169,6 +187,7 @@ const ZURUECK = 'Zurück auf gestellt';
 const ABSCHREIBEN_FRAGE =
   'Die Forderung gilt damit als uneinbringlich. Die Rechnung bleibt mit Nummer und Dokument bestehen, und der Schritt lässt sich zurücknehmen.';
 const AUSFALL_ZUSTAND = 'Der Zustand wurde nicht geändert. Bitte später erneut versuchen.';
+const AUSFALL_STORNIEREN = 'Die Rechnung wurde nicht storniert. Bitte später erneut versuchen.';
 
 /** Die Grenzen der Felder — dieselben wie in `RechnungRequest` und `RechnungPositionRequest`. */
 const ZEITRAUM_LAENGE = 100;
@@ -320,9 +339,14 @@ function abrechenbar(reihen: readonly Reihe[]): boolean {
   );
 }
 
-/** Die Zeilen des fertigen Belegs: was eine Menge traegt — alles andere steht auf keiner Rechnung. */
+/**
+ * Die Zeilen des fertigen Belegs: was eine Menge traegt — alles andere steht auf keiner Rechnung.
+ *
+ * Gefragt wird nach „nicht 0" und nicht nach „ueber 0": Die Stornorechnung traegt dieselben
+ * Positionen mit Minus (#509, Kriterium 5), und auch sie gehoeren auf ihren Beleg.
+ */
 function belegzeilen(rechnung: Rechnung): readonly Rechnungsmaskenzeile[] {
-  return rechnung.zeilen.filter((zeile) => zeile.mengeInHundertsteln > 0);
+  return rechnung.zeilen.filter((zeile) => zeile.mengeInHundertsteln !== 0);
 }
 
 /** Das festgeschriebene Zahlungsziel als Wort — ein Entwurf traegt noch keines. */
@@ -525,7 +549,46 @@ function Stammdaten({
   );
 }
 
-/** Die Angaben des Kopfes: Firma, Angebot und Zustand — in beiden Zustaenden dieselben. */
+/** Ein Verweis auf die andere Seite eines Stornos: Nummer und Datum, und er fuehrt zu ihr. */
+function Verweis({ verweis }: { readonly verweis: Rechnungsverweis }) {
+  return (
+    <Link
+      component={RouterLink}
+      to={`/rechnungen/${String(verweis.id)}`}
+      underline="hover"
+      sx={{ fontSize: 13.5, fontWeight: 500 }}
+    >
+      {`${verweis.nummer} vom ${tagWort(verweis.datum)}`}
+    </Link>
+  );
+}
+
+/**
+ * Was ein Storno an der Rechnung hinterlaesst (#509, Kriterien 9 bis 11): an der stornierten
+ * Rechnung der Verweis auf ihre Stornorechnung, an der Stornorechnung der auf ihren Ursprung, und
+ * an beiden der Grund, wo einer festgehalten ist. Eine Rechnung ohne Storno hat keinen davon.
+ */
+function stornoEintraege(rechnung: Rechnung): readonly Stammeintrag[] {
+  const eintraege: Stammeintrag[] = [];
+  if (rechnung.stornorechnung !== null) {
+    eintraege.push({
+      name: 'Stornorechnung',
+      wert: <Verweis verweis={rechnung.stornorechnung} />,
+    });
+  }
+  if (rechnung.ursprung !== null) {
+    eintraege.push({ name: 'Ursprungsrechnung', wert: <Verweis verweis={rechnung.ursprung} /> });
+  }
+  if (rechnung.stornoGrund !== null) {
+    eintraege.push({ name: 'Grund des Stornos', wert: rechnung.stornoGrund });
+  }
+  return eintraege;
+}
+
+/**
+ * Die Angaben des Kopfes: Firma, Angebot und Zustand — in beiden Zustaenden dieselben; nach einem
+ * Storno dazu die Verweise und der Grund.
+ */
 function Angaben({ rechnung }: { readonly rechnung: Rechnung }) {
   return (
     <Stammdaten
@@ -558,6 +621,7 @@ function Angaben({ rechnung }: { readonly rechnung: Rechnung }) {
           ),
         },
         { name: 'Zustand', wert: <RechnungszustandChip zustand={rechnung.zustand} /> },
+        ...stornoEintraege(rechnung),
       ]}
     />
   );
@@ -759,9 +823,14 @@ function Pflichtangaben({
   readonly felder: FieldErrors;
   readonly rechnung: Rechnung;
 }) {
+  // Am Entwurf scheitert das Stellen, an der gestellten Rechnung das Storno (#509, Kriterium 23).
+  // Dort ist der Empfaenger festgeschrieben, und zu ergaenzen sind nur die eigenen Angaben.
+  const stellen = !istGestellt(rechnung.zustand);
   return (
     <Alert severity="error" data-testid="rechnung-pflichtangaben">
-      <Typography sx={{ fontSize: 13.5 }}>{PFLICHTANGABEN}</Typography>
+      <Typography sx={{ fontSize: 13.5 }}>
+        {stellen ? PFLICHTANGABEN.stellen : PFLICHTANGABEN.stornieren}
+      </Typography>
       <Box component="ul" sx={{ margin: '6px 0', paddingLeft: '20px', fontSize: 13.5 }}>
         {Object.entries(felder).map(([feld, meldungen]) => (
           <Box component="li" key={feld}>
@@ -774,21 +843,37 @@ function Pflichtangaben({
         <Link component={RouterLink} to="/eigene-angaben" underline="hover">
           Eigene Angaben
         </Link>
-        {' und bei '}
-        <Link
-          component={RouterLink}
-          to={`/firmen/${String(rechnung.firmaId)}`}
-          underline="hover"
-        >
-          {rechnung.firmaName}
-        </Link>
+        {stellen ? (
+          <>
+            {' und bei '}
+            <Link
+              component={RouterLink}
+              to={`/firmen/${String(rechnung.firmaId)}`}
+              underline="hover"
+            >
+              {rechnung.firmaName}
+            </Link>
+          </>
+        ) : null}
         .
       </Typography>
     </Alert>
   );
 }
 
+/**
+ * Die Seite, je Rechnung neu aufgebaut.
+ *
+ * Die stornierte Rechnung und ihre Stornorechnung fuehren zueinander (#509, Kriterien 9 und 10),
+ * und der Weg dorthin bleibt auf derselben Route. Ohne den Schluessel trueege die Ansicht der einen
+ * Rechnung Meldungen, Rueckfragen und Eingaben der anderen hinueber.
+ */
 export default function RechnungPage() {
+  const { rechnungId } = useParams();
+  return <Rechnungsansicht key={rechnungId} />;
+}
+
+function Rechnungsansicht() {
   const { darfFachlichSchreiben } = useRechte();
   const { rechnungId } = useParams();
   const kennung = kennungAus(rechnungId);
@@ -808,6 +893,8 @@ export default function RechnungPage() {
   const [frage, setzeFrage] = useState<number | null>(null);
   // Ob die Rueckfrage vor dem Abschreiben offen ist (Issue #253).
   const [abschreibfrage, setzeAbschreibfrage] = useState(false);
+  // Ob die Rueckfrage vor dem Storno offen ist (#509, Kriterium 2).
+  const [stornofrage, setzeStornofrage] = useState(false);
   // Die Abweisung eines Schritts auf altem Stand, ungeprueft — die Konfliktmeldung liest sie selbst.
   const [abweisung, setzeAbweisung] = useState<unknown>(null);
   // Die eigenen Werte nach „Neu laden", bis „Verwerfen" gewaehlt wird (#411, Kriterium 3).
@@ -972,6 +1059,34 @@ export default function RechnungPage() {
     }
   };
 
+  /** Uebernimmt die stornierte Rechnung aus der Antwort und raeumt alte Meldungen ab. */
+  const storniert = (neu: Rechnung) => {
+    setzeFehler(null);
+    setzeFehlende(null);
+    setzeAbweisung(null);
+    uebernimm(neu);
+  };
+
+  /**
+   * Nimmt die Abweisung des Stornos auf (#509, Kriterien 4, 21 und 23) — wie beim Stellen: ein
+   * Bearbeitungskonflikt als {@link Konfliktmeldung}, fehlende Angaben als Liste, jede andere
+   * Abweisung, etwa „Nummer schon vergeben", mit der Meldung des Servers. Die Rueckfrage bleibt
+   * dabei offen und zeigt die Meldung selbst.
+   */
+  const stornoAbgewiesen = (ursache: unknown, rechnung: Rechnung) => {
+    setzeFehler(null);
+    setzeFehlende(null);
+    setzeAbweisung(null);
+    const felder = feldMeldungen(ursache);
+    if (istBearbeitungskonflikt(ursache)) {
+      abgewiesen(ursache, rechnung);
+    } else if (Object.keys(felder).length > 0) {
+      setzeFehlende(felder);
+    } else {
+      setzeFehler(serverMeldung(ursache, AUSFALL_STORNIEREN));
+    }
+  };
+
   /**
    * Nimmt die Abweisung eines Schritts auf.
    *
@@ -1002,6 +1117,8 @@ export default function RechnungPage() {
       uebernimm(await rechnungLesen(rechnung.id));
       setzeEigene(meine);
       setzeAbweisung(null);
+      // Die Rueckfrage zum Storno gilt dem alten Stand; passt die Taste noch, waehlt man sie neu.
+      setzeStornofrage(false);
       setzeEigeneFehler({});
       setzeFeldFehler({});
       setzeFehlende(null);
@@ -1100,9 +1217,28 @@ export default function RechnungPage() {
     if (!darfFachlichSchreiben) {
       return null;
     }
+    if (rechnung.zustand === 'STORNIERT' || rechnung.zustand === 'STORNORECHNUNG') {
+      // Ein Storno laesst sich nicht zuruecknehmen, und eine Stornorechnung hat keinen Ausgang
+      // (#509, Kriterien 9 und 10).
+      return null;
+    }
     if (rechnung.zustand === 'GESTELLT') {
       return (
         <>
+          <AktionsMenue
+            name="Aktionen für diese Rechnung"
+            objekt={ueberschriftZu(rechnung)}
+            eintraege={[
+              {
+                titel: STORNIEREN,
+                symbol: <IconBan size={SYMBOL_TASTE} stroke={1.8} />,
+                folgenreich: true,
+                onAuswahl: () => {
+                  setzeStornofrage(true);
+                },
+              },
+            ]}
+          />
           <WeicheTaste
             onClick={() => {
               void umstellen(rechnung, 'BEZAHLT');
@@ -1279,10 +1415,18 @@ export default function RechnungPage() {
   // Rechnungen und zeigen denselben Beleg (Issue #253).
   if (istGestellt(rechnung.zustand)) {
     const belegte = belegzeilen(rechnung);
-    return (
-      <Box sx={spalten}>
+    // Am Beleg kommen die Meldungen vom Ausgang der Forderung und vom Storno. Solange die
+    // Rueckfrage zum Storno offen ist, stehen sie in ihr — die Seite dahinter ist dann verborgen.
+    const meldungen = (
+      <>
         {fehler === null ? null : <Alert severity="error">{fehler}</Alert>}
         {gleichzeitig}
+        {fehlende === null ? null : <Pflichtangaben felder={fehlende} rechnung={rechnung} />}
+      </>
+    );
+    return (
+      <Box sx={spalten}>
+        {stornofrage ? null : meldungen}
         <Karte
           titel={ueberschriftZu(rechnung)}
           titelEbene={1}
@@ -1329,6 +1473,21 @@ export default function RechnungPage() {
               setzeAbschreibfrage(false);
             }}
           />
+        ) : null}
+        {stornofrage ? (
+          <RechnungStornodialog
+            rechnung={rechnung}
+            bezeichnung={ueberschriftZu(rechnung)}
+            onStorniert={storniert}
+            onAbgewiesen={(ursache) => {
+              stornoAbgewiesen(ursache, rechnung);
+            }}
+            onEnde={() => {
+              setzeStornofrage(false);
+            }}
+          >
+            {meldungen}
+          </RechnungStornodialog>
         ) : null}
       </Box>
     );

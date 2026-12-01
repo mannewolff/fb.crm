@@ -124,4 +124,31 @@ describe('AktionsMenue', () => {
     expect(stilllegen).not.toHaveBeenCalled();
     expect(taste).toHaveFocus();
   });
+
+  it('faerbt einen folgenreichen Eintrag mit eigener Rueckfrage wie einen mit Rueckfrage (#525)', async () => {
+    const nutzer = userEvent.setup();
+    const stornieren = vi.fn();
+    renderMitTheme(
+      <AktionsMenue
+        name={NAME}
+        objekt="Rechnung 0001-2026"
+        eintraege={[
+          { titel: 'Bearbeiten', onAuswahl: vi.fn() },
+          { titel: 'Stilllegen', onAuswahl: vi.fn(), rueckfrage: FRAGE },
+          { titel: 'Stornieren', onAuswahl: stornieren, folgenreich: true },
+        ]}
+      />,
+    );
+
+    await nutzer.click(screen.getByRole('button', { name: NAME }));
+    const farbe = (titel: string) =>
+      getComputedStyle(screen.getByRole('menuitem', { name: titel })).color;
+
+    expect(farbe('Stornieren')).toBe(farbe('Stilllegen'));
+    expect(farbe('Stornieren')).not.toBe(farbe('Bearbeiten'));
+    // Die Rueckfrage stellt der Aufrufer selbst: Das Menue fuehrt sofort aus.
+    await nutzer.click(screen.getByRole('menuitem', { name: 'Stornieren' }));
+    expect(stornieren).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
 });
