@@ -13,6 +13,7 @@ import {
   rechnungLesen,
   rechnungLoeschen,
   rechnungStellen,
+  rechnungStornieren,
   rechnungenUebersicht,
   setzeRechnungszustand,
 } from './rechnungen';
@@ -63,6 +64,9 @@ const ENTWURF = {
   absender: null,
   zeilen: [ZEILE],
   version: 3,
+  stornoGrund: null,
+  stornorechnung: null,
+  ursprung: null,
 };
 
 const ENTWURF_VERENGT = {
@@ -84,6 +88,9 @@ const ENTWURF_VERENGT = {
   absender: null,
   zeilen: [ZEILE_VERENGT],
   version: 3,
+  stornoGrund: null,
+  stornorechnung: null,
+  ursprung: null,
 };
 
 /** Der Empfaenger, wie das Stellen ihn festschreibt. */
@@ -127,6 +134,35 @@ const GESTELLT_VERENGT = {
   zahlungszielTage: 14,
   empfaenger: EMPFAENGER,
   absender: ABSENDER,
+};
+
+/** Der Verweis auf die andere Seite eines Stornos (Plan #514, E11) — er kommt unveraendert an. */
+const VERWEIS_STORNO = { id: 6, nummer: '0002-2026', datum: '2026-11-03' };
+const VERWEIS_URSPRUNG = { id: 4, nummer: '0001-2026', datum: '2026-10-01' };
+
+/** Die stornierte Rechnung: Sie nennt ihre Stornorechnung und den Grund. */
+const STORNIERT = {
+  ...GESTELLT,
+  zustand: 'STORNIERT',
+  version: 6,
+  stornoGrund: 'Falscher Kunde',
+  stornorechnung: VERWEIS_STORNO,
+};
+
+/** Die Stornorechnung: Sie nennt ihren Ursprung, den Grund und traegt die Betraege mit Minus. */
+const STORNORECHNUNG = {
+  ...GESTELLT,
+  id: 6,
+  zustand: 'STORNORECHNUNG',
+  nummer: '0002-2026',
+  rechnungDatum: '2026-11-03',
+  netto: -9600,
+  steuer: -1824,
+  brutto: -11424,
+  zeilen: [{ ...ZEILE, menge: -80 }],
+  version: 0,
+  stornoGrund: 'Falscher Kunde',
+  ursprung: VERWEIS_URSPRUNG,
 };
 
 /** Eine Zeile der Liste aller Rechnungen. */
@@ -235,6 +271,32 @@ describe('parseRechnung', () => {
     expect(parseRechnung(GESTELLT)).toEqual(GESTELLT_VERENGT);
   });
 
+  it('liest die stornierte Rechnung samt Grund und Verweis auf die Stornorechnung (Plan #514, E11)', () => {
+    expect(parseRechnung(STORNIERT)).toEqual({
+      ...GESTELLT_VERENGT,
+      zustand: 'STORNIERT',
+      version: 6,
+      stornoGrund: 'Falscher Kunde',
+      stornorechnung: VERWEIS_STORNO,
+      ursprung: null,
+    });
+  });
+
+  it('liest die Stornorechnung samt Grund, Verweis auf den Ursprung und Minus (Plan #514, E11)', () => {
+    const verengt = parseRechnung(STORNORECHNUNG);
+
+    expect(verengt.zustand).toBe('STORNORECHNUNG');
+    expect(verengt.nummer).toBe('0002-2026');
+    expect(verengt.bruttoInCent).toBe(-1142400);
+    expect(verengt.stornoGrund).toBe('Falscher Kunde');
+    expect(verengt.stornorechnung).toBeNull();
+    expect(verengt.ursprung).toEqual(VERWEIS_URSPRUNG);
+  });
+
+  it('nimmt eine stornierte Rechnung ohne Grund an', () => {
+    expect(parseRechnung({ ...STORNIERT, stornoGrund: null }).stornoGrund).toBeNull();
+  });
+
   it('nimmt eine Rechnung zum Angebot ohne Titel an (Issue #327, Kriterium 7)', () => {
     expect(parseRechnung({ ...ENTWURF, angebotTitel: null }).angebotTitel).toBeNull();
   });
@@ -281,6 +343,14 @@ describe('parseRechnung', () => {
     ['Absender mit Telefon als Zahl', { ...GESTELLT, absender: { ...ABSENDER, telefon: 421 } }],
     ['Zeilen als Objekt', { ...ENTWURF, zeilen: {} }],
     ['ohne Version', { ...ENTWURF, version: undefined }],
+    ['ohne stornoGrund', { ...ENTWURF, stornoGrund: undefined }],
+    ['stornoGrund als Zahl', { ...STORNIERT, stornoGrund: 7 }],
+    ['ohne stornorechnung', { ...ENTWURF, stornorechnung: undefined }],
+    ['ohne ursprung', { ...ENTWURF, ursprung: undefined }],
+    ['stornorechnung als Text', { ...STORNIERT, stornorechnung: '0002-2026' }],
+    ['stornorechnung ohne Kennung', { ...STORNIERT, stornorechnung: { ...VERWEIS_STORNO, id: null } }],
+    ['stornorechnung ohne Nummer', { ...STORNIERT, stornorechnung: { ...VERWEIS_STORNO, nummer: null } }],
+    ['ursprung ohne Datum', { ...STORNORECHNUNG, ursprung: { ...VERWEIS_URSPRUNG, datum: null } }],
     ['Version als Text', { ...ENTWURF, version: '3' }],
     ['Zeile ist kein Objekt', { ...ENTWURF, zeilen: ['x'] }],
     ['Zeile ohne Kennung der Angebotsposition', { ...ENTWURF, zeilen: [{ ...ZEILE, angebotPositionId: null }] }],
@@ -335,6 +405,16 @@ describe('parseRechnungenUebersicht', () => {
         .rechnungen[0].bruttoInCent,
     ).toBe(-1142400);
   });
+
+  it.each([['STORNIERT'], ['STORNORECHNUNG']])(
+    'liest eine Zeile im Zustand %s (Plan #514, E2) — die Liste laedt weiter',
+    (zustand) => {
+      expect(
+        parseRechnungenUebersicht({ rechnungen: [{ ...UEBERSICHT_ZEILE, zustand }] }).rechnungen[0]
+          .zustand,
+      ).toBe(zustand);
+    },
+  );
 
   it('verengt einen Entwurf ohne Nummer', () => {
     expect(
@@ -434,6 +514,20 @@ describe('parseAngebotsabrechnung', () => {
       }).rechnungen[0].bruttoInCent,
     ).toBe(-5);
   });
+
+  it.each([['STORNIERT'], ['STORNORECHNUNG']])(
+    'liest eine Rechnung am Angebot im Zustand %s (Plan #514, E2)',
+    (zustand) => {
+      expect(
+        parseAngebotsabrechnung({
+          positionen: [],
+          rechnungen: [{ ...STAND_RECHNUNG, zustand }],
+          angefallen: 0,
+          schreibbar: true,
+        }).rechnungen[0].zustand,
+      ).toBe(zustand);
+    },
+  );
 
   it('verengt den leeren Stand', () => {
     expect(
@@ -609,6 +703,33 @@ describe('die Wege', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/rechnungen/4/zustand',
       expect.objectContaining({ body: JSON.stringify({ zustand: 'GESTELLT' }) }),
+    );
+  });
+
+  it('storniert die Rechnung mit Stand und Grund und nimmt die stornierte aus der Antwort', async () => {
+    const fetchMock = fetchNachPfad({ 'POST /api/rechnungen/4/storno': json(200, STORNIERT) });
+
+    expect(await rechnungStornieren(4, 5, 'Falscher Kunde')).toEqual(parseRechnung(STORNIERT));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/rechnungen/4/storno',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ grund: 'Falscher Kunde' }),
+        headers: expect.objectContaining({ 'If-Match': '"5"' }) as unknown,
+      }),
+    );
+  });
+
+  it('schickt ein Storno ohne Grund mit `grund: null`', async () => {
+    const fetchMock = fetchNachPfad({
+      'POST /api/rechnungen/4/storno': json(200, { ...STORNIERT, stornoGrund: null }),
+    });
+
+    await rechnungStornieren(4, 5, null);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/rechnungen/4/storno',
+      expect.objectContaining({ body: JSON.stringify({ grund: null }) }),
     );
   });
 

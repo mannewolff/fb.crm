@@ -142,6 +142,18 @@ export interface Belegabsender {
   readonly webadresse: string | null;
 }
 
+/**
+ * Der Verweis auf die andere Seite eines Stornos (Plan #514, E11) — das Gegenstueck zu
+ * `RechnungsverweisResponse`. Beide Seiten sind gestellt und tragen darum eine Nummer.
+ */
+export interface Rechnungsverweis {
+  /** Die Kennung der anderen Rechnung — der Griff, mit dem die Seite zu ihr fuehrt. */
+  readonly id: number;
+  readonly nummer: string;
+  /** Ihr Rechnungsdatum als Tag (`YYYY-MM-DD`). */
+  readonly datum: string;
+}
+
 /** Eine Rechnung mit den Zeilen ihrer Maske (Kriterien 3 bis 10). */
 export interface Rechnung {
   readonly id: number;
@@ -175,6 +187,15 @@ export interface Rechnung {
    * vor, und jede Antwort darauf traegt den neuen.
    */
   readonly version: number;
+  /**
+   * Der freiwillige Grund des Stornos, an beiden Seiten aus der Ursprungsrechnung; sonst `null`
+   * (Plan #514, E11).
+   */
+  readonly stornoGrund: string | null;
+  /** An der stornierten Rechnung der Verweis auf ihre Stornorechnung, sonst `null`. */
+  readonly stornorechnung: Rechnungsverweis | null;
+  /** An der Stornorechnung der Verweis auf die Rechnung, die sie aufhebt, sonst `null`. */
+  readonly ursprung: Rechnungsverweis | null;
 }
 
 /**
@@ -291,6 +312,14 @@ function parseAbsender(wert: unknown): Belegabsender | null {
   };
 }
 
+function parseVerweis(wert: unknown): Rechnungsverweis | null {
+  if (wert === null) {
+    return null;
+  }
+  const verweis = objekt(wert);
+  return { id: zahl(verweis.id), nummer: text(verweis.nummer), datum: text(verweis.datum) };
+}
+
 function parseMaskenzeile(wert: unknown): Rechnungsmaskenzeile {
   const zeile = objekt(wert);
   return {
@@ -328,6 +357,9 @@ export function parseRechnung(wert: unknown): Rechnung {
     absender: parseAbsender(rechnung.absender),
     zeilen: liste(rechnung.zeilen).map(parseMaskenzeile),
     version: zahl(rechnung.version),
+    stornoGrund: textOderNull(rechnung.stornoGrund),
+    stornorechnung: parseVerweis(rechnung.stornorechnung),
+    ursprung: parseVerweis(rechnung.ursprung),
   };
 }
 
@@ -520,6 +552,24 @@ export function setzeRechnungszustand(
     { methode: 'PUT', rumpf: { zustand }, version },
     parseRechnung,
   );
+}
+
+/**
+ * Storniert die gestellte Rechnung (Plan #514, E11): Es entsteht eine Stornorechnung, und die
+ * Antwort traegt die Ursprungsrechnung im Zustand „Storniert" samt Verweis auf sie — wie `GET`.
+ *
+ * Ob die Rechnung storniert werden darf, entscheidet der Server, nicht diese Datei; hat sie sich
+ * seit dem gezeigten Stand geaendert, weist er mit einem Bearbeitungskonflikt ab.
+ *
+ * @param version der Stand, auf dem das Storno beruht
+ * @param grund warum storniert wird, oder `null` ohne Grund
+ */
+export function rechnungStornieren(
+  id: number,
+  version: number,
+  grund: string | null,
+): Promise<Rechnung> {
+  return apiJson(`${pfad(id)}/storno`, { methode: 'POST', rumpf: { grund }, version }, parseRechnung);
 }
 
 /**

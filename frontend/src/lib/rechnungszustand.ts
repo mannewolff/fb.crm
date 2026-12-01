@@ -1,4 +1,5 @@
 import {
+  IconBan,
   IconCircleCheck,
   IconCircleX,
   IconFileInvoice,
@@ -25,16 +26,29 @@ import type { ToenungName } from '../theme';
  * Das Symbol kommt als **Komponente** heraus und nicht als Name, aus demselben Grund wie dort: Ein
  * Name braeuchte bei jedem Leser dieselbe Aufloesung noch einmal.
  *
+ * **Die beiden Seiten eines Stornos** (Plan #514, E2): Die stornierte Rechnung traegt „Storniert",
+ * die Stornorechnung „Stornorechnung" — beide in Rosé mit dem Symbol des `StorniertChip`, damit ein
+ * Storno an der Rechnung so aussieht wie am Angebot (#509, Kriterien 9 und 10). Ein Ausgang am
+ * Nachtrag ist keiner von beiden; die Auswahl dort nennt ihre Ziele selbst und nicht diese Liste.
+ *
  * Die Werte sind das Gegenstueck zu `Rechnungszustand` im Backend, in dessen Reihenfolge.
  */
-export type Rechnungszustand = 'ENTWURF' | 'GESTELLT' | 'BEZAHLT' | 'ABGESCHRIEBEN';
+export type Rechnungszustand =
+  | 'ENTWURF'
+  | 'GESTELLT'
+  | 'BEZAHLT'
+  | 'ABGESCHRIEBEN'
+  | 'STORNIERT'
+  | 'STORNORECHNUNG';
 
-/** Die vier Zustaende in ihrer Reihenfolge. */
+/** Die sechs Zustaende in ihrer Reihenfolge. */
 export const RECHNUNGSZUSTAENDE: readonly Rechnungszustand[] = [
   'ENTWURF',
   'GESTELLT',
   'BEZAHLT',
   'ABGESCHRIEBEN',
+  'STORNIERT',
+  'STORNORECHNUNG',
 ];
 
 /** Wie ein Zustand erscheint: als Wort, in seiner Toenung, mit seinem stuetzenden Symbol. */
@@ -49,6 +63,8 @@ const BILDER: Readonly<Record<Rechnungszustand, Rechnungszustandsbild>> = {
   GESTELLT: { wort: 'Gestellt', toenung: 'himmel', symbol: IconFileInvoice },
   BEZAHLT: { wort: 'Bezahlt', toenung: 'salbei', symbol: IconCircleCheck },
   ABGESCHRIEBEN: { wort: 'Abgeschrieben', toenung: 'rose', symbol: IconCircleX },
+  STORNIERT: { wort: 'Storniert', toenung: 'rose', symbol: IconBan },
+  STORNORECHNUNG: { wort: 'Stornorechnung', toenung: 'rose', symbol: IconBan },
 };
 
 /** Wort, Toenung und Symbol zum Zustand. */
@@ -61,14 +77,15 @@ export function rechnungszustandBild(zustand: Rechnungszustand): Rechnungszustan
  *
  * Das Gegenstueck zu `Rechnungszustand#istGestellt()` im Backend, und aus demselben Grund: Was eine
  * gestellte Rechnung ausmacht — Nummer, Dokument, die Leseansicht statt der Maske — gilt fuer alle
- * drei gleichermassen. Aufgezaehlt wird der Entwurf und nicht die Gegenseite, damit ein spaeterer
- * fuenfter Zustand von selbst darunter faellt.
+ * gleichermassen, auch fuer die stornierte Rechnung und die Stornorechnung (Plan #514, E2).
+ * Aufgezaehlt wird der Entwurf und nicht die Gegenseite, damit ein spaeterer Zustand von selbst
+ * darunter faellt.
  */
 export function istGestellt(zustand: Rechnungszustand): boolean {
   return zustand !== 'ENTWURF';
 }
 
-/** Verengt einen Wert auf einen der vier Zustaende, oder `null`, wenn er keiner ist. */
+/** Verengt einen Wert auf einen der sechs Zustaende, oder `null`, wenn er keiner ist. */
 export function alsRechnungszustand(wert: unknown): Rechnungszustand | null {
   return RECHNUNGSZUSTAENDE.find((zustand) => zustand === wert) ?? null;
 }

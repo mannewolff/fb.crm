@@ -73,7 +73,9 @@ const ENTWURF = {
   empfaenger: null,
   absender: null,
   zeilen: [ZEILE_STUNDEN, ZEILE_PAUSCHAL],
-  version: 3,
+  version: 3,  stornoGrund: null,
+  stornorechnung: null,
+  ursprung: null,
 };
 
 /** Derselbe Entwurf, nachdem 80 Stunden eingetragen und gespeichert wurden. */
