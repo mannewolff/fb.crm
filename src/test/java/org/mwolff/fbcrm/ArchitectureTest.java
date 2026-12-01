@@ -30,6 +30,7 @@ import org.mwolff.fbcrm.angebot.application.VerbotenerZeitzugriff;
 import org.mwolff.fbcrm.angebot.web.AngebotAnlagenController;
 import org.mwolff.fbcrm.auth.web.MitarbeitendeController;
 import org.mwolff.fbcrm.common.web.Bedingungskopf;
+import org.mwolff.fbcrm.firma.application.VerbotenerVerlaufKontozugriff;
 import org.mwolff.fbcrm.firma.web.VerbotenerSchreibweg;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -163,7 +164,7 @@ class ArchitectureTest {
 
   @Test
   void angebotModule_thenReachesAuthOnlyThroughItsDomain() {
-    angebotNurUeberDieDomaeneVonAuth().check(CLASSES);
+    nurUeberDieDomaeneVonAuth("angebot").check(CLASSES);
   }
 
   /**
@@ -176,29 +177,56 @@ class ArchitectureTest {
     final JavaClasses mitVerstoss =
         new ClassFileImporter().importClasses(VerbotenerKontozugriff.class);
 
-    assertThatThrownBy(() -> angebotNurUeberDieDomaeneVonAuth().check(mitVerstoss))
+    assertThatThrownBy(() -> nurUeberDieDomaeneVonAuth("angebot").check(mitVerstoss))
         .isInstanceOf(AssertionError.class)
         .hasMessageContaining(VerbotenerKontozugriff.class.getName())
         .hasMessageContaining("GetCurrentAccountUseCase")
         .hasMessageContaining("auth.domain");
   }
 
-  /*
-   * Eine Methode fuer beide Laeufe, aus demselben Grund wie bei angebotOhneArbeitszeit: zwei
-   * Abschriften liefen beim ersten Nachziehen des Textes auseinander.
+  /** Der Verlauf an der Firma liest die Namen der Verfasser wie das Angebot (Plan #527, E1). */
+  @Test
+  void firmaModule_thenReachesAuthOnlyThroughItsDomain() {
+    nurUeberDieDomaeneVonAuth("firma").check(CLASSES);
+  }
+
+  /**
+   * Die eigene Gegenprobe fuer {@code firma} (Plan #527, Einarbeitung, Runde 1, Fund 10): Die Regel
+   * laeuft mit {@code allowEmptyShould(true)}, und ein Tippfehler im Paketnamen bliebe gegen den
+   * Produktionscode gruen. {@code VerbotenerVerlaufKontozugriff} liegt im Testbaum in {@code
+   * firma.application} und haengt an {@code auth.application}.
    */
-  private static ArchRule angebotNurUeberDieDomaeneVonAuth() {
+  @Test
+  void firmaModule_givenAClassThatReachesPastTheDomainOfAuth_thenTheRuleFails() {
+    final JavaClasses mitVerstoss =
+        new ClassFileImporter().importClasses(VerbotenerVerlaufKontozugriff.class);
+
+    assertThatThrownBy(() -> nurUeberDieDomaeneVonAuth("firma").check(mitVerstoss))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining(VerbotenerVerlaufKontozugriff.class.getName())
+        .hasMessageContaining("GetCurrentAccountUseCase")
+        .hasMessageContaining("firma -> auth.domain");
+  }
+
+  /*
+   * Eine Methode fuer alle Laeufe, aus demselben Grund wie bei angebotOhneArbeitszeit: zwei
+   * Abschriften liefen beim ersten Nachziehen des Textes auseinander. Das Modul ist die Angabe,
+   * weil angebot und firma dieselbe Grenze zu auth haben (Plan #414, A7; Plan #527, E1).
+   */
+  private static ArchRule nurUeberDieDomaeneVonAuth(final String modul) {
     return noClasses()
         .that()
-        .resideInAPackage("org.mwolff.fbcrm.angebot..")
+        .resideInAPackage("org.mwolff.fbcrm." + modul + "..")
         .should()
         .dependOnClassesThat(
             resideInAPackage("org.mwolff.fbcrm.auth..")
                 .and(resideOutsideOfPackage("org.mwolff.fbcrm.auth.domain..")))
         .because(
-            "das Angebot liest Konten nur ueber die Ports in auth.domain — die Namen der Verfasser"
-                + " ueber AccountRepository, die Uebernahme ueber ErstesKontoFolge; die Richtung"
-                + " der Abhaengigkeit ist angebot -> auth.domain (Plan #414, A7, E13)")
+            modul
+                + " liest Konten nur ueber die Ports in auth.domain — etwa die Namen der Verfasser"
+                + " ueber AccountRepository; die Richtung der Abhaengigkeit ist "
+                + modul
+                + " -> auth.domain (Plan #414, A7, E13; Plan #527, E1)")
         .allowEmptyShould(true);
   }
 
