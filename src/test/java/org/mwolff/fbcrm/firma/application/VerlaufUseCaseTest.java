@@ -25,6 +25,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mwolff.fbcrm.auth.domain.AccountRepository;
 import org.mwolff.fbcrm.common.Anschrift;
+import org.mwolff.fbcrm.common.Bearbeitungskonflikt;
 import org.mwolff.fbcrm.firma.application.VerlaufseintragMitNamen.GenannterAnsprechpartner;
 import org.mwolff.fbcrm.firma.domain.Ansprechpartner;
 import org.mwolff.fbcrm.firma.domain.AnsprechpartnerRepository;
@@ -34,7 +35,8 @@ import org.mwolff.fbcrm.firma.domain.VerlaufRepository;
 import org.mwolff.fbcrm.firma.domain.Verlaufseintrag;
 
 /**
- * Der Verlauf an der Firma, erster Teil: lesen und schreiben (Plan #527; fachliche Quelle #500).
+ * Der Verlauf an der Firma: lesen, schreiben, aendern und loeschen (Plan #527; fachliche Quelle
+ * #500).
  *
  * <p>Gegenstand ist alles, was der Anwendungsfall entscheidet: Er prueft nur, dass es die Firma
  * gibt, nicht ihren Zustand (E12, Kriterium 12), schneidet Leerraum am Rand ab und weist einen
@@ -55,6 +57,9 @@ class VerlaufUseCaseTest {
   private static final long ERNA = 32L;
   private static final Instant ANGELEGT = Instant.parse("2026-11-30T08:00:00Z");
   private static final Instant JETZT = Instant.parse("2026-11-30T09:30:00Z");
+  private static final long EINTRAG = 41L;
+  private static final long STAND = 3L;
+  private static final Instant GEAENDERT = Instant.parse("2026-11-30T09:00:00Z");
 
   @Mock private FirmaRepository firmen;
   @Mock private VerlaufRepository verlauf;
@@ -420,5 +425,361 @@ class VerlaufUseCaseTest {
                             List.of(
                                 "Dieser Ansprechpartner steht für den Eintrag nicht zur Wahl."))));
     verifyNoInteractions(verlauf, konten);
+  }
+
+  // --- Aendern und Loeschen (Issue #531) ---
+
+  private static Verlaufseintrag gespeichert(final @Nullable Long ansprechpartnerId) {
+    return new Verlaufseintrag(
+        Long.valueOf(EINTRAG),
+        FIRMA,
+        BERT,
+        ansprechpartnerId,
+        "Alter Text",
+        ANGELEGT,
+        GEAENDERT,
+        STAND,
+        Long.valueOf(BERT),
+        null,
+        null);
+  }
+
+  private void eintragGibtEs(final Verlaufseintrag eintrag) {
+    when(verlauf.findById(EINTRAG)).thenReturn(Optional.of(eintrag));
+  }
+
+  @Test
+  void aendere_thenKeepsVerfasserAndCreatedAtAndStoresStrippedTextAndAccount() {
+    // Given — Kriterium 7: Verfasser und Zeitpunkt der Anlage bleiben, gleich wer aendert.
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(null));
+    speichernGibtZurueck();
+    heisst(BERT, "Bert Berg");
+
+    // When
+    final VerlaufseintragMitNamen geaendert =
+        useCase.aendere(FIRMA, EINTRAG, STAND, "  \n Neuer Text \n ", null, ANNA);
+
+    // Then
+    final Verlaufseintrag eintrag = geaendert.eintrag();
+    assertThat(eintrag.text()).isEqualTo("Neuer Text");
+    assertThat(eintrag.verfasserId()).isEqualTo(BERT);
+    assertThat(eintrag.createdAt()).isEqualTo(ANGELEGT);
+    assertThat(eintrag.updatedAt()).isEqualTo(JETZT);
+    assertThat(eintrag.geaendertVon()).isEqualTo(ANNA);
+    assertThat(eintrag.version()).isEqualTo(STAND);
+    assertThat(geaendert.verfasser()).isEqualTo("Bert Berg");
+    assertThat(geaendert.ansprechpartner()).isNull();
+    verify(verlauf).save(eintrag);
+  }
+
+  @Test
+  void aendere_withAnotherActiveAnsprechpartner_thenStoresHimAndAnswersWithHisName() {
+    // Given — Kriterium 7: der genannte Ansprechpartner laesst sich aendern.
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(Long.valueOf(MAX)));
+    when(ansprechpartner.findById(ERNA))
+        .thenReturn(Optional.of(person(ERNA, FIRMA, "Erna", "Bohnsack", true)));
+    speichernGibtZurueck();
+    heisst(BERT, "Bert Berg");
+
+    // When
+    final VerlaufseintragMitNamen geaendert =
+        useCase.aendere(FIRMA, EINTRAG, STAND, "Text", Long.valueOf(ERNA), ANNA);
+
+    // Then
+    assertThat(geaendert.eintrag().ansprechpartnerId()).isEqualTo(ERNA);
+    assertThat(geaendert.ansprechpartner())
+        .isEqualTo(new GenannterAnsprechpartner(ERNA, "Erna Bohnsack", true));
+  }
+
+  @Test
+  void aendere_withoutAnsprechpartner_thenRemovesHim() {
+    // Given — Kriterium 7: der genannte Ansprechpartner laesst sich entfernen.
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(Long.valueOf(MAX)));
+    speichernGibtZurueck();
+    heisst(BERT, "Bert Berg");
+
+    // When
+    final VerlaufseintragMitNamen geaendert =
+        useCase.aendere(FIRMA, EINTRAG, STAND, "Text", null, ANNA);
+
+    // Then
+    assertThat(geaendert.eintrag().ansprechpartnerId()).isNull();
+    assertThat(geaendert.ansprechpartner()).isNull();
+    verifyNoInteractions(ansprechpartner);
+  }
+
+  @Test
+  void aendere_keepingAStillgelegterAnsprechpartner_thenStoresTheEintrag() {
+    // Given — Kriterium 13, E9: der bisher gespeicherte bleibt speicherbar.
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(Long.valueOf(ERNA)));
+    when(ansprechpartner.findById(ERNA))
+        .thenReturn(Optional.of(person(ERNA, FIRMA, "Erna", "Bohnsack", false)));
+    speichernGibtZurueck();
+    heisst(BERT, "Bert Berg");
+
+    // When
+    final VerlaufseintragMitNamen geaendert =
+        useCase.aendere(FIRMA, EINTRAG, STAND, "Text", Long.valueOf(ERNA), ANNA);
+
+    // Then
+    assertThat(geaendert.eintrag().ansprechpartnerId()).isEqualTo(ERNA);
+    assertThat(geaendert.ansprechpartner())
+        .isEqualTo(new GenannterAnsprechpartner(ERNA, "Erna Bohnsack", false));
+  }
+
+  @Test
+  void aendere_choosingAStillgelegterAnsprechpartnerNotStoredBefore_thenRejectsAtTheField() {
+    // Given — Kriterium 13: nach einem Wechsel steht der stillgelegte nicht mehr zur Wahl.
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(Long.valueOf(MAX)));
+    when(ansprechpartner.findById(ERNA))
+        .thenReturn(Optional.of(person(ERNA, FIRMA, "Erna", "Bohnsack", false)));
+
+    // When / Then
+    assertThatThrownBy(
+            () -> useCase.aendere(FIRMA, EINTRAG, STAND, "Text", Long.valueOf(ERNA), ANNA))
+        .isInstanceOf(VerlaufAnsprechpartnerNichtWaehlbar.class);
+    verify(verlauf, never()).save(any());
+  }
+
+  @Test
+  void aendere_withAStillgelegterAnsprechpartnerOfAnotherFirmaStoredAsSameId_thenRejects() {
+    // Given — auch der bisherige muss zur Firma gehoeren (E9).
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(Long.valueOf(ERNA)));
+    when(ansprechpartner.findById(ERNA))
+        .thenReturn(Optional.of(person(ERNA, FREMDE_FIRMA, "Erna", "Bohnsack", false)));
+
+    // When / Then
+    assertThatThrownBy(
+            () -> useCase.aendere(FIRMA, EINTRAG, STAND, "Text", Long.valueOf(ERNA), ANNA))
+        .isInstanceOf(VerlaufAnsprechpartnerNichtWaehlbar.class);
+    verify(verlauf, never()).save(any());
+  }
+
+  @Test
+  void aendere_withAnOldVersion_thenRejectsAsGeaendertWithUrheberAndInstant() {
+    // Given — Kriterium 10, E5: der Eintrag traegt seinen eigenen Stand.
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(null));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.aendere(FIRMA, EINTRAG, STAND - 1, "Text", null, ANNA))
+        .isInstanceOfSatisfying(
+            VerlaufseintragGeaendert.class,
+            konflikt -> {
+              assertThat(konflikt.art()).isEqualTo(Bearbeitungskonflikt.Art.VERALTET);
+              assertThat(konflikt.urheberKonto()).hasValue(BERT);
+              assertThat(konflikt.handelndesKonto()).isEqualTo(ANNA);
+              assertThat(konflikt.zeitpunkt()).contains(GEAENDERT);
+            });
+    verify(verlauf, never()).save(any());
+  }
+
+  @Test
+  void aendere_withAnOldVersionOfTheOwnAccount_thenNamesTheOwnAccount() {
+    // Given — Kriterium 10: war ich es selbst, sagt die Meldung das (die Abbildung vergleicht).
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(null));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.aendere(FIRMA, EINTRAG, STAND + 1, "Text", null, BERT))
+        .isInstanceOfSatisfying(
+            VerlaufseintragGeaendert.class,
+            konflikt -> {
+              assertThat(konflikt.urheberKonto()).hasValue(BERT);
+              assertThat(konflikt.handelndesKonto()).isEqualTo(BERT);
+            });
+  }
+
+  @Test
+  void aendere_whenTheEintragIsGeloescht_thenRejectsAsGeloeschtBeforeComparingTheVersion() {
+    // Given — Kriterium 10, E4: das Kennzeichen geht dem Stand vor.
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(null).geloescht(MAX, JETZT));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.aendere(FIRMA, EINTRAG, STAND - 1, "Text", null, ANNA))
+        .isInstanceOfSatisfying(
+            VerlaufseintragGeloescht.class, VerlaufUseCaseTest::geloeschtVonMax);
+    verify(verlauf, never()).save(any());
+  }
+
+  @Test
+  void aendere_withAnEintragOfAnotherFirma_thenRejectsAsNichtGefunden() {
+    // Given — ein fremder Eintrag existiert fuer diese Firma nicht (Entscheidung im Paket).
+    firmaGibtEs();
+    eintragGibtEs(
+        new Verlaufseintrag(
+            Long.valueOf(EINTRAG), FREMDE_FIRMA, BERT, null, "x", ANGELEGT, ANGELEGT));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.aendere(FIRMA, EINTRAG, 0L, "Text", null, ANNA))
+        .isInstanceOf(VerlaufseintragNichtGefunden.class);
+    verify(verlauf, never()).save(any());
+  }
+
+  @Test
+  void aendere_withAnUnknownEintrag_thenRejectsAsNichtGefunden() {
+    // Given
+    firmaGibtEs();
+    when(verlauf.findById(EINTRAG)).thenReturn(Optional.empty());
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.aendere(FIRMA, EINTRAG, STAND, "Text", null, ANNA))
+        .isInstanceOf(VerlaufseintragNichtGefunden.class);
+  }
+
+  @Test
+  void aendere_whenTheFirmaIsUnknown_thenRejects() {
+    // Given
+    firmaGibtEsNicht();
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.aendere(FIRMA, EINTRAG, STAND, "Text", null, ANNA))
+        .isInstanceOf(FirmaNichtGefunden.class);
+    verifyNoInteractions(verlauf, ansprechpartner, konten);
+  }
+
+  @Test
+  void aendere_withATextOfOnlyWhitespace_thenRejectsAndWritesNothing() {
+    // Given — Kriterium 3, E14
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(null));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.aendere(FIRMA, EINTRAG, STAND, " \n\t ", null, ANNA))
+        .isInstanceOf(IllegalArgumentException.class);
+    verify(verlauf, never()).save(any());
+    verifyNoInteractions(konten);
+  }
+
+  @Test
+  void aendere_atAStillgelegteFirma_thenStoresTheEintrag() {
+    // Given — Kriterium 12, E12
+    stillgelegteFirmaGibtEs();
+    eintragGibtEs(gespeichert(null));
+    speichernGibtZurueck();
+    heisst(BERT, "Bert Berg");
+
+    // When
+    final VerlaufseintragMitNamen geaendert =
+        useCase.aendere(FIRMA, EINTRAG, STAND, "Text", null, ANNA);
+
+    // Then
+    verify(verlauf).save(geaendert.eintrag());
+  }
+
+  @Test
+  void aendere_thenNeverStoresTheFirmaOrTheAnsprechpartner() {
+    // Given — Kriterium 11, E5
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(Long.valueOf(MAX)));
+    when(ansprechpartner.findById(MAX))
+        .thenReturn(Optional.of(person(MAX, FIRMA, "Max", "Adler", true)));
+    speichernGibtZurueck();
+    heisst(BERT, "Bert Berg");
+
+    // When
+    useCase.aendere(FIRMA, EINTRAG, STAND, "Text", Long.valueOf(MAX), ANNA);
+
+    // Then
+    verify(firmen, never()).save(any());
+    verify(ansprechpartner, never()).save(any());
+  }
+
+  @Test
+  void loesche_thenStoresTheEintragWithTheMarkOfTheAccountAndTheClock() {
+    // Given — Kriterium 8, E4: geloescht wird mit Kennzeichen.
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(null));
+
+    // When
+    useCase.loesche(FIRMA, EINTRAG, STAND, ANNA);
+
+    // Then
+    verify(verlauf).save(gespeichert(null).geloescht(ANNA, JETZT));
+    verifyNoInteractions(konten, ansprechpartner);
+  }
+
+  @Test
+  void loesche_withAnOldVersion_thenRejectsAsGeaendert() {
+    // Given — Kriterium 10
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(null));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.loesche(FIRMA, EINTRAG, STAND - 1, ANNA))
+        .isInstanceOfSatisfying(
+            VerlaufseintragGeaendert.class,
+            konflikt -> {
+              assertThat(konflikt.urheberKonto()).hasValue(BERT);
+              assertThat(konflikt.zeitpunkt()).contains(GEAENDERT);
+            });
+    verify(verlauf, never()).save(any());
+  }
+
+  @Test
+  void loesche_whenTheEintragIsGeloescht_thenRejectsAsGeloescht() {
+    // Given — Kriterium 10, E4
+    firmaGibtEs();
+    eintragGibtEs(gespeichert(null).geloescht(MAX, JETZT));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.loesche(FIRMA, EINTRAG, STAND, ANNA))
+        .isInstanceOfSatisfying(
+            VerlaufseintragGeloescht.class, VerlaufUseCaseTest::geloeschtVonMax);
+    verify(verlauf, never()).save(any());
+  }
+
+  @Test
+  void loesche_withAnEintragOfAnotherFirma_thenRejectsAsNichtGefunden() {
+    // Given
+    firmaGibtEs();
+    eintragGibtEs(
+        new Verlaufseintrag(
+            Long.valueOf(EINTRAG), FREMDE_FIRMA, BERT, null, "x", ANGELEGT, ANGELEGT));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.loesche(FIRMA, EINTRAG, 0L, ANNA))
+        .isInstanceOf(VerlaufseintragNichtGefunden.class);
+    verify(verlauf, never()).save(any());
+  }
+
+  @Test
+  void loesche_whenTheFirmaIsUnknown_thenRejects() {
+    // Given
+    firmaGibtEsNicht();
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.loesche(FIRMA, EINTRAG, STAND, ANNA))
+        .isInstanceOf(FirmaNichtGefunden.class);
+    verifyNoInteractions(verlauf);
+  }
+
+  @Test
+  void loesche_atAStillgelegteFirma_thenStoresTheMark() {
+    // Given — Kriterium 12, E12
+    stillgelegteFirmaGibtEs();
+    eintragGibtEs(gespeichert(null));
+
+    // When
+    useCase.loesche(FIRMA, EINTRAG, STAND, ANNA);
+
+    // Then
+    verify(verlauf).save(gespeichert(null).geloescht(ANNA, JETZT));
+    verify(firmen, never()).save(any());
+    verify(ansprechpartner, never()).save(any());
+  }
+
+  private static void geloeschtVonMax(final VerlaufseintragGeloescht konflikt) {
+    assertThat(konflikt.art()).isEqualTo(Bearbeitungskonflikt.Art.GELOESCHT);
+    assertThat(konflikt.urheberKonto()).hasValue(MAX);
+    assertThat(konflikt.handelndesKonto()).isEqualTo(ANNA);
+    assertThat(konflikt.zeitpunkt()).contains(JETZT);
   }
 }

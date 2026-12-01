@@ -10,6 +10,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.auth.domain.AccountRepository;
+import org.mwolff.fbcrm.common.Bearbeitungskonflikt;
 import org.mwolff.fbcrm.firma.application.VerlaufseintragMitNamen.GenannterAnsprechpartner;
 import org.mwolff.fbcrm.firma.domain.Ansprechpartner;
 import org.mwolff.fbcrm.firma.domain.AnsprechpartnerRepository;
@@ -20,9 +21,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Die Anwendungsfaelle des Verlaufs an der Firma, erster Teil: lesen und schreiben (Plan #527;
- * fachliche Quelle #500). Aendern und Loeschen folgen nach demselben Muster wie bei den Kommentaren
- * am Angebot.
+ * Die Anwendungsfaelle des Verlaufs an der Firma: lesen, schreiben, aendern und loeschen (Plan
+ * #527; fachliche Quelle #500), nach dem Muster der Kommentare am Angebot.
  *
  * <p><b>Die Firma wird nur gefunden, nicht geprueft</b> (E12, Kriterium 12). Jeder Weg prueft
  * zuerst, dass es die Firma gibt — eine unbekannte Kennung im Pfad ist 404 und keine leere Liste.
@@ -48,8 +48,25 @@ import org.springframework.transaction.annotation.Transactional;
  * AnsprechpartnerRepository#findByFirma} — aktive und stillgelegte, je ein Zugriff fuer die ganze
  * Liste. Sortiert wird hier und nicht im Bestand ({@link Verlaufsreihenfolge}, E13).
  *
+ * <p><b>Aendern und Loeschen beruhen auf dem gelesenen Stand</b> (E4, E5, Kriterien 7, 8 und 10).
+ * Der Eintrag traegt seine eigene Version. Bevor Text und Wahl geprueft werden, steht fest, dass es
+ * den Eintrag an dieser Firma gibt — sonst {@link VerlaufseintragNichtGefunden}, auch fuer den
+ * Eintrag einer anderen Firma —, dass er nicht geloescht ist — sonst {@link
+ * VerlaufseintragGeloescht} mit Urheber und Zeitpunkt der Loeschung — und dass der vorgelegte Stand
+ * der aktuelle ist — sonst {@link VerlaufseintragGeaendert}. Verfasser und {@code createdAt}
+ * bleiben beim Aendern stehen. Geloescht wird mit Kennzeichen; die Liste laesst gekennzeichnete
+ * Eintraege aus.
+ *
  * <p>Der Zeitpunkt kommt aus der injizierten {@link Clock} (CLAUDE-java.md §6.2).
  */
+/*
+ * PMD.TooManyMethods: Die vier Wege lesen, schreiben, aendern und loeschen stehen wie bei den
+ * Kommentaren am Angebot in einem Anwendungsfall, und jede private Methode ist eine Regel, die
+ * mindestens zwei von ihnen teilen — Firma pruefen, Stand pruefen, Wahl pruefen, Namen holen, Text
+ * bereinigen. Sie auf mehrere Klassen zu verteilen, risse die eine Wahlregel (E9) und die eine
+ * Konfliktpruefung (E5) von den Wegen los, die sie tragen.
+ */
+@SuppressWarnings("PMD.TooManyMethods")
 @Service
 @Transactional
 public class VerlaufUseCase {
@@ -127,10 +144,93 @@ public class VerlaufUseCase {
         person == null ? null : genannt(person));
   }
 
+  /**
+   * Aendert Text und genannten Ansprechpartner eines Eintrags (Kriterium 7) — auch an einer
+   * stillgelegten Firma (Kriterium 12). Verfasser und Zeitpunkt der Anlage bleiben.
+   *
+   * @param firmaId Kennung der Firma
+   * @param eintragId Kennung des Eintrags
+   * @param version der vorgelegte Stand aus {@code If-Match}
+   * @param text der neue Text; Leerraum am Rand faellt weg
+   * @param ansprechpartnerId Kennung des genannten Ansprechpartners, oder {@code null} ohne Angabe
+   * @param konto Kennung des handelnden Kontos — aus der Sitzung, nicht aus dem Rumpf
+   * @throws FirmaNichtGefunden wenn es die Firma nicht gibt
+   * @throws VerlaufseintragNichtGefunden wenn es den Eintrag an dieser Firma nicht gibt
+   * @throws VerlaufseintragGeloescht wenn der Eintrag inzwischen geloescht ist
+   * @throws VerlaufseintragGeaendert wenn der Eintrag inzwischen einen anderen Stand hat
+   * @throws IllegalArgumentException wenn vom Text nur Leerraum uebrig bleibt
+   * @throws VerlaufAnsprechpartnerNichtWaehlbar wenn der genannte Ansprechpartner unbekannt ist, zu
+   *     einer anderen Firma gehoert oder als neue Wahl stillgelegt ist
+   */
+  public VerlaufseintragMitNamen aendere(
+      final long firmaId,
+      final long eintragId,
+      final long version,
+      final String text,
+      final @Nullable Long ansprechpartnerId,
+      final long konto) {
+    final Verlaufseintrag vorhandener = offen(firmaId, eintragId, version, konto);
+    final String sauberer = bereinigt(text);
+    final @Nullable Ansprechpartner person =
+        waehlbar(firmaId, ansprechpartnerId, vorhandener.ansprechpartnerId());
+    final Verlaufseintrag gespeichert =
+        verlauf.save(
+            vorhandener.geaendert(sauberer, ansprechpartnerId, clock.instant()).durch(konto));
+    return mitNamen(
+        gespeichert,
+        konten.displayNamesByIds(Set.of(gespeichert.verfasserId())),
+        person == null ? null : genannt(person));
+  }
+
+  /**
+   * Loescht den Eintrag mit Kennzeichen (Kriterium 8, E4): Die Zeile bleibt mit Zeitpunkt und Konto
+   * der Loeschung und faellt aus der Liste — auch an einer stillgelegten Firma (Kriterium 12).
+   *
+   * @param firmaId Kennung der Firma
+   * @param eintragId Kennung des Eintrags
+   * @param version der vorgelegte Stand aus {@code If-Match}
+   * @param konto Kennung des handelnden Kontos — aus der Sitzung, nicht aus dem Rumpf
+   * @throws FirmaNichtGefunden wenn es die Firma nicht gibt
+   * @throws VerlaufseintragNichtGefunden wenn es den Eintrag an dieser Firma nicht gibt
+   * @throws VerlaufseintragGeloescht wenn der Eintrag inzwischen geloescht ist
+   * @throws VerlaufseintragGeaendert wenn der Eintrag inzwischen einen anderen Stand hat
+   */
+  public void loesche(
+      final long firmaId, final long eintragId, final long version, final long konto) {
+    verlauf.save(offen(firmaId, eintragId, version, konto).geloescht(konto, clock.instant()));
+  }
+
   private void pruefeFirma(final long firmaId) {
     if (firmen.findById(firmaId).isEmpty()) {
       throw new FirmaNichtGefunden();
     }
+  }
+
+  /*
+   * Der Eintrag, auf dem ein Aendern oder Loeschen beruhen darf: an dieser Firma vorhanden, nicht
+   * geloescht und auf dem vorgelegten Stand. Das Kennzeichen geht dem Stand vor — wer einen
+   * geloeschten Eintrag bearbeitet, soll von der Loeschung erfahren und nicht von einem Stand, den
+   * es nicht mehr gibt.
+   */
+  private Verlaufseintrag offen(
+      final long firmaId, final long eintragId, final long version, final long konto) {
+    pruefeFirma(firmaId);
+    final Verlaufseintrag vorhandener =
+        verlauf.findById(eintragId).orElseThrow(VerlaufseintragNichtGefunden::new);
+    if (vorhandener.firmaId() != firmaId) {
+      throw new VerlaufseintragNichtGefunden();
+    }
+    final Instant geloeschtAm = vorhandener.geloeschtAm();
+    if (geloeschtAm != null) {
+      throw new VerlaufseintragGeloescht(vorhandener.geloeschtVon(), konto, geloeschtAm);
+    }
+    Bearbeitungskonflikt.pruefe(
+        version,
+        vorhandener.version(),
+        () ->
+            new VerlaufseintragGeaendert(
+                vorhandener.geaendertVon(), konto, vorhandener.updatedAt()));
+    return vorhandener;
   }
 
   /*
