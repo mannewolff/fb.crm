@@ -120,13 +120,15 @@ public abstract class AbstractIntegrationTest {
    * {@code geloescht_von} fast aller Fachtabellen auf {@code account}. Ein {@code TRUNCATE account
    * … CASCADE} leerte damit Firmen, Angebote, Rechnungen und die einzeiligen Tabellen der
    * Einstellungen gleich mit, die die Anwendung als vorhanden voraussetzt. Darum leert dieser Weg
-   * wie bisher die Tabellen, die ein Konto als Pflicht tragen — Kommentare und Zeiteintraege —,
-   * nimmt jeden Urheberverweis zurueck und loescht erst danach die Konten zeilenweise. Die Zaehlung
-   * der Kontonummern beginnt wie nach {@code RESTART IDENTITY} wieder bei 1.
+   * wie bisher die Tabellen, die ein Konto als Pflicht tragen — Kommentare, Zeiteintraege und seit
+   * {@code V42} der Verlauf an der Firma —, nimmt jeden Urheberverweis zurueck und loescht erst
+   * danach die Konten zeilenweise. Die Zaehlung der Kontonummern beginnt wie nach {@code RESTART
+   * IDENTITY} wieder bei 1.
    */
   protected static void leereKonten(final JdbcTemplate jdbc) {
     jdbc.execute(
-        "TRUNCATE outbox_message, angebot_kommentar, arbeitszeit RESTART IDENTITY CASCADE");
+        "TRUNCATE outbox_message, angebot_kommentar, arbeitszeit, firma_verlauf"
+            + " RESTART IDENTITY CASCADE");
     for (final String tabelle : MIT_URHEBER) {
       jdbc.execute(
           "UPDATE " + tabelle + " SET geaendert_von = NULL WHERE geaendert_von IS NOT NULL");
