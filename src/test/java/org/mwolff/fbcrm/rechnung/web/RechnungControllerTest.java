@@ -4,9 +4,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -53,6 +56,7 @@ import org.mwolff.fbcrm.rechnung.application.RechnungMitBetrag;
 import org.mwolff.fbcrm.rechnung.application.RechnungNichtGefunden;
 import org.mwolff.fbcrm.rechnung.application.RechnungOhnePosition;
 import org.mwolff.fbcrm.rechnung.application.RechnungStellenUseCase;
+import org.mwolff.fbcrm.rechnung.application.RechnungStornierenUseCase;
 import org.mwolff.fbcrm.rechnung.application.RechnungZustandSetzenUseCase;
 import org.mwolff.fbcrm.rechnung.application.RechnungenUebersichtUseCase;
 import org.mwolff.fbcrm.rechnung.application.Rechnungslistenzeile;
@@ -124,6 +128,7 @@ class RechnungControllerTest {
   @Mock private RechnungLoeschenUseCase loeschen;
   @Mock private RechnungStellenUseCase stellen;
   @Mock private RechnungZustandSetzenUseCase zustand;
+  @Mock private RechnungStornierenUseCase storno;
   @Mock private RechnungDokumentLesenUseCase dokument;
 
   @Captor private ArgumentCaptor<RechnungDaten> daten;
@@ -139,7 +144,8 @@ class RechnungControllerTest {
                 Long.valueOf(ANGEMELDET), null, List.of()));
     mockMvc =
         MockMvcBuilders.standaloneSetup(
-                new RechnungController(lesen, aendern, loeschen, stellen, zustand, dokument))
+                new RechnungController(
+                    lesen, aendern, loeschen, stellen, zustand, storno, dokument))
             .setControllerAdvice(
                 new GlobalExceptionHandler(
                     konto ->
@@ -946,6 +952,109 @@ class RechnungControllerTest {
     verifyNoInteractions(lesen);
   }
 
+  @Test
+  void stornieren_thenTheAnswerCarriesTheUrsprungWithItsStornorechnung() throws Exception {
+    // Given — Plan #514, E11: Die Antwort ist die Rechnung, an der storniert wurde.
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansicht(
+                Webdoppel.storniert("0001-2026", "10.00"),
+                new Stornoangaben(
+                    Webdoppel.STORNOGRUND,
+                    new Rechnungsverweis(STORNORECHNUNG, "0002-2026", Webdoppel.STORNODATUM),
+                    null)));
+
+    // When / Then
+    mockMvc
+        .perform(
+            post(PFAD + "/storno")
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"grund\":\"" + Webdoppel.STORNOGRUND + "\"}"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(Webdoppel.RECHNUNG))
+        .andExpect(jsonPath("$.zustand").value("STORNIERT"))
+        .andExpect(jsonPath("$.stornoGrund").value(Webdoppel.STORNOGRUND))
+        .andExpect(jsonPath("$.stornorechnung.id").value(STORNORECHNUNG))
+        .andExpect(jsonPath("$.stornorechnung.nummer").value("0002-2026"));
+    verify(storno).storniere(Webdoppel.RECHNUNG, Webdoppel.STORNOGRUND, STAND, ANGEMELDET);
+  }
+
+  @Test
+  void stornieren_withoutARumpf_thenItIsStorniertWithoutAGrund() throws Exception {
+    // Given — der Grund ist freiwillig; ein fehlender Rumpf heisst „ohne Grund".
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansicht(Webdoppel.storniert("0001-2026", "10.00"), Stornoangaben.KEINE));
+
+    // When / Then
+    mockMvc
+        .perform(post(PFAD + "/storno").header(HttpHeaders.IF_MATCH, VORGELEGT))
+        .andExpect(status().isOk());
+    verify(storno).storniere(eq(Webdoppel.RECHNUNG), isNull(), eq(STAND), eq(ANGEMELDET));
+  }
+
+  @Test
+  void stornieren_withAGrundOf2000Characters_thenItPassesThrough() throws Exception {
+    // Given
+    final String grund = "x".repeat(2000);
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansicht(Webdoppel.storniert("0001-2026", "10.00"), Stornoangaben.KEINE));
+
+    // When / Then
+    mockMvc
+        .perform(
+            post(PFAD + "/storno")
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"grund\":\"" + grund + "\"}"))
+        .andExpect(status().isOk());
+    verify(storno).storniere(Webdoppel.RECHNUNG, grund, STAND, ANGEMELDET);
+  }
+
+  @Test
+  void stornieren_withAGrundOf2001Characters_thenTheFieldIsNamedAndNothingIsStorniert()
+      throws Exception {
+    // When / Then
+    mockMvc
+        .perform(
+            post(PFAD + "/storno")
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"grund\":\"" + "x".repeat(2001) + "\"}"))
+        .andExpect(status().isBadRequest())
+        .andExpect(jsonPath("$.fieldErrors.grund").isNotEmpty());
+    verify(storno, never()).storniere(anyLong(), any(), anyLong(), anyLong());
+    verifyNoInteractions(lesen);
+  }
+
+  @Test
+  void stornieren_atARechnungThatIsNotGestellt_thenConflict() throws Exception {
+    // Given — eine bezahlte Rechnung geht zuerst zurueck auf gestellt (#509, Stand 2).
+    when(storno.storniere(Webdoppel.RECHNUNG, null, STAND, ANGEMELDET))
+        .thenThrow(new RechnungszustandPasstNicht());
+
+    // When / Then
+    mockMvc
+        .perform(post(PFAD + "/storno").header(HttpHeaders.IF_MATCH, VORGELEGT))
+        .andExpect(status().isConflict());
+    verifyNoInteractions(lesen);
+  }
+
+  @Test
+  void stornieren_withAnUnknownRechnung_thenNotFound() throws Exception {
+    // Given
+    when(storno.storniere(Webdoppel.RECHNUNG, null, STAND, ANGEMELDET))
+        .thenThrow(new RechnungNichtGefunden());
+
+    // When / Then
+    mockMvc
+        .perform(post(PFAD + "/storno").header(HttpHeaders.IF_MATCH, VORGELEGT))
+        .andExpect(status().isNotFound());
+    verifyNoInteractions(lesen);
+  }
+
   /** Die Anfrage des Wegs, noch ohne {@code If-Match}. */
   private static MockHttpServletRequestBuilder anfrageZu(final String weg) {
     return switch (weg) {
@@ -956,6 +1065,10 @@ class RechnungControllerTest {
               .contentType(MediaType.APPLICATION_JSON)
               .content("{\"zustand\":\"BEZAHLT\"}");
       case "loeschen" -> delete(PFAD);
+      case "stornieren" ->
+          post(PFAD + "/storno")
+              .contentType(MediaType.APPLICATION_JSON)
+              .content("{\"grund\":\"falscher Empfänger\"}");
       default -> throw new IllegalArgumentException(weg);
     };
   }
@@ -976,6 +1089,9 @@ class RechnungControllerTest {
               .thenThrow(konflikt);
       case "loeschen" ->
           doThrow(konflikt).when(loeschen).loesche(Webdoppel.RECHNUNG, STAND, ANGEMELDET);
+      case "stornieren" ->
+          when(storno.storniere(Webdoppel.RECHNUNG, "falscher Empfänger", STAND, ANGEMELDET))
+              .thenThrow(konflikt);
       default -> throw new IllegalArgumentException(weg);
     }
   }
@@ -991,12 +1107,14 @@ class RechnungControllerTest {
       case "stellen" -> verify(stellen).stelle(Webdoppel.RECHNUNG, STAND, ANGEMELDET);
       case "zustand" ->
           verify(zustand).setze(Webdoppel.RECHNUNG, Rechnungszustand.BEZAHLT, STAND, ANGEMELDET);
+      case "stornieren" ->
+          verify(storno).storniere(Webdoppel.RECHNUNG, "falscher Empfänger", STAND, ANGEMELDET);
       default -> throw new IllegalArgumentException(weg);
     }
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"aendern", "stellen", "zustand", "loeschen"})
+  @ValueSource(strings = {"aendern", "stellen", "zustand", "stornieren", "loeschen"})
   void schreibenderWeg_withoutIfMatch_thenAnswers428AndChangesNothing(final String weg)
       throws Exception {
     // Given — E3: Ohne vorgelegten Stand wird nicht geschrieben; ein freiwilliger Kopf waere ein
@@ -1007,11 +1125,11 @@ class RechnungControllerTest {
         .perform(anfrageZu(weg))
         .andExpect(status().isPreconditionRequired())
         .andExpect(jsonPath("$.detail").value(Bedingungskopf.MELDUNG));
-    verifyNoInteractions(aendern, stellen, zustand, loeschen, lesen);
+    verifyNoInteractions(aendern, stellen, zustand, storno, loeschen, lesen);
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"aendern", "stellen", "zustand", "loeschen"})
+  @ValueSource(strings = {"aendern", "stellen", "zustand", "stornieren", "loeschen"})
   void schreibenderWeg_withAnOutdatedStand_thenAnswers409WithTheConflict(final String weg)
       throws Exception {
     // Given — #411, Szenario „Rechnung auf veraltetem Stand stellen": Anna hat inzwischen
@@ -1030,7 +1148,7 @@ class RechnungControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"aendern", "stellen", "zustand"})
+  @ValueSource(strings = {"aendern", "stellen", "zustand", "stornieren"})
   void schreibenderWeg_withTheCurrentStand_thenAnswers200WithTheRaisedVersion(final String weg)
       throws Exception {
     // Given — #411, Kriterium 8: Auf dem aktuellen Stand geht der Schritt unveraendert durch; die
@@ -1050,7 +1168,7 @@ class RechnungControllerTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"aendern", "stellen", "zustand", "loeschen"})
+  @ValueSource(strings = {"aendern", "stellen", "zustand", "stornieren", "loeschen"})
   void schreibenderWeg_atADeletedRechnung_thenAnswers409AsGeloescht(final String weg)
       throws Exception {
     // Given — #411, Kriterium 6; Plan #415, E16: Anna hat den Entwurf inzwischen geloescht.
