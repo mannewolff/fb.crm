@@ -7,7 +7,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import { useRechte } from '../auth/rechte';
-import { feldMeldungen, istBearbeitungskonflikt } from '../lib/apifehler';
+import { feldMeldungen, istBearbeitungskonflikt, konfliktAngaben } from '../lib/apifehler';
 import { meldungAm } from '../lib/feldmeldung';
 import { zeitpunktWort } from '../lib/zeitpunkt';
 import { RADIUS_KLEIN, ZAHLEN_KLASSE } from '../theme';
@@ -58,6 +58,18 @@ import WeicheTaste from './WeicheTaste';
  * {@link EigeneEingaben}, bis „Verwerfen" gewaehlt wird. Ist der Eintrag inzwischen geloescht, gibt
  * es nichts neu zu laden: Mit einer Uebersicht fuehrt „Zur Übersicht" dorthin, und der eigene Text
  * bleibt im Feld zum Kopieren.
+ *
+ * <b>Ohne Uebersicht bleibt man, wo man ist</b> (Plan #527, E16): Im Fall „gelöscht" laedt der
+ * Bereich seine Liste selbst neu und schliesst das Feld. Die Meldung bleibt nach dem Neuladen
+ * stehen, bis der naechste Schritt — Schreiben, Aendern, Loeschen — sie abloest; „Deine Eingaben"
+ * erscheint nur, wenn ein Feld offen war.
+ *
+ * <b>Das Zusatzfeld ist wahlweise</b> (Plan #527, E17) — beim Verlauf die Wahl des
+ * Ansprechpartners. Der Baustein haelt nur den Wert und reicht ihn an Schreiben und Aendern weiter;
+ * was er bedeutet, wie er gezeichnet und am Eintrag genannt wird, sagt die Huelle mit
+ * {@link Zusatzfeld}. Eine Feldmeldung des Servers zum Zusatzfeld steht an ihm, wie die zum Text
+ * am Text, und im Fall „geändert" steht der eigene Wert neben dem eigenen Text unter „Deine
+ * Eingaben" (#411, Kriterium 3: Feld fuer Feld).
  */
 
 /** Was der Baustein von einem Eintrag braucht — Kommentar und Verlaufseintrag tragen es beide. */
@@ -72,14 +84,45 @@ export interface Eintrag {
   readonly version: number;
 }
 
+/**
+ * Was ein Zusatzfeld halten darf — alles ausser `undefined`, das im Baustein „kein Zusatzfeld"
+ * heisst. „Nichts gewaehlt" ist darum `null`.
+ */
+export type Zusatzwert = string | number | boolean | object | null;
+
+/**
+ * Ein wahlweises Feld neben dem Text, beim Verlauf die Wahl des Ansprechpartners (Plan #527, E17).
+ *
+ * Die Huelle haelt die Wahlregel, der Baustein nur den Wert: So bleibt er frei vom Ansprechpartner.
+ */
+export interface Zusatzfeld<E extends Eintrag, W extends Zusatzwert> {
+  /** Zeichnet das Feld beim Schreiben und beim Aendern, mit der Meldung am Feld, wenn es eine gibt. */
+  readonly feld: (
+    wert: W,
+    setzeWert: (wert: W) => void,
+    fehler: string | undefined,
+  ) => ReactNode;
+  /** Die Zeile am Eintrag unter Verfasser und Zeitpunkt, oder `null` fuer keine. */
+  readonly zeile: (eintrag: E) => string | null;
+  /** Der Wert beim Oeffnen: fuer einen neuen Eintrag (`null`) und beim Aendern eines vorhandenen. */
+  readonly startwert: (eintrag: E | null) => W;
+  /** Der Name des Feldes in den Feldmeldungen des Servers (`fieldErrors`). */
+  readonly feldname: string;
+  /** Die Zeile unter „Deine Eingaben" fuer den eigenen Wert. */
+  readonly eingabeZeile: (wert: W) => EigeneEingabe;
+}
+
 /** Die vier Wege zum Server, gebunden an das Objekt, an dem die Eintraege haengen. */
-export interface EintragsWege<E extends Eintrag> {
+export interface EintragsWege<E extends Eintrag, W extends Zusatzwert = null> {
   /** Die Eintraege, neuester zuerst — der Bereich sortiert nicht nach. */
   readonly lesen: () => Promise<readonly E[]>;
-  /** Schreibt einen Eintrag ohne Stand; die Antwort traegt ihn samt Kennung und Zeitpunkt. */
-  readonly schreiben: (text: string) => Promise<E>;
-  /** Aendert den Text auf dem vorgelegten Stand; der Zeitpunkt bleibt. */
-  readonly aendern: (id: number, version: number, text: string) => Promise<E>;
+  /**
+   * Schreibt einen Eintrag ohne Stand; die Antwort traegt ihn samt Kennung und Zeitpunkt. Der
+   * Zusatzwert ist `undefined`, wenn es kein Zusatzfeld gibt.
+   */
+  readonly schreiben: (text: string, zusatz?: W) => Promise<E>;
+  /** Aendert Text und Zusatzwert auf dem vorgelegten Stand; der Zeitpunkt bleibt. */
+  readonly aendern: (id: number, version: number, text: string, zusatz?: W) => Promise<E>;
   /** Loescht den Eintrag auf dem vorgelegten Stand. */
   readonly loeschen: (id: number, version: number) => Promise<void>;
 }
@@ -114,14 +157,19 @@ export interface EintragsTexte {
   readonly eintrag: string;
 }
 
-export interface EintragsbereichProps<E extends Eintrag> {
+export interface EintragsbereichProps<E extends Eintrag, W extends Zusatzwert = null> {
   readonly texte: EintragsTexte;
   /** Die Wege; eine neue Angabe liest den Bestand neu, die Huelle haelt sie darum je Objekt fest. */
-  readonly wege: EintragsWege<E>;
+  readonly wege: EintragsWege<E, W>;
   /** Der Anfang der Testkennungen: `<kennung>`, `<kennung>-text`, `-verfasser`, `-zeit`. */
   readonly kennung: string;
-  /** Wohin „Zur Übersicht" fuehrt, wenn der Eintrag inzwischen geloescht ist; wahlweise. */
+  /**
+   * Wohin „Zur Übersicht" fuehrt, wenn der Eintrag inzwischen geloescht ist; wahlweise. Ohne sie
+   * laedt der Bereich im Fall „gelöscht" selbst neu.
+   */
   readonly uebersicht?: string;
+  /** Ein Feld neben dem Text; wahlweise. */
+  readonly zusatz?: Zusatzfeld<E, W>;
 }
 
 /** Die Grenze fuer einen Eintrag — dieselbe Zahl traegt `@Size` an den Requests im Backend. */
@@ -133,11 +181,14 @@ const SYMBOL = 16;
 /** Was der Bereich ueber seinen Bestand weiss. */
 type Stand = 'laedt' | 'gelesen' | 'ausfall';
 
-/** Der offene Bearbeitungsplatz: welcher Eintrag, welcher Text, welche Meldung am Feld. */
-interface Bearbeitung {
+/** Der offene Bearbeitungsplatz: welcher Eintrag, welcher Text und Zusatzwert, welche Meldungen. */
+interface Bearbeitung<W> {
   readonly id: number;
   readonly text: string;
   readonly fehler?: string;
+  /** `undefined` ohne Zusatzfeld. */
+  readonly zusatz: W | undefined;
+  readonly zusatzFehler?: string;
 }
 
 /** Der bereinigte Text und, wenn er so nicht geht, die Meldung dazu. */
@@ -161,7 +212,9 @@ function pruefe(
  * Ein Ergebnis und kein Setzen von Zustand — so gibt es im Effekt genau eine Stelle, die nach dem
  * Ausbau nichts mehr schreibt (CLAUDE-react.md, Race-Conditions).
  */
-async function laden<E extends Eintrag>(wege: EintragsWege<E>): Promise<readonly E[] | null> {
+async function laden<E extends Eintrag>(
+  wege: Pick<EintragsWege<E>, 'lesen'>,
+): Promise<readonly E[] | null> {
   try {
     return await wege.lesen();
   } catch {
@@ -169,23 +222,23 @@ async function laden<E extends Eintrag>(wege: EintragsWege<E>): Promise<readonly
   }
 }
 
-/** Die Feldmeldung des Servers zum Text, oder nichts. */
-function feldMeldung(ursache: unknown): string | undefined {
-  return meldungAm(feldMeldungen(ursache), 'text');
-}
-
-export default function Eintragsbereich<E extends Eintrag>({
+export default function Eintragsbereich<E extends Eintrag, W extends Zusatzwert = null>({
   texte,
   wege,
   kennung,
   uebersicht,
-}: EintragsbereichProps<E>) {
+  zusatz,
+}: EintragsbereichProps<E, W>) {
   const { darfFachlichSchreiben } = useRechte();
   const [stand, setzeStand] = useState<Stand>('laedt');
   const [eintraege, setzeEintraege] = useState<readonly E[]>([]);
   const [entwurf, setzeEntwurf] = useState('');
   const [entwurfFehler, setzeEntwurfFehler] = useState<string | undefined>(undefined);
-  const [bearbeitung, setzeBearbeitung] = useState<Bearbeitung | null>(null);
+  const [entwurfZusatz, setzeEntwurfZusatz] = useState<W | undefined>(() =>
+    zusatz === undefined ? undefined : zusatz.startwert(null),
+  );
+  const [entwurfZusatzFehler, setzeEntwurfZusatzFehler] = useState<string | undefined>(undefined);
+  const [bearbeitung, setzeBearbeitung] = useState<Bearbeitung<W> | null>(null);
   const [meldung, setzeMeldung] = useState<string | null>(null);
   const [laeuft, setzeLaeuft] = useState(false);
   // Die Abweisung eines Schritts auf altem Stand, ungeprueft — die Konfliktmeldung liest sie selbst.
@@ -212,23 +265,66 @@ export default function Eintragsbereich<E extends Eintrag>({
     };
   }, [wege]);
 
+  /** Der Startwert des Zusatzfeldes, oder `undefined` ohne Zusatzfeld. */
+  const startwert = (eintrag: E | null): W | undefined =>
+    zusatz === undefined ? undefined : zusatz.startwert(eintrag);
+
+  /** Das Zusatzfeld zum Wert, oder nichts ohne Zusatzfeld. */
+  const zusatzFeld = (
+    wert: W | undefined,
+    setzeWert: (wert: W) => void,
+    fehler: string | undefined,
+  ): ReactNode =>
+    zusatz === undefined || wert === undefined ? null : zusatz.feld(wert, setzeWert, fehler);
+
+  /** Die eigenen Werte eines Feldes fuer „Deine Eingaben": der Text, dazu der Zusatzwert. */
+  const eigeneZu = (offen: Bearbeitung<W>): readonly EigeneEingabe[] => {
+    const text: EigeneEingabe = { bezeichnung: texte.eintrag, wert: offen.text };
+    return zusatz === undefined || offen.zusatz === undefined
+      ? [text]
+      : [text, zusatz.eingabeZeile(offen.zusatz)];
+  };
+
   /**
-   * Nach einem Fehlschlag am Text: Die Feldmeldung des Servers geht ans Feld, alles andere in den
-   * Bereich.
+   * Nach einem Fehlschlag beim Speichern: Die Feldmeldungen des Servers gehen an Text und
+   * Zusatzfeld, alles andere in den Bereich.
    *
    * Eine Stelle fuer beide Wege — Schreiben und Aendern melden denselben Fehlschlag gleich, und die
-   * Entscheidung „Feld oder Bereich" steht nur hier.
+   * Entscheidung „Feld oder Bereich" steht nur hier (Einarbeitung Runde 1, Fund 3).
    */
-  const textFehlschlag = (
+  const speicherFehlschlag = (
     ursache: unknown,
-    ausfall: string,
-    amFeld: (feld: string | undefined) => void,
+    amFeld: (amText: string | undefined, amZusatz: string | undefined) => void,
   ) => {
-    const feld = feldMeldung(ursache);
-    amFeld(feld);
-    if (feld === undefined) {
-      setzeMeldung(ausfall);
+    const meldungen = feldMeldungen(ursache);
+    const amText = meldungAm(meldungen, 'text');
+    const amZusatz = zusatz === undefined ? undefined : meldungAm(meldungen, zusatz.feldname);
+    amFeld(amText, amZusatz);
+    if (amText === undefined && amZusatz === undefined) {
+      setzeMeldung(texte.ausfallSpeichern);
     }
+  };
+
+  /**
+   * Eine Abweisung auf altem Stand. Ohne Uebersicht ist im Fall „gelöscht" die Liste der Weg
+   * weiter (Plan #527, E16): Sie wird neu geladen, das offene Feld schliesst, sein Inhalt steht
+   * unter „Deine Eingaben", und die Meldung bleibt stehen, bis der naechste Schritt sie abloest.
+   */
+  const abgewiesen = async (ursache: unknown, offen: Bearbeitung<W> | null) => {
+    setzeAbweisung(ursache);
+    if (uebersicht !== undefined || konfliktAngaben(ursache)?.art !== 'gelöscht') {
+      return;
+    }
+    if (offen !== null) {
+      setzeEigene(eigeneZu(offen));
+      setzeBearbeitung(null);
+    }
+    const gelesen = await laden(wege);
+    if (gelesen === null) {
+      setzeMeldung(texte.ausfallLesen);
+      return;
+    }
+    setzeEintraege(gelesen);
   };
 
   /** Schreibt den Entwurf und stellt die Antwort zuoberst. */
@@ -239,15 +335,20 @@ export default function Eintragsbereich<E extends Eintrag>({
       return;
     }
     setzeEntwurfFehler(undefined);
+    setzeEntwurfZusatzFehler(undefined);
     setzeMeldung(null);
     setzeAbweisung(null);
     setzeLaeuft(true);
     try {
-      const neu = await wege.schreiben(geprueft.text);
+      const neu = await wege.schreiben(geprueft.text, entwurfZusatz);
       setzeEintraege([neu, ...eintraege]);
       setzeEntwurf('');
+      setzeEntwurfZusatz(startwert(null));
     } catch (ursache: unknown) {
-      textFehlschlag(ursache, texte.ausfallSpeichern, setzeEntwurfFehler);
+      speicherFehlschlag(ursache, (amText, amZusatz) => {
+        setzeEntwurfFehler(amText);
+        setzeEntwurfZusatzFehler(amZusatz);
+      });
     } finally {
       setzeLaeuft(false);
     }
@@ -257,7 +358,7 @@ export default function Eintragsbereich<E extends Eintrag>({
    * Aendert den Text eines Eintrags auf seinem gelesenen Stand; der Zeitpunkt kommt aus der
    * Antwort. Bei einer Abweisung bleibt das Feld mit dem eigenen Text offen.
    */
-  const aendern = async (offen: Bearbeitung, eintrag: E) => {
+  const aendern = async (offen: Bearbeitung<W>, eintrag: E) => {
     const geprueft = pruefe(offen.text, texte);
     if (geprueft.fehler !== undefined) {
       setzeBearbeitung({ ...offen, fehler: geprueft.fehler });
@@ -267,24 +368,28 @@ export default function Eintragsbereich<E extends Eintrag>({
     setzeAbweisung(null);
     setzeLaeuft(true);
     try {
-      const neu = await wege.aendern(offen.id, eintrag.version, geprueft.text);
+      const neu = await wege.aendern(offen.id, eintrag.version, geprueft.text, offen.zusatz);
       setzeEintraege(eintraege.map((alt) => (alt.id === neu.id ? neu : alt)));
       setzeBearbeitung(null);
     } catch (ursache: unknown) {
       if (istBearbeitungskonflikt(ursache)) {
-        setzeAbweisung(ursache);
+        await abgewiesen(ursache, offen);
         return;
       }
-      textFehlschlag(ursache, texte.ausfallSpeichern, (feld) => {
-        setzeBearbeitung({ ...offen, fehler: feld });
+      speicherFehlschlag(ursache, (amText, amZusatz) => {
+        setzeBearbeitung({ ...offen, fehler: amText, zusatzFehler: amZusatz });
       });
     } finally {
       setzeLaeuft(false);
     }
   };
 
-  /** Loescht den Eintrag auf seinem gelesenen Stand; nachgefragt hat das ⋯-Menue. */
+  /**
+   * Loescht den Eintrag auf seinem gelesenen Stand; nachgefragt hat das ⋯-Menue. Ein offenes Feld
+   * zaehlt bei einer Abweisung nur, wenn es demselben Eintrag gehoert.
+   */
   const loeschen = async (eintrag: E) => {
+    const offen = bearbeitung !== null && bearbeitung.id === eintrag.id ? bearbeitung : null;
     setzeMeldung(null);
     setzeAbweisung(null);
     setzeLaeuft(true);
@@ -293,7 +398,7 @@ export default function Eintragsbereich<E extends Eintrag>({
       setzeEintraege(eintraege.filter((alt) => alt.id !== eintrag.id));
     } catch (ursache: unknown) {
       if (istBearbeitungskonflikt(ursache)) {
-        setzeAbweisung(ursache);
+        await abgewiesen(ursache, offen);
       } else {
         setzeMeldung(texte.ausfallLoeschen);
       }
@@ -306,8 +411,9 @@ export default function Eintragsbereich<E extends Eintrag>({
    * „Neu laden" nach einer Abweisung: die Eintraege des Servers samt neuer Versionen, der Stand
    * des Servers ins offene Feld und der eigene Text daneben (#411, Kriterium 3; Plan #415, E12).
    *
-   * Der eigene Text wird genommen, wie er in diesem Augenblick im Feld steht. Gibt es den Eintrag
-   * nicht mehr, schliesst das Feld; der eigene Text bleibt trotzdem daneben stehen.
+   * Der eigene Text und der eigene Zusatzwert werden genommen, wie sie in diesem Augenblick im Feld
+   * stehen; ins Zusatzfeld kommt der Wert des Servers (Einarbeitung Runde 1, Fund 5). Gibt es den
+   * Eintrag nicht mehr, schliesst das Feld; die eigenen Werte bleiben trotzdem daneben stehen.
    */
   const neuLaden = async () => {
     const offen = bearbeitung;
@@ -324,9 +430,13 @@ export default function Eintragsbereich<E extends Eintrag>({
     if (offen === null) {
       return;
     }
-    setzeEigene([{ bezeichnung: texte.eintrag, wert: offen.text }]);
+    setzeEigene(eigeneZu(offen));
     const aktuell = gelesen.find((eintrag) => eintrag.id === offen.id);
-    setzeBearbeitung(aktuell === undefined ? null : { id: aktuell.id, text: aktuell.text });
+    setzeBearbeitung(
+      aktuell === undefined
+        ? null
+        : { id: aktuell.id, text: aktuell.text, zusatz: startwert(aktuell) },
+    );
   };
 
   /** Ein Eintrag: Verfasser und Zeitpunkt mit ⋯-Menue, darunter der Text oder das Feld zum Aendern. */
@@ -335,6 +445,7 @@ export default function Eintragsbereich<E extends Eintrag>({
     // Der offene Bearbeitungsplatz, wenn er diesem Eintrag gehoert — als Wert und nicht als
     // Schalter, damit die Felder darunter ohne zweite Pruefung auf ihn zugreifen.
     const offen = bearbeitung !== null && bearbeitung.id === eintrag.id ? bearbeitung : null;
+    const zeile = zusatz === undefined ? null : zusatz.zeile(eintrag);
     return (
       <Box
         key={eintrag.id}
@@ -372,7 +483,11 @@ export default function Eintragsbereich<E extends Eintrag>({
                     titel: 'Bearbeiten',
                     symbol: <IconPencil size={SYMBOL} stroke={1.8} />,
                     onAuswahl: () => {
-                      setzeBearbeitung({ id: eintrag.id, text: eintrag.text });
+                      setzeBearbeitung({
+                        id: eintrag.id,
+                        text: eintrag.text,
+                        zusatz: startwert(eintrag),
+                      });
                     },
                   },
                   {
@@ -388,6 +503,14 @@ export default function Eintragsbereich<E extends Eintrag>({
             </Box>
           ) : null}
         </Box>
+        {zeile === null ? null : (
+          <Typography
+            data-testid={`${kennung}-zusatz`}
+            sx={(theme) => ({ fontSize: 12.5, color: theme.vars.palette.kupferwolke.textMatt })}
+          >
+            {zeile}
+          </Typography>
+        )}
         {offen === null ? (
           <Typography
             data-testid={`${kennung}-text`}
@@ -409,6 +532,13 @@ export default function Eintragsbereich<E extends Eintrag>({
               minRows={3}
               fullWidth
             />
+            {zusatzFeld(
+              offen.zusatz,
+              (wert) => {
+                setzeBearbeitung({ ...offen, zusatz: wert, zusatzFehler: undefined });
+              },
+              offen.zusatzFehler,
+            )}
             <Box sx={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               <WeicheTaste
                 onClick={() => {
@@ -496,6 +626,14 @@ export default function Eintragsbereich<E extends Eintrag>({
               minRows={3}
               fullWidth
             />
+            {zusatzFeld(
+              entwurfZusatz,
+              (wert) => {
+                setzeEntwurfZusatz(wert);
+                setzeEntwurfZusatzFehler(undefined);
+              },
+              entwurfZusatzFehler,
+            )}
             <WeicheTaste
               onClick={() => {
                 void schreiben();
