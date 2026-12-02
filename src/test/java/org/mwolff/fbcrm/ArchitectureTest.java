@@ -32,6 +32,7 @@ import org.mwolff.fbcrm.auth.web.MitarbeitendeController;
 import org.mwolff.fbcrm.common.web.Bedingungskopf;
 import org.mwolff.fbcrm.firma.application.VerbotenerVerlaufKontozugriff;
 import org.mwolff.fbcrm.firma.web.VerbotenerSchreibweg;
+import org.mwolff.fbcrm.wiedervorlage.application.VerbotenerWiedervorlageKontozugriff;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -208,10 +209,38 @@ class ArchitectureTest {
         .hasMessageContaining("firma -> auth.domain");
   }
 
+  /**
+   * Die Wiedervorlage liest den Namen der Person, die zuletzt gespeichert hat, wie der Verlauf
+   * (Plan #568, E1, E10).
+   */
+  @Test
+  void wiedervorlageModule_thenReachesAuthOnlyThroughItsDomain() {
+    nurUeberDieDomaeneVonAuth("wiedervorlage").check(CLASSES);
+  }
+
+  /**
+   * Die eigene Gegenprobe fuer {@code wiedervorlage} (Plan #568, E1): Die Regel laeuft mit {@code
+   * allowEmptyShould(true)}, und ein Tippfehler im Paketnamen bliebe gegen den Produktionscode
+   * gruen. {@code VerbotenerWiedervorlageKontozugriff} liegt im Testbaum in {@code
+   * wiedervorlage.application} und haengt an {@code auth.application}.
+   */
+  @Test
+  void wiedervorlageModule_givenAClassThatReachesPastTheDomainOfAuth_thenTheRuleFails() {
+    final JavaClasses mitVerstoss =
+        new ClassFileImporter().importClasses(VerbotenerWiedervorlageKontozugriff.class);
+
+    assertThatThrownBy(() -> nurUeberDieDomaeneVonAuth("wiedervorlage").check(mitVerstoss))
+        .isInstanceOf(AssertionError.class)
+        .hasMessageContaining(VerbotenerWiedervorlageKontozugriff.class.getName())
+        .hasMessageContaining("GetCurrentAccountUseCase")
+        .hasMessageContaining("wiedervorlage -> auth.domain");
+  }
+
   /*
    * Eine Methode fuer alle Laeufe, aus demselben Grund wie bei angebotOhneArbeitszeit: zwei
    * Abschriften liefen beim ersten Nachziehen des Textes auseinander. Das Modul ist die Angabe,
-   * weil angebot und firma dieselbe Grenze zu auth haben (Plan #414, A7; Plan #527, E1).
+   * weil angebot, firma und wiedervorlage dieselbe Grenze zu auth haben (Plan #414, A7; Plan #527,
+   * E1; Plan #568, E1).
    */
   private static ArchRule nurUeberDieDomaeneVonAuth(final String modul) {
     return noClasses()
@@ -226,7 +255,7 @@ class ArchitectureTest {
                 + " liest Konten nur ueber die Ports in auth.domain — etwa die Namen der Verfasser"
                 + " ueber AccountRepository; die Richtung der Abhaengigkeit ist "
                 + modul
-                + " -> auth.domain (Plan #414, A7, E13; Plan #527, E1)")
+                + " -> auth.domain (Plan #414, A7, E13; Plan #527, E1; Plan #568, E1)")
         .allowEmptyShould(true);
   }
 
