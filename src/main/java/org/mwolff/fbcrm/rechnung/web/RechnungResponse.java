@@ -1,12 +1,14 @@
 package org.mwolff.fbcrm.rechnung.web;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.rechnung.application.Rechnungsansicht;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Eine Rechnung mit den Zeilen ihrer Maske (#160, Kriterien 3 bis 10).
@@ -19,6 +21,14 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  * <p>Die {@code nummer} fehlt beim Entwurf; sie entsteht erst mit dem Stellen. Ebenso das {@code
  * zahlungszielTage} und die beiden Kopien {@code empfaenger} und {@code absender} — sie werden mit
  * dem Stellen festgeschrieben (Kriterium 14).
+ *
+ * <p><b>Die Wahl der Mehrwertsteuer</b> (Plan #544, E3, E13): {@code steuerbefreiung} ist der Grund
+ * oder {@code null} fuer „Mit Mehrwertsteuer". Der {@code steuerhinweis} ist an der gestellten
+ * Rechnung der festgeschriebene, am Entwurf der Hinweis des gewaehlten Grundes, damit die Maske ihn
+ * zeigen kann, ohne ihn selbst zu fuehren. Mit Grund rechnet schon der Entwurf mit Satz 0, brutto
+ * ist dann gleich netto. {@code einstellungssatzInHundertsteln} ist der Satz der
+ * Rechnungseinstellungen als ganze Zahl in Hundertstel-Prozent — 19,00 Prozent sind 1900 —: Stellt
+ * die Maske ungespeichert auf „Mit Mehrwertsteuer" zurueck, rechnet sie damit statt mit 0.
  *
  * <p>Die Zustaende {@code STORNIERT} und {@code STORNORECHNUNG} gehen wie jeder andere als Text
  * hinaus; die Betraege der Stornorechnung tragen ein fuehrendes Minus (Plan #514, E11).
@@ -53,6 +63,11 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  *     {@code null}
  * @param ursprung an der Stornorechnung der Verweis auf die Rechnung, die sie aufhebt, sonst {@code
  *     null}
+ * @param steuerbefreiung der Grund, ohne Mehrwertsteuer zu stellen, oder {@code null} fuer „Mit
+ *     Mehrwertsteuer"
+ * @param steuerhinweis der Hinweis des Grundes, oder {@code null} ohne Grund
+ * @param einstellungssatzInHundertsteln der Satz der Rechnungseinstellungen in ganzen
+ *     Hundertstel-Prozent
  */
 public record RechnungResponse(
     long id,
@@ -75,7 +90,13 @@ public record RechnungResponse(
     long version,
     @Nullable String stornoGrund,
     @Nullable RechnungsverweisResponse stornorechnung,
-    @Nullable RechnungsverweisResponse ursprung) {
+    @Nullable RechnungsverweisResponse ursprung,
+    @Nullable Steuerbefreiung steuerbefreiung,
+    @Nullable String steuerhinweis,
+    int einstellungssatzInHundertsteln) {
+
+  /** Prozent zu Hundertstel-Prozent: zwei Stellen nach rechts. */
+  private static final int HUNDERTSTEL = 2;
 
   /** Die Sicht der Oberflaeche auf eine Rechnung. */
   static RechnungResponse of(final Rechnungsansicht ansicht) {
@@ -102,6 +123,26 @@ public record RechnungResponse(
         rechnung.version(),
         ansicht.storno().grund(),
         RechnungsverweisResponse.of(ansicht.storno().stornorechnung()),
-        RechnungsverweisResponse.of(ansicht.storno().ursprung()));
+        RechnungsverweisResponse.of(ansicht.storno().ursprung()),
+        rechnung.steuerbefreiung(),
+        steuerhinweis(rechnung),
+        ansicht
+            .einstellungssatz()
+            .setScale(HUNDERTSTEL, RoundingMode.UNNECESSARY)
+            .movePointRight(HUNDERTSTEL)
+            .intValueExact());
+  }
+
+  /*
+   * Festgeschrieben schlaegt gewaehlt: Die gestellte Rechnung traegt den Hinweis, den das Stellen
+   * festgeschrieben hat; der Entwurf zeigt den des gewaehlten Grundes.
+   */
+  private static @Nullable String steuerhinweis(final Rechnung rechnung) {
+    final @Nullable String festgeschrieben = rechnung.steuerhinweis();
+    if (festgeschrieben != null) {
+      return festgeschrieben;
+    }
+    final @Nullable Steuerbefreiung grund = rechnung.steuerbefreiung();
+    return grund == null ? null : grund.hinweis();
   }
 }

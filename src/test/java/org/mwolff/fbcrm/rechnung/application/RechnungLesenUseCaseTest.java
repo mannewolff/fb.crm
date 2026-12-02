@@ -35,6 +35,7 @@ import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Das Lesen eines Rechnungsentwurfs samt der Zeilen seiner Maske (Plan #169, E5, E6).
@@ -234,6 +235,47 @@ class RechnungLesenUseCaseTest {
 
     // Then
     assertThat(ansicht.steuersatz()).isEqualByComparingTo("7.00");
+  }
+
+  @Test
+  void lese_forAGestellteRechnung_thenTheEinstellungssatzComesAlongBesideItsOwnSatz() {
+    // Given — Plan #544, E13: der Satz der Einstellungen gehoert zu jeder Antwort.
+    gegebeneRechnung(
+        Rechnungsdoppel.gestellt(ENTWURF, "R26-0001", List.of(Rechnungsdoppel.beratung("40.00"))),
+        List.of(),
+        Rechnungsdoppel.angebot());
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.steuersatz()).isEqualByComparingTo("7.00");
+    assertThat(ansicht.einstellungssatz()).isEqualByComparingTo("19.00");
+  }
+
+  @Test
+  void lese_forAnEntwurfWithAGrund_thenItRechnetWithZeroAndCarriesTheEinstellungssatz() {
+    // Given — Plan #544, E3: mit Grund rechnet der Entwurf mit 0; stellt die Maske ungespeichert
+    // auf „Mit Mehrwertsteuer" zurueck, rechnet sie mit dem Einstellungssatz.
+    final Rechnung entwurf =
+        Rechnungsdoppel.entwurf(ENTWURF, List.of(Rechnungsdoppel.beratung("40.00")));
+    gegebeneRechnung(
+        entwurf.geaendert(
+            entwurf.rechnungDatum(),
+            entwurf.leistungszeitraum(),
+            entwurf.positionen(),
+            Steuerbefreiung.GESCHAEFTSKUNDE_EU,
+            Rechnungsdoppel.ANGELEGT),
+        List.of(),
+        Rechnungsdoppel.angebot());
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.steuersatz()).isEqualByComparingTo("0");
+    assertThat(ansicht.einstellungssatz()).isEqualByComparingTo("19.00");
+    assertThat(ansicht.rechnung().steuerbefreiung()).isEqualTo(Steuerbefreiung.GESCHAEFTSKUNDE_EU);
   }
 
   @Test

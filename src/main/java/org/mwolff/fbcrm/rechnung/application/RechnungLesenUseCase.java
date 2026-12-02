@@ -38,7 +38,10 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Die Firma und der geltende Steuersatz gehoeren zur Antwort, weil die Maske beide zeigt. Der
  * Satz wird immer gelesen und nicht nur beim Entwurf: Ein Zweig sparte eine Abfrage an der einen
- * festen Zeile der Einstellungen und brachte dafuer einen zweiten Weg durch denselben Code.
+ * festen Zeile der Einstellungen und brachte dafuer einen zweiten Weg durch denselben Code. Den
+ * Satz der Einstellungen liefert die Ansicht zusaetzlich fuer sich (Plan #544, E3, E13): Ein
+ * Entwurf mit Grund rechnet mit 0, und stellt die Maske ungespeichert auf „Mit Mehrwertsteuer"
+ * zurueck, braucht sie den Satz, mit dem er dann rechnen wird.
  *
  * <p><b>Der Name der Firma kommt bei einer gestellten Rechnung aus ihrer Kopie</b> und nicht von
  * der Firma von heute (#160, Kriterium 14): Zieht die Firma um oder benennt sie sich um, zeigt der
@@ -99,12 +102,14 @@ public class RechnungLesenUseCase {
     final List<Abrechnungszeile> zeilen =
         stand.positionen().stream().map(positionsstand -> zeile(positionsstand, eigene)).toList();
     final @Nullable Belegempfaenger kopie = rechnung.empfaenger();
+    final BigDecimal einstellungssatz = einstellungen.lies().steuersatz();
     return new Rechnungsansicht(
         rechnung,
         angebot.firmaId(),
         kopie == null ? firma.name() : kopie.firma(),
         angebot.titel(),
-        GeltenderSteuersatz.fuer(rechnung, einstellungen.lies().steuersatz()),
+        GeltenderSteuersatz.fuer(rechnung, einstellungssatz),
+        einstellungssatz,
         zeilen,
         Stornoangaben.fuer(rechnung, gegenstueck(rechnung)));
   }

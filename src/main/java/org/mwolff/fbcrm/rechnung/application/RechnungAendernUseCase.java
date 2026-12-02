@@ -22,10 +22,11 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Das Aendern eines Rechnungsentwurfs (#160, Kriterien 4, 5, 9, 10, 12, 14).
  *
- * <p>Geschrieben wird der Entwurf als Ganzes: Datum, Leistungszeitraum und die vollstaendige Liste
- * der Angaben. Eine Angabe ueber die Menge 0 faellt weg — eine Position ueber nichts ist keine
- * Position (Kriterium 5). Mehr abzurechnen als offen ist bleibt erlaubt; das Angebot ist ein
- * Merkzettel und kein Vertrag (Frage 4).
+ * <p>Geschrieben wird der Entwurf als Ganzes: Datum, Leistungszeitraum, die Wahl der Mehrwertsteuer
+ * (Plan #544, E13; {@code null} heisst „Mit Mehrwertsteuer") und die vollstaendige Liste der
+ * Angaben. Eine Angabe ueber die Menge 0 faellt weg — eine Position ueber nichts ist keine Position
+ * (Kriterium 5). Mehr abzurechnen als offen ist bleibt erlaubt; das Angebot ist ein Merkzettel und
+ * kein Vertrag (Frage 4).
  *
  * <p><b>Der Einzelpreis ist an der Rechnung nicht aenderbar</b> (Frage 5). Er bleibt der, den der
  * Entwurf schon traegt; eine spaetere Preisaenderung am Angebot erreicht ihn nicht (Frage 15, wozu
@@ -109,7 +110,12 @@ public class RechnungAendernUseCase {
     }
     return rechnungen.save(
         rechnung
-            .geaendert(daten.rechnungDatum(), daten.leistungszeitraum(), neue, clock.instant())
+            .geaendert(
+                daten.rechnungDatum(),
+                daten.leistungszeitraum(),
+                neue,
+                daten.steuerbefreiung(),
+                clock.instant())
             .durch(daten.geaendertVon()));
   }
 

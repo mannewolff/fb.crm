@@ -22,8 +22,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.Filter;
+import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import org.junit.jupiter.api.AfterEach;
@@ -36,9 +42,19 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mwolff.fbcrm.auth.AuthProperties;
+import org.mwolff.fbcrm.auth.Konten;
+import org.mwolff.fbcrm.auth.domain.AccountRepository;
+import org.mwolff.fbcrm.auth.domain.Role;
+import org.mwolff.fbcrm.auth.domain.SessionTokens;
+import org.mwolff.fbcrm.auth.infrastructure.SessionTokenCodec;
+import org.mwolff.fbcrm.auth.web.SecurityConfig;
+import org.mwolff.fbcrm.auth.web.SessionCookieFactory;
+import org.mwolff.fbcrm.auth.web.VerbotenAntwort;
 import org.mwolff.fbcrm.common.Bearbeitungskonflikt;
 import org.mwolff.fbcrm.common.Urheber;
 import org.mwolff.fbcrm.common.web.Bedingungskopf;
+import org.mwolff.fbcrm.common.web.BedingungskopfKonfiguration;
 import org.mwolff.fbcrm.common.web.GlobalExceptionHandler;
 import org.mwolff.fbcrm.rechnung.application.AbrechenbareAngeboteUseCase;
 import org.mwolff.fbcrm.rechnung.application.Abrechnungsangabe;
@@ -64,14 +80,20 @@ import org.mwolff.fbcrm.rechnung.application.Rechnungsverweis;
 import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
 import org.mwolff.fbcrm.rechnung.application.Stornoangaben;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
+import org.springframework.context.annotation.AnnotationConfigUtils;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.support.GenericWebApplicationContext;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 /**
  * Die Uebersetzung zwischen Anwendungsfall und HTTP fuer die Wege an der einzelnen Rechnung (#160,
@@ -122,6 +144,13 @@ class RechnungControllerTest {
   private static final long ANNA = 30L;
 
   private static final Instant ANNAS_AENDERUNG = Instant.parse("2026-09-30T08:42:00Z");
+
+  /** Das Geheimnis, mit dem die Sitzungen hinter der echten Zugangsregel signiert sind. */
+  private static final String GEHEIMNIS = "geheimnis-mit-mindestens-32-zeichen-laenge";
+
+  private static final String SITZUNGSCOOKIE = "fbcrm_session";
+  private static final Instant JETZT = Instant.parse("2026-09-30T09:00:00Z");
+  private static final Duration LAUFZEIT = Duration.ofDays(30);
 
   @Mock private RechnungLesenUseCase lesen;
   @Mock private RechnungAendernUseCase aendern;
@@ -537,6 +566,7 @@ class RechnungControllerTest {
     // Then
     verify(aendern).aendere(eq(Webdoppel.RECHNUNG), daten.capture());
     assertThat(daten.getValue().leistungszeitraum()).isEqualTo(Webdoppel.ZEITRAUM);
+    assertThat(daten.getValue().steuerbefreiung()).isNull();
     assertThat(daten.getValue().angaben())
         .singleElement()
         .satisfies(
@@ -1184,4 +1214,241 @@ class RechnungControllerTest {
         .andExpect(jsonPath("$.konflikt.eigenesFenster").value(false));
     verifyNoInteractions(lesen);
   }
+
+  // --- Rechnung ohne Mehrwertsteuer: die Wahl am Entwurf (Plan #544, E3, E13, E14) ---
+
+  /** Der Rumpf der Maske mit einer Wahl der Mehrwertsteuer. */
+  private static String rumpfMitWahl(final String wahl) {
+    return """
+        {"rechnungDatum":"2026-09-30","leistungszeitraum":"September 2026",
+         "steuerbefreiung":"%s",
+         "positionen":[{"angebotPositionId":101,"bezeichnung":"Beratung","menge":"80.00"}]}
+        """
+        .formatted(wahl);
+  }
+
+  @Test
+  void aendern_withASteuerbefreiung_thenTheUseCaseSeesTheWahl() throws Exception {
+    // Given
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansicht(
+                Webdoppel.entwurfOhneMehrwertsteuer(Steuerbefreiung.AUSSERHALB_EU, "80.00"), "0"));
+
+    // When
+    mockMvc
+        .perform(
+            put(PFAD)
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(rumpfMitWahl("AUSSERHALB_EU")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.steuerbefreiung").value("AUSSERHALB_EU"));
+
+    // Then
+    verify(aendern).aendere(eq(Webdoppel.RECHNUNG), daten.capture());
+    assertThat(daten.getValue().steuerbefreiung()).isEqualTo(Steuerbefreiung.AUSSERHALB_EU);
+  }
+
+  @Test
+  void aendern_withAnUnknownSteuerbefreiung_thenBadRequestAndNothingIsChanged() throws Exception {
+    // Given — eine feste Liste ohne freien Text (#542, Geklaerter Stand 2).
+    mockMvc
+        .perform(
+            put(PFAD)
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(rumpfMitWahl("KLEINUNTERNEHMER")))
+        .andExpect(status().isBadRequest());
+
+    // Then
+    verifyNoInteractions(aendern, lesen);
+  }
+
+  @Test
+  void lesen_anEntwurfWithAGrund_thenTheAnswerCarriesWahlHinweisAndEinstellungssatz()
+      throws Exception {
+    // Given — 80 Stunden zu 100,00 EUR, ohne Mehrwertsteuer: brutto gleich netto (#542, Krit. 2).
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansicht(
+                Webdoppel.entwurfOhneMehrwertsteuer(Steuerbefreiung.BILDUNGSLEISTUNG, "80.00"),
+                "0"));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.steuerbefreiung").value("BILDUNGSLEISTUNG"))
+        .andExpect(jsonPath("$.steuerhinweis").value("Steuerfrei nach § 4 Nr. 21 UStG"))
+        .andExpect(jsonPath("$.einstellungssatzInHundertsteln").value(1900))
+        .andExpect(jsonPath("$.steuersatz").value(0))
+        .andExpect(jsonPath("$.netto").value(8000.00))
+        .andExpect(jsonPath("$.steuer").value(0))
+        .andExpect(jsonPath("$.brutto").value(8000.00));
+  }
+
+  @Test
+  void lesen_anEntwurfWithoutAGrund_thenWahlAndHinweisAreNullAndTheEinstellungssatzComesAlong()
+      throws Exception {
+    // Given
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(Webdoppel.ansicht(Webdoppel.entwurf("80.00"), "0"));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.steuerbefreiung").value(nullValue()))
+        .andExpect(jsonPath("$.steuerhinweis").value(nullValue()))
+        .andExpect(jsonPath("$.einstellungssatzInHundertsteln").value(1900))
+        .andExpect(jsonPath("$.steuersatz").value(19.00));
+  }
+
+  @Test
+  void lesen_aGestellteRechnungWithAGrund_thenTheFestgeschriebeneHinweisAndTheUmsatzsteuerId()
+      throws Exception {
+    // Given — gestellt an den Kunden in Oesterreich (#542, Kriterien 4, 8, 9).
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansicht(
+                Webdoppel.gestelltOhneMehrwertsteuer(
+                    Steuerbefreiung.GESCHAEFTSKUNDE_EU, "0001-2026", "80.00"),
+                "0"));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.steuerbefreiung").value("GESCHAEFTSKUNDE_EU"))
+        .andExpect(
+            jsonPath("$.steuerhinweis")
+                .value("Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)"))
+        .andExpect(jsonPath("$.steuersatz").value(0))
+        .andExpect(jsonPath("$.brutto").value(8000.00))
+        .andExpect(jsonPath("$.empfaenger.umsatzsteuerId").value("ATU12345678"));
+  }
+
+  @Test
+  void lesen_aGestellteRechnungWithoutUmsatzsteuerId_thenItIsNull() throws Exception {
+    // Given
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(Webdoppel.ansicht(Webdoppel.gestelltMitKopien("0001-2026", "80.00"), "0"));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.empfaenger.umsatzsteuerId").value(nullValue()))
+        .andExpect(jsonPath("$.steuerhinweis").value(nullValue()));
+  }
+
+  @Test
+  void aendern_withASteuerbefreiungAsReadOnly_thenForbiddenAndNothingIsChanged() throws Exception {
+    // Given — #542, Kriterium 13: ReadOnly sieht die Wahl, aendert sie aber nicht (E14).
+    final MockMvc mitRegel = mitZugangsregel(Role.READ_ONLY);
+
+    // When / Then
+    mitRegel
+        .perform(
+            put(PFAD)
+                .cookie(sitzung())
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(rumpfMitWahl("GESCHAEFTSKUNDE_EU")))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(aendern, lesen);
+  }
+
+  @Test
+  void aendern_withASteuerbefreiungAsEmployee_thenOkAndTheUseCaseSeesTheWahl() throws Exception {
+    // Given — C-Level und Employee duerfen Rechnungen bearbeiten (E14).
+    final MockMvc mitRegel = mitZugangsregel(Role.EMPLOYEE);
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansicht(
+                Webdoppel.entwurfOhneMehrwertsteuer(Steuerbefreiung.GESCHAEFTSKUNDE_EU, "80.00"),
+                "0"));
+
+    // When
+    mitRegel
+        .perform(
+            put(PFAD)
+                .cookie(sitzung())
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(rumpfMitWahl("GESCHAEFTSKUNDE_EU")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.steuerbefreiung").value("GESCHAEFTSKUNDE_EU"));
+
+    // Then — das handelnde Konto ist das der Sitzung.
+    verify(aendern).aendere(eq(Webdoppel.RECHNUNG), daten.capture());
+    assertThat(daten.getValue().steuerbefreiung()).isEqualTo(Steuerbefreiung.GESCHAEFTSKUNDE_EU);
+    assertThat(daten.getValue().geaendertVon()).isEqualTo(ANGEMELDET);
+  }
+
+  private static AuthProperties schalter() {
+    return new AuthProperties(
+        GEHEIMNIS,
+        LAUFZEIT,
+        SITZUNGSCOOKIE,
+        true,
+        10,
+        Duration.ofMinutes(15),
+        5,
+        Duration.ofHours(1),
+        10,
+        Duration.ofHours(24),
+        Duration.ofMinutes(10),
+        5,
+        List.of());
+  }
+
+  private static Clock uhr() {
+    return Clock.fixed(JETZT, ZoneOffset.UTC);
+  }
+
+  /** Das Sitzungscookie des angemeldeten Kontos, signiert wie im Betrieb. */
+  private static Cookie sitzung() {
+    return new Cookie(
+        SITZUNGSCOOKIE,
+        new SessionTokenCodec(schalter(), uhr()).encode(ANGEMELDET, 0, JETZT, LAUFZEIT));
+  }
+
+  /*
+   * Derselbe Controller hinter der echten Zugangsregel (SecurityConfig): Die Rolle kommt wie im
+   * Betrieb aus dem Konto der Sitzung. Der Rest des Tests prueft die Uebersetzung ohne Regel; dass
+   * die Regel jeden schreibenden Weg erfasst, weist RollenZugangIT gegen den laufenden Server nach.
+   */
+  private MockMvc mitZugangsregel(final Role rolle) {
+    final AccountRepository konten = mock(AccountRepository.class);
+    when(konten.findById(ANGEMELDET))
+        .thenReturn(Optional.of(Konten.mit(ANGEMELDET, "anna@example.org", rolle, true, 0, JETZT)));
+    final GenericWebApplicationContext kontext =
+        new GenericWebApplicationContext(new MockServletContext());
+    AnnotationConfigUtils.registerAnnotationConfigProcessors(kontext);
+    kontext.registerBean(AuthProperties.class, RechnungControllerTest::schalter);
+    kontext.registerBean(Clock.class, RechnungControllerTest::uhr);
+    kontext.registerBean(SessionTokens.class, () -> new SessionTokenCodec(schalter(), uhr()));
+    kontext.registerBean(AccountRepository.class, () -> konten);
+    kontext.registerBean(SessionCookieFactory.class, SessionCookieFactory::new);
+    kontext.registerBean(VerbotenAntwort.class, () -> new VerbotenAntwort(new ObjectMapper()));
+    kontext.registerBean(
+        RechnungController.class,
+        () -> new RechnungController(lesen, aendern, loeschen, stellen, zustand, storno, dokument));
+    kontext.registerBean(
+        GlobalExceptionHandler.class, () -> new GlobalExceptionHandler(konto -> Optional.empty()));
+    kontext.registerBean(BedingungskopfKonfiguration.class);
+    kontext.registerBean(Webschicht.class);
+    kontext.registerBean(SecurityConfig.class);
+    kontext.refresh();
+    return MockMvcBuilders.webAppContextSetup(kontext)
+        .addFilters(kontext.getBean("springSecurityFilterChain", Filter.class))
+        .build();
+  }
+
+  /** Spring MVC ohne Spring Boot — genug fuer Controller, Advice und Argumentaufloeser. */
+  @Configuration
+  @EnableWebMvc
+  static class Webschicht {}
 }

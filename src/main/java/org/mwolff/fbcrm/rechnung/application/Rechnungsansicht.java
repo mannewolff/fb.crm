@@ -24,6 +24,8 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
  * @param angebotTitel Titel des abgerechneten Angebots, oder {@code null} beim Angebot ohne Titel —
  *     die Seite der Rechnung nennt ihr Angebot damit (Issue #327)
  * @param steuersatz der Satz in Prozent, mit dem diese Rechnung rechnet
+ * @param einstellungssatz der Satz der Rechnungseinstellungen in Prozent — damit rechnet die Maske,
+ *     wenn sie ungespeichert auf „Mit Mehrwertsteuer" zurueckstellt (Plan #544, E3, E13)
  * @param zeilen je Position des Angebots eine Zeile, in der Reihenfolge des Angebots
  * @param storno Grund und Verweis des Stornos, {@link Stornoangaben#KEINE} ohne Storno (Plan #514,
  *     E10, E11)
@@ -34,6 +36,7 @@ public record Rechnungsansicht(
     String firmaName,
     @Nullable String angebotTitel,
     BigDecimal steuersatz,
+    BigDecimal einstellungssatz,
     List<Abrechnungszeile> zeilen,
     Stornoangaben storno) {
 

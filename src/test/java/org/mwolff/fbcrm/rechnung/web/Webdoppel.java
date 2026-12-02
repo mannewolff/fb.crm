@@ -23,6 +23,7 @@ import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Die Angebote, Rechnungen und Ansichten, gegen die die Controller dieses Pakets laufen.
@@ -195,6 +196,45 @@ final class Webdoppel {
         .gestellt(nummer, new BigDecimal("7.00"), 14, EMPFAENGER_KOPIE, ABSENDER_KOPIE, ANGELEGT);
   }
 
+  /** Der Kunde in Oesterreich mit seiner USt-IdNr. (Plan #544, E5). */
+  static final Belegempfaenger EMPFAENGER_IN_OESTERREICH =
+      new Belegempfaenger(
+          "Adler GmbH",
+          new Anschrift("Ringstrasse 1", "1010", "Wien", "Österreich"),
+          null,
+          "AT",
+          "ATU12345678");
+
+  /** Ein Entwurf, der ohne Mehrwertsteuer gestellt werden soll (Plan #544, E1). */
+  static Rechnung entwurfOhneMehrwertsteuer(final Steuerbefreiung grund, final String menge) {
+    final Rechnung entwurf = entwurf(menge);
+    return entwurf.geaendert(
+        entwurf.rechnungDatum(),
+        entwurf.leistungszeitraum(),
+        entwurf.positionen(),
+        grund,
+        ANGELEGT);
+  }
+
+  /** Eine Rechnung, gestellt mit Grund an den Kunden in Oesterreich (Plan #544, E2, E4). */
+  static Rechnung gestelltOhneMehrwertsteuer(
+      final Steuerbefreiung grund, final String nummer, final String menge) {
+    return entwurfOhneMehrwertsteuer(grund, menge)
+        .gestellt(nummer, STEUERSATZ, 14, EMPFAENGER_IN_OESTERREICH, ABSENDER_KOPIE, ANGELEGT);
+  }
+
+  /*
+   * Derselbe Satz, den GeltenderSteuersatz liefert: der festgeschriebene, im Entwurf mit Grund 0,
+   * sonst der der Einstellungen. Die Regel selbst ist package-private in der Anwendungsschicht.
+   */
+  private static BigDecimal geltenderSatz(final Rechnung rechnung) {
+    final @Nullable BigDecimal eigener = rechnung.steuersatz();
+    if (eigener != null) {
+      return eigener;
+    }
+    return rechnung.steuerbefreiung() == null ? STEUERSATZ : BigDecimal.ZERO;
+  }
+
   /** Der Grund des Stornos aus dem Szenario „Eine Rechnung an den falschen Kunden" (#509). */
   static final String STORNOGRUND = "falscher Empfänger";
 
@@ -325,7 +365,8 @@ final class Webdoppel {
         FIRMA,
         rechnung.empfaenger() == null ? FIRMENNAME : rechnung.empfaenger().firma(),
         titel,
-        rechnung.steuersatz() == null ? STEUERSATZ : rechnung.steuersatz(),
+        geltenderSatz(rechnung),
+        STEUERSATZ,
         List.of(
             new Abrechnungszeile(
                 BERATUNG,

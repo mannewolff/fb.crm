@@ -18,13 +18,15 @@ import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
  * @param plz Postleitzahl, oder {@code null}
  * @param ort Ort, oder {@code null}
  * @param land Land, oder {@code null}
+ * @param umsatzsteuerId die USt-IdNr. des Kunden aus der Kopie, oder {@code null} (Plan #544, E13)
  */
 public record BelegempfaengerResponse(
     String firma,
     @Nullable String strasse,
     @Nullable String plz,
     @Nullable String ort,
-    @Nullable String land) {
+    @Nullable String land,
+    @Nullable String umsatzsteuerId) {
 
   /**
    * Die Sicht der Oberflaeche auf die Kopie des Empfaengers.
@@ -41,6 +43,7 @@ public record BelegempfaengerResponse(
         anschrift.strasse(),
         anschrift.plz(),
         anschrift.ort(),
-        anschrift.land());
+        anschrift.land(),
+        empfaenger.umsatzsteuerId());
   }
 }
