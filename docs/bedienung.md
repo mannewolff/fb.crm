@@ -84,14 +84,15 @@ Abschnitt zeigt, was dann geschieht und wie man weitermacht. Bisher gilt das an 
 - Bei den Eigenen Angaben gilt es beim Speichern der Angaben und in der Karte „Briefpapier" beim
   Hochladen, Ersetzen und Entfernen des Briefpapiers und bei „Einstellungen speichern".
 - Bei Firmen und Ansprechpartnern gilt es beim Speichern in den Masken „Firma bearbeiten" und
-  „Ansprechpartner bearbeiten" und bei „Stilllegen" und „Wieder aktivieren".
+  „Ansprechpartner bearbeiten", bei „Stilllegen" und „Wieder aktivieren" und
+  beim Bearbeiten und Löschen eines Eintrags im Verlauf.
 - In der Arbeitszeit gilt es beim Speichern im Dialog „Arbeitszeit ändern" und beim Löschen eines
   Eintrags.
 - Unter „Mitarbeitende" gilt es beim Speichern in der Maske „Konto bearbeiten" und bei „Stilllegen"
   und „Wieder aktivieren".
 
-Das Angebot zählt dabei als Ganzes, mit seinen Positionen und seinem Status; jeder Kommentar ist ein
-Eintrag für sich.
+Das Angebot zählt dabei als Ganzes, mit seinen Positionen und seinem Status; jeder Kommentar und
+jeder Eintrag im Verlauf ist ein Eintrag für sich.
 
 **Einstieg:** Die Abweisung erscheint von selbst, wenn man „Speichern" wählt und jemand anderes
 das Angebot seit dem Öffnen gespeichert hat. Solange der geöffnete Stand aktuell ist, merkt man vom
@@ -218,6 +219,16 @@ aktuellen Stand, danach wählt man den Eintrag erneut, wenn er noch passt. Firma
 Ansprechpartner sind getrennte Einträge: Wer die Firma ändert, weist das Speichern eines
 Ansprechpartners nicht ab. Eine neue Firma und einen neuen Ansprechpartner legt man immer ohne
 Rückfrage an.
+
+Jeder Eintrag im Verlauf einer Firma ist ein eigener Eintrag. In der Karte „Verlauf" steht die
+Meldung über dem Feld „Neuer Eintrag", wenn ein anderer den Eintrag inzwischen geändert oder
+gelöscht hat, oder man selbst in einem anderen Fenster; sie nennt, wer es wann war. Der eigene Text
+bleibt zum Kopieren stehen. Nach einer Änderung setzt „Neu laden" den aktuellen Text ins Feld und
+zeigt den eigenen unter „Deine Eingaben". Ist der Eintrag gelöscht, bleibt man auf der Seite der
+Firma: Der Verlauf zeigt den aktuellen Stand, und der eigene Text steht unter „Deine Eingaben". Der
+Verlauf und die Firma sind getrennte Einträge: Ein Eintrag im Verlauf weist das Speichern der Firma
+oder eines Ansprechpartners nicht ab, und umgekehrt. Einen neuen Eintrag schreibt man immer ohne
+Rückfrage.
 
 ### Arbeitszeit
 
@@ -406,15 +417,39 @@ erhalten. Die Firma trägt danach den Zustand „Stillgelegt" und erscheint in d
 mit dem Schalter „auch stillgelegte". An einer stillgelegten Firma entsteht kein neues Angebot.
 „Wieder aktivieren" im selben Menü macht den Schritt rückgängig.
 
+### Verlauf
+
+Im Verlauf hält man fest, was mit der Firma besprochen wurde, etwa ein Telefonat, ein Treffen oder
+eine Absprache per Mail. Die Karte „Verlauf" steht als letzte Karte auf der Seite der Firma; ohne
+Einträge sagt sie „Noch nichts festgehalten."
+
+1. In der Karte „Verlauf" den Text in das Feld „Neuer Eintrag" schreiben. Ein Eintrag hat
+   höchstens 2.000 Zeichen; Zeilenumbrüche bleiben erhalten.
+2. Unter „Ansprechpartner" wahlweise einen der aktiven Ansprechpartner der Firma wählen, um den es
+   ging, oder „kein Ansprechpartner" stehen lassen.
+3. „Eintrag speichern" wählen. Der Eintrag steht danach oben in der Liste.
+
+Jeder Eintrag nennt seinen Verfasser und Datum und Uhrzeit, zu der er gespeichert wurde, dazu den
+gewählten Ansprechpartner. Den Zeitpunkt setzt fb.crm, er lässt sich nicht ändern; wer etwas
+nachträgt, schreibt den Tag in den Text. Der neueste Eintrag steht oben. Über das Menü ⋯ am Eintrag
+lässt er sich mit „Bearbeiten" im Text und im Ansprechpartner ändern; Verfasser und Zeitpunkt
+bleiben dabei, wie sie waren. „Löschen" im selben Menü entfernt ihn nach einer Rückfrage.
+
+An einer stillgelegten Firma lässt sich der Verlauf weiter lesen und schreiben. Ein stillgelegter
+Ansprechpartner steht für neue Einträge nicht mehr zur Wahl, seine Einträge nennen ihn weiter. Beim
+Bearbeiten eines solchen Eintrags bleibt er vorbelegt und trägt den Zusatz „(stillgelegt)"; man kann
+speichern, ohne ihn zu ändern. Wählt man einen anderen oder keinen, steht er danach nicht mehr zur
+Wahl.
+
 ### Die Seite der Firma
 
 Oben stehen Name, Anschrift und Zustand mit den Tasten „Bearbeiten",
 „Neuer Ansprechpartner" und „Angebot anlegen". Darunter folgen die Karten „Ansprechpartner",
 „Stammdaten" mit den Steuerangaben und „Angebote" mit allen Angeboten an diese Firma, jeweils mit
-Titel, Datum, Summe und Status.
+Titel, Datum, Summe und Status. Als letzte Karte folgt „Verlauf" mit den Einträgen zu dieser Firma.
 
-**Ergebnis:** Die Firma steht in der Übersicht, und ihre Seite zeigt Ansprechpartner, Stammdaten
-und Angebote an einer Stelle.
+**Ergebnis:** Die Firma steht in der Übersicht, und ihre Seite zeigt Ansprechpartner, Stammdaten,
+Angebote und Verlauf an einer Stelle.
 
 ## Angebote
 
@@ -801,8 +836,8 @@ Person meldet sich danach wieder mit ihrer Adresse an.
 - ReadOnly liest alles, auch die eigenen Angaben und die Rechnungseinstellungen, und ändert nichts.
   „Mitarbeitende" steht ReadOnly nicht offen. Bei Firmen, Angeboten, Rechnungen und in der
   Arbeitszeit fehlen ReadOnly die Tasten zum Anlegen, Ändern, Stellen, Stornieren, Hochladen,
-  Kommentieren und „Zeit erfassen"; Anlagen und Rechnungen lassen sich weiter ansehen und
-  herunterladen. ReadOnly storniert keine Rechnung, sieht aber stornierte Rechnungen,
+  Kommentieren, Schreiben im Verlauf und „Zeit erfassen"; Anlagen und Rechnungen lassen sich weiter
+  ansehen und herunterladen. ReadOnly storniert keine Rechnung, sieht aber stornierte Rechnungen,
   Stornorechnungen und den Grund.
 
 ### Der letzte C-Level

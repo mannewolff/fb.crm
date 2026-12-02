@@ -39,6 +39,7 @@ import Kopfkarte from '../components/Kopfkarte';
 import { useKopfPfad } from '../components/KopfPfad';
 import type { PfadVerweis } from '../components/KopfPfad';
 import KupferTaste from '../components/KupferTaste';
+import Verlauf from '../components/Verlauf';
 import WeicheTaste from '../components/WeicheTaste';
 import ZustandsChip from '../components/ZustandsChip';
 import { istBearbeitungskonflikt, nichtGefunden } from '../lib/apifehler';
@@ -51,8 +52,9 @@ import { ABSTAND_BUEHNE } from '../theme';
  * Die Detailansicht einer Firma (Kriterien 5, 10, 13, 14) in der Kupferwolke.
  *
  * Oben die {@link Kopfkarte} mit Mal, Namen, Adresszeile und genau einem Zustands-Chip, rechts die
- * Aktionen; darunter die Ansprechpartner als {@link Innenkarte}n im Raster, danach die Stammdaten
- * und die Angebote an die Firma. Die Kupfertaste der Ansicht ist „Angebot anlegen": Ein Angebot
+ * Aktionen; darunter die Ansprechpartner als {@link Innenkarte}n im Raster, danach die Stammdaten,
+ * die Angebote an die Firma und als letzte Karte der {@link Verlauf} (Plan #527, E19): Er laedt
+ * selbst, und sein Ausfall meldet nur seine Karte. Die Kupfertaste der Ansicht ist „Angebot anlegen": Ein Angebot
  * entsteht an der Firma (Issue #126). Vier Zusagen tragen die Ansicht:
  *
  * <ul>
@@ -582,6 +584,7 @@ export default function FirmaPage() {
         >
           <Angebotekarte stand={angebotStand} />
         </Karte>
+        <Verlauf firmaId={firma.id} ansprechpartner={firma.ansprechpartner} />
       </>
     );
   } else if (stand.art === 'laedt') {
