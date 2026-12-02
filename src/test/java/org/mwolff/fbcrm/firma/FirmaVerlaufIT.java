@@ -3,13 +3,17 @@ package org.mwolff.fbcrm.firma;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.tuple;
 
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -31,6 +35,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.convention.TestBean;
 
 /**
  * Der Verlauf an der Firma ueber HTTP, mit Sitzungen mehrerer Konten und gegen eine echte
@@ -45,6 +50,12 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * <p>Jedes Konto meldet sich mit eigener Sitzung an; die Rolle steht in der Zeile des Kontos. Die
  * Zeilen und Staende werden ueber {@link JdbcTemplate} gelesen, damit ein abgewiesener Aufruf
  * nachweislich nichts geaendert hat.
+ *
+ * <p><b>Die Uhr ist stellbar</b> ({@link StellbareUhr}, als Bean {@code clock} ueber {@link
+ * TestBean}): Sie laeuft wie die Uhr der Anwendung, bis ein Fall sie auf einen festen Zeitpunkt
+ * stellt. So entsteht der Eintrag der Kollegin „gestern" auf dem Weg, den auch die Anwendung nimmt,
+ * statt nachtraeglich per SQL (Issue #561). Der eigene Anwendungskontext dieser Klasse ist der
+ * Preis dafuer.
  */
 class FirmaVerlaufIT extends AbstractIntegrationTest {
 
@@ -54,6 +65,10 @@ class FirmaVerlaufIT extends AbstractIntegrationTest {
   private static final Instant GESTERN = Instant.parse("2026-11-30T15:42:00Z");
 
   private static final String GELOESCHT = "\"art\":\"gelöscht\"";
+
+  /** Die Uhr der Anwendung in diesem Kontext; ersetzt die Bean {@code clock} aus TimeConfig. */
+  @TestBean(name = "clock", methodName = "stellbareUhr")
+  private Clock uhr;
 
   private final TestRestTemplate rest;
   private final SecretHasher hasher;
@@ -86,6 +101,66 @@ class FirmaVerlaufIT extends AbstractIntegrationTest {
             .id();
     anna = ansprechpartner("Anna", "Adler");
     bernd = ansprechpartner("Bernd", "Berg");
+  }
+
+  // ---------------------------------------------------------------- Uhr
+
+  /** Die Fabrik der Bean {@code clock} fuer diesen Kontext (siehe {@link TestBean}). */
+  static Clock stellbareUhr() {
+    return new StellbareUhr();
+  }
+
+  private StellbareUhr uhr() {
+    return (StellbareUhr) uhr;
+  }
+
+  /**
+   * Eine Uhr, die wie die Uhr der Anwendung laeuft (mikrosekundengenau), bis sie auf einen festen
+   * Zeitpunkt gestellt wird. Eine Fassung in anderer Zone ({@link #withZone}) teilt den festen
+   * Zeitpunkt mit ihr. Die Anfragen laufen in den Threads des Servers, darum steht er in einer
+   * {@link AtomicReference}.
+   */
+  static final class StellbareUhr extends Clock {
+
+    private static final Clock LAUFEND = Clock.tick(Clock.systemUTC(), Duration.ofNanos(1_000));
+
+    private final ZoneId zone;
+    private final AtomicReference<@Nullable Instant> fest;
+
+    StellbareUhr() {
+      this(ZoneOffset.UTC, new AtomicReference<>());
+    }
+
+    private StellbareUhr(final ZoneId zone, final AtomicReference<@Nullable Instant> fest) {
+      this.zone = zone;
+      this.fest = fest;
+    }
+
+    /** Haelt die Uhr auf dem genannten Zeitpunkt an. */
+    void stelleAuf(final Instant zeitpunkt) {
+      fest.set(zeitpunkt);
+    }
+
+    /** Laesst die Uhr wieder mit der Zeit laufen. */
+    void laufeWeiter() {
+      fest.set(null);
+    }
+
+    @Override
+    public ZoneId getZone() {
+      return zone;
+    }
+
+    @Override
+    public Clock withZone(final ZoneId andere) {
+      return new StellbareUhr(andere, fest);
+    }
+
+    @Override
+    public Instant instant() {
+      final @Nullable Instant angehalten = fest.get();
+      return angehalten == null ? LAUFEND.instant() : angehalten;
+    }
   }
 
   // ---------------------------------------------------------------- Helfer
@@ -253,12 +328,13 @@ class FirmaVerlaufIT extends AbstractIntegrationTest {
             .id();
     final HttpHeaders meine = sitzung;
     sitzung = kollegin();
-    final long ihrer = geschrieben("Rabatt von 5 % zugesagt").id();
-    jdbc.update(
-        "UPDATE firma_verlauf SET created_at = ?, updated_at = ? WHERE id = ?",
-        GESTERN.atOffset(ZoneOffset.UTC),
-        GESTERN.atOffset(ZoneOffset.UTC),
-        Long.valueOf(ihrer));
+    uhr().stelleAuf(GESTERN);
+    final long ihrer;
+    try {
+      ihrer = geschrieben("Rabatt von 5 % zugesagt").id();
+    } finally {
+      uhr().laufeWeiter();
+    }
     sitzung = meine;
 
     // When — ich oeffne heute die Seite der Firma.
