@@ -61,13 +61,15 @@ final class Kundenblick {
 
   /*
    * Eine Zeile: Netto Cent fuer Cent summiert, der Name von der ersten Rechnung der Firma, der
-   * Anteil nur bei positiven Einnahmen (E17).
+   * Anteil nur bei positiven Einnahmen (E17). Die Grenze steht als signum() == 1 statt > 0: Beim
+   * Nenner 0 liefert schon Quote null, eine Grenzverschiebung auf >= 0 waere darum ein Mutant, den
+   * kein Test toeten kann (#567).
    */
   private static Kundenzeile zeile(
       final List<GestellteRechnung> gruppe, final BigDecimal einnahmenNetto) {
     final BigDecimal netto = Geldrechnung.summe(gruppe.stream().map(GestellteRechnung::netto));
     final @Nullable BigDecimal anteil =
-        einnahmenNetto.signum() > 0 ? Quote.prozent(netto, einnahmenNetto) : null;
+        einnahmenNetto.signum() == 1 ? Quote.prozent(netto, einnahmenNetto) : null;
     return new Kundenzeile(gruppe.getFirst().firmaName(), netto, anteil);
   }
 }

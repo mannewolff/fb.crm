@@ -52,6 +52,23 @@ class KundenblickTest {
   }
 
   @Test
+  void zeilen_whenTheEinnahmenNettoAreZeroAcrossTwoFirmen_thenNoFirmaGetsAnAnteil() {
+    // Given — die Stornorechnung an Birke hebt die Rechnung an Adler im Jahr auf.
+    final List<GestellteRechnung> rechnungen =
+        List.of(
+            rechnung(1L, "Adler AG", "500.00", Rechnungszustand.GESTELLT),
+            rechnung(2L, "Birke GmbH", "-500.00", Rechnungszustand.STORNORECHNUNG));
+
+    // When
+    final List<Kundenzeile> zeilen = Kundenblick.zeilen(rechnungen, new BigDecimal("0.00"));
+
+    // Then — auch Firmen mit Betrag ungleich 0 tragen keinen Anteil.
+    assertThat(zeilen)
+        .extracting(Kundenzeile::firmaName, Kundenzeile::anteil)
+        .containsExactly(tuple("Adler AG", null), tuple("Birke GmbH", null));
+  }
+
+  @Test
   void zeilen_whenTheEinnahmenNettoAreNegative_thenEveryAnteilIsNull() {
     // Given — im Jahr steht nur die Stornorechnung zu einer Rechnung des Vorjahres, dazu eine
     //         kleinere Rechnung an eine zweite Firma.
