@@ -5,15 +5,29 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import StartseitePage from './StartseitePage';
 import { KopfPfadProvider } from '../components/KopfPfad';
+import { heute } from '../lib/tag';
 import { fetchNachPfad, json, leer } from '../test/fetchNachPfad';
 import type { Routen } from '../test/fetchNachPfad';
 import { renderMitTheme } from '../test/render';
+
+// Die Karte „Wiedervorlagen" fragt nach dem Schreibrecht; ohne Angabe gilt C-Level (Issue #577).
+vi.mock('../auth/rechte', () => import('../test/rechteDoppel'));
 
 const OHNE_MONAT = 'GET /api/startseite';
 const WEG_FORECAST = '/api/startseite/forecast';
 const FORECAST = `GET ${WEG_FORECAST}`;
 const WEG_SEPTEMBER = '/api/startseite?zeitraum=2026-09';
 const SEPTEMBER = `GET ${WEG_SEPTEMBER}`;
+
+/**
+ * Der Weg der Karte „Wiedervorlagen" mit dem heutigen Tag der Ortszeit (Plan #568, E8, E19).
+ *
+ * Eine Funktion und keine Konstante: Der Tag wird gelesen, wenn die Tafel entsteht, wie die Karte
+ * ihn beim Laden liest.
+ */
+function wegWiedervorlagen(): string {
+  return `/api/wiedervorlagen/faellig?bis=${heute()}`;
+}
 
 /** Die zwoelf waehlbaren Monate, wie der Server sie schickt — neuester zuerst. */
 const MONATE: readonly string[] = [
@@ -279,13 +293,20 @@ function renderSeite(adresse = '/') {
 }
 
 /**
- * Das fetch-Doppel der Seite, immer mit dem Weg des Forecasts (Issue #313).
+ * Das fetch-Doppel der Seite, immer mit dem Weg des Forecasts (Issue #313) und dem der Karte
+ * „Wiedervorlagen" mit leerer Liste (Plan #568, E19).
  *
- * Der Eintrag steht hier und nicht in jeder einzelnen Tafel: Die Seite fragt den Forecast bei jedem
- * Aufbau, unabhaengig vom Zeitraum. Wer ihn anders braucht, ueberschreibt ihn in seiner Tafel.
+ * Die Eintraege stehen hier und nicht in jeder einzelnen Tafel: Die Seite fragt beide bei jedem
+ * Aufbau, unabhaengig vom Zeitraum. Wer einen anders braucht, ueberschreibt ihn in seiner Tafel.
+ * Die Karte wird nicht ersetzt: Ohne Antwort meldete sie einen Ausfall, und Erwartungen an genau
+ * eine Meldung wuerden rot.
  */
 function mitRouten(routen: Routen) {
-  return fetchNachPfad({ [FORECAST]: json(200, FORECAST_STAND), ...routen });
+  return fetchNachPfad({
+    [FORECAST]: json(200, FORECAST_STAND),
+    [`GET ${wegWiedervorlagen()}`]: json(200, { wiedervorlagen: [] }),
+    ...routen,
+  });
 }
 
 /** Die Stellen der vier Kacheln im Raster, in ihrer zugesagten Reihenfolge (Issue #285). */
@@ -467,7 +488,11 @@ describe('StartseitePage (Issue #216; #206 Kriterien 1, 3 bis 8)', () => {
     renderSeite('/?zeitraum=2026-09');
 
     await screen.findByRole('table', { name: 'Angebote in Arbeit' });
-    expect(aufruf.mock.calls.map(([ziel]) => ziel)).toEqual([WEG_SEPTEMBER, WEG_FORECAST]);
+    expect(aufruf.mock.calls.map(([ziel]) => ziel)).toEqual([
+      wegWiedervorlagen(),
+      WEG_SEPTEMBER,
+      WEG_FORECAST,
+    ]);
   });
 
   it('fragt ohne Parameter, wenn in der Adresse kein Monat steht', async () => {
@@ -476,7 +501,11 @@ describe('StartseitePage (Issue #216; #206 Kriterien 1, 3 bis 8)', () => {
     renderSeite('/?zeitraum=uebermorgen');
 
     await screen.findByRole('table', { name: 'Angebote in Arbeit' });
-    expect(aufruf.mock.calls.map(([ziel]) => ziel)).toEqual(['/api/startseite', WEG_FORECAST]);
+    expect(aufruf.mock.calls.map(([ziel]) => ziel)).toEqual([
+      wegWiedervorlagen(),
+      '/api/startseite',
+      WEG_FORECAST,
+    ]);
   });
 
   it('meldet den Ausfall, wenn der Stand nicht zu erreichen ist', async () => {
@@ -692,7 +721,11 @@ describe('StartseitePage: Zeitraumwahl (Issue #281; #273 Kriterien 1, 2, 5 bis 9
     renderSeite('/');
 
     await screen.findByRole('table', { name: 'Angebote in Arbeit' });
-    expect(aufruf.mock.calls.map(([ziel]) => ziel)).toEqual(['/api/startseite', WEG_FORECAST]);
+    expect(aufruf.mock.calls.map(([ziel]) => ziel)).toEqual([
+      wegWiedervorlagen(),
+      '/api/startseite',
+      WEG_FORECAST,
+    ]);
   });
 
   it('laesst „Angebote in Arbeit" und den offenen Stand beim Wechsel aufs Jahr stehen', async () => {
@@ -891,6 +924,7 @@ describe('StartseitePage: Karte „Forecast" (Issue #313)', () => {
     const tafel = await screen.findByRole('table', { name: 'Forecast' });
     await screen.findByRole('table', { name: 'Angebote in Arbeit' });
     expect(kartentitel()).toEqual([
+      'Wiedervorlagen',
       'Angebote in Arbeit',
       'Noch nicht abgerechnet',
       'Offene Rechnungen',
@@ -975,5 +1009,54 @@ describe('StartseitePage: Karte „Forecast" (Issue #313)', () => {
     renderSeite();
 
     expect(screen.getByText('Der Forecast wird geladen …')).toBeInTheDocument();
+  });
+});
+
+/**
+ * Die Karte „Wiedervorlagen" (Issue #577; Plan #568, E18; #502 Kriterien 6 und 8).
+ *
+ * Die Karte selbst belegt `Wiedervorlagenkarte.test.tsx`. Hier steht, was nur die Seite weiss: wo
+ * die Karte steht und dass der Zeitraum, der als Suchparameter in der Seite lebt, sie nicht neu
+ * laedt.
+ */
+describe('StartseitePage: Karte „Wiedervorlagen" (Issue #577)', () => {
+  it('Karte „Wiedervorlagen" steht zuerst', async () => {
+    mitRouten({ [OHNE_MONAT]: json(200, STAND) });
+
+    renderSeite();
+
+    await screen.findByRole('table', { name: 'Angebote in Arbeit' });
+    expect(await screen.findByText('Heute ist nichts fällig.')).toBeInTheDocument();
+    const karte = screen.getByRole('heading', { level: 2, name: 'Wiedervorlagen' });
+    const start = screen.getByRole('heading', { level: 1, name: 'Start' });
+    // Vor der Karte „Start" mit den Kennzahlen; deren `h1` bleibt die einzige der Seite.
+    expect(karte.compareDocumentPosition(start) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getAllByRole('heading', { level: 2 })[0]).toBe(karte);
+  });
+
+  it('nach einem Wechsel des Zeitraums wurde `GET /api/wiedervorlagen/faellig` genau einmal gerufen', async () => {
+    const nutzer = userEvent.setup();
+    const aufruf = mitRouten({
+      [OHNE_MONAT]: json(200, STAND),
+      [JAHR_2026]: json(200, JAHRES_STAND),
+    });
+
+    renderSeite();
+    await screen.findByText('Heute ist nichts fällig.');
+    await nutzer.selectOptions(
+      await screen.findByRole('combobox', { name: 'Zeitraum' }),
+      '2026',
+    );
+    await screen.findByRole('table', { name: 'Abgerechnet' });
+
+    expect(screen.getByText('Heute ist nichts fällig.')).toBeInTheDocument();
+    expect(
+      aufruf.mock.calls
+        .map(([ziel]) => ziel)
+        .filter(
+          (ziel) => typeof ziel === 'string' && ziel.startsWith('/api/wiedervorlagen/faellig'),
+        ),
+    ).toEqual([wegWiedervorlagen()]);
   });
 });

@@ -32,6 +32,7 @@ import { useKopfPfad } from '../components/KopfPfad';
 import type { PfadVerweis } from '../components/KopfPfad';
 import Tafel, { type TafelSpalte } from '../components/Tafel';
 import WeicheTaste from '../components/WeicheTaste';
+import Wiedervorlagenkarte from '../components/Wiedervorlagenkarte';
 import { monatWort, stundenWort } from '../lib/arbeitszeit';
 import { alsZeitraum, zeitraumWort } from '../lib/zeitraum';
 import { euro } from '../lib/geld';
@@ -84,6 +85,11 @@ import { ABSTAND_BUEHNE, RADIUS_RUND, ZAHLEN_KLASSE } from '../theme';
  * den vier Kennzahl-Karten (Plan #303, E8) und <b>ausserhalb</b> der Bedingung auf den
  * Geschaeftsstand (E15): Sonst verschwaende sie bei jedem Wechsel des Zeitraums, solange der neue
  * laedt. Die beiden Wege fallen getrennt aus — jeder traegt seine eigene Meldung.
+ *
+ * <b>Die Karte „Wiedervorlagen" steht ganz oben</b>, vor der Karte „Start" mit den Kennzahlen (Plan
+ * #568, E18; #502 Kriterium 6), deren `h1` bleibt. Sie laedt selbst und wie der Forecast nur beim
+ * Aufbau: Den Zeitraum der Adresse kennt sie nicht, ein Wechsel dort laedt sie nicht neu
+ * (Kriterium 8), und ihr Ausfall meldet nur sie.
  *
  * <b>Der Weg liegt auf dem Datum</b>, nicht auf der Zeile — wie in {@link Angebotsliste}: Ein
  * Angebot hat keine Nummer, und ein `tr` mit `onClick` waere fuer Tastatur und Screenreader kein
@@ -777,6 +783,7 @@ export default function StartseitePage() {
 
   return (
     <Box sx={{ display: 'flex', flexDirection: 'column', gap: ABSTAND_BUEHNE }}>
+      <Wiedervorlagenkarte />
       <Karte
         titel="Start"
         titelEbene={1}

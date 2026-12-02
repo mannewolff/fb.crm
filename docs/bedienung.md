@@ -767,24 +767,35 @@ Der Weg zurück ist ein Storno, siehe „Rechnung stornieren".
 
 ## Startseite
 
-**Zweck:** Die Startseite zeigt den Geschäftsstand auf einen Blick: was in Arbeit ist, was noch
-nicht abgerechnet ist, welche Rechnungen offen sind und was im gewählten Zeitraum abgerechnet
-wurde. Die Zahlen laufen dort aus Angeboten, Arbeitszeit und Rechnungen zusammen; entstanden sind
-sie an diesen Stellen, die Startseite zeigt sie nur.
+**Zweck:** Die Startseite zeigt den Geschäftsstand auf einen Blick: welche Wiedervorlagen fällig
+sind, was in Arbeit ist, was noch nicht abgerechnet ist, welche Rechnungen offen sind und was im
+gewählten Zeitraum abgerechnet wurde. Die Zahlen laufen dort aus Angeboten, Arbeitszeit und
+Rechnungen zusammen; entstanden sind sie an diesen Stellen, die Startseite zeigt sie nur.
 
 **Einstieg:** Nach der Anmeldung landet man auf der Startseite „Start" unter der Adresse `/`.
 
 ### Geschäftsstand lesen
 
-1. Oben einen Zeitraum wählen, einen Monat oder ein ganzes Jahr. Der Zeitraum steht danach in der
-   Adresse.
-2. Die Kennzahlen lesen: „Angebote in Arbeit", „Noch nicht abgerechnet", „Offene Rechnungen" und
+1. Ganz oben, über den Kennzahlen, steht die Karte „Wiedervorlagen". Sie zeigt alle Wiedervorlagen
+   an Angeboten und Firmen, deren Datum heute ist oder zurückliegt: den Stand von heute in der
+   eigenen Ortszeit beim Öffnen der Startseite, gleich welcher Zeitraum gewählt ist. Die älteste
+   steht oben, bei gleichem Datum die zuerst gespeicherte. Jede Zeile nennt das Datum, das Angebot
+   mit Titel und Firma (ein internes Projekt nur mit Titel) oder die Firma mit ihrem Namen, die
+   Notiz und die Person, die die Wiedervorlage zuletzt gespeichert hat; ein Klick auf die Zeile
+   führt zur Seite des Angebots oder der Firma. „Erledigt" in der Zeile erledigt die Wiedervorlage,
+   ohne die Seite zu öffnen, und die Zeile verschwindet. Hat inzwischen jemand die Wiedervorlage
+   geändert oder erledigt, wird „Erledigt" abgewiesen, und die Meldung nennt, wer es wann war;
+   „Neu laden" zeigt danach, was jetzt fällig ist. Ist nichts fällig, sagt die Karte „Heute ist
+   nichts fällig." ReadOnly sieht die Karte ohne die Taste „Erledigt".
+2. Oben in der Karte „Start" einen Zeitraum wählen, einen Monat oder ein ganzes Jahr. Der Zeitraum
+   steht danach in der Adresse.
+3. Die Kennzahlen lesen: „Angebote in Arbeit", „Noch nicht abgerechnet", „Offene Rechnungen" und
    „Abgerechnet". Unter jeder Kennzahl steht in einer eigenen Karte, woraus sie entstanden ist.
    „Offene Rechnungen" und „Angebote in Arbeit" zeigen den Stand von heute, unabhängig vom
    gewählten Zeitraum; „Abgerechnet" zählt nach Rechnungsdatum, nicht nach Zahlungseingang.
-3. Bei einem gewählten Jahr nennt die Karte „Abgerechnet" die Monate des Jahres mit „Rechnungen",
+4. Bei einem gewählten Jahr nennt die Karte „Abgerechnet" die Monate des Jahres mit „Rechnungen",
    „Netto", „Brutto" und „Offen". „Zu den Rechnungen" führt zur Übersicht „Rechnungen".
-4. Die Karte „Forecast" zeigt je Jahr, was „Zugesagt" und was „Angeboten" ist, mit der „Summe".
+5. Die Karte „Forecast" zeigt je Jahr, was „Zugesagt" und was „Angeboten" ist, mit der „Summe".
    Ein Jahr lässt sich aufklappen und nennt dann die noch offenen Positionen mit ihrem Restbetrag.
    Aufgeklappt stehen die Positionen nach Monat, der früheste zuerst, und Positionen ohne Monat
    am Ende des Jahres. Die Spalte „Monat“ vor „Position“ nennt den Monat und bleibt bei einer
