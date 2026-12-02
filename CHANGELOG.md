@@ -11,6 +11,47 @@ bleibt stehen, auch wenn nichts darunter steht.
 
 ## [Unreleased]
 
+## [1.11.0] - 2026-12-02
+
+- chore: release (Kartenprüfung)
+- Rechnung ohne Mehrwertsteuer: Gründe auf der Seite Jahresabschlüsse und Bedienungsanleitung (Issue #555)
+- Rechnung ohne Mehrwertsteuer: Auswahl auf der Rechnungsseite und Bedienungsanleitung (Issue #554)
+- Rechnung ohne Mehrwertsteuer: Zeile je Grund im Jahresabschluss (Issue #552)
+- Rechnung ohne Mehrwertsteuer: Stornorechnung mit Grund als E-Rechnung (Issue #551)
+- Rechnung ohne Mehrwertsteuer: Gründe und Felder im Frontend (Issue #553)
+- Rechnung ohne Mehrwertsteuer: E-Rechnung mit Steuerkategorie je Grund (Issue #550)
+- Rechnung ohne Mehrwertsteuer: Hinweis und USt-IdNr. auf dem Rechnungsdokument (Issue #549)
+- Rechnung ohne Mehrwertsteuer: Stellen mit Grund, Landprüfung und Pflichtangaben (Issue #548)
+- Rechnung ohne Mehrwertsteuer: Wahl am Entwurf über die Schnittstelle (Issue #546)
+- Rechnung ohne Mehrwertsteuer: Datenbank und Domäne (Issue #545)
+- Verlauf: Karte auf der Seite der Firma und Bedienungsanleitung (Issue #538)
+- Verlauf: API-Modul und Karte Verlauf mit Ansprechpartner (Issue #537)
+- Verlauf: Zusatzfeld und Fall „gelöscht“ ohne Übersicht im Eintragsbereich (Issue #536)
+- Verlauf: Eintragsbereich aus Kommentare.tsx herauslösen (Issue #535)
+- Verlauf: Konfliktmeldung mit wahlweiser Übersicht (Issue #534)
+- Verlauf: Szenarien und Grenzfälle in FirmaVerlaufIT (Issue #533)
+- Verlauf: Wege unter /api/firmen/{firmaId}/verlauf (Issue #532)
+- Verlauf: Anwendungsfall Ändern und Löschen mit Konfliktschutz (Issue #531)
+- Verlauf: Anwendungsfall Lesen und Schreiben mit Architekturregel (Issue #530)
+- Verlauf: Migration, Fachobjekt und Bestand (Issue #529)
+- Verlauf: Namensregel als anzeigename() am Ansprechpartner (Issue #528)
+- Storno: Test für den Absender mit nur einer USt-IdNr. in der Kopie (Refs #519)
+- Restart-Regel unless-stopped im Produktions-Overlay (Issue #513)
+- Storno: Stornieren auf der Rechnungsseite mit Rückfrage, Verweis und Bedienungsanleitung (Issue #525)
+- Storno: Grenzfälle in RechnungStornoGrenzfaelleIT (Issue #521)
+- Storno: Zustände Storniert und Stornorechnung im Frontend, Übersicht und Karte am Angebot (Issue #523)
+- Storno: Backend-Szenarien in RechnungStornoIT und KoSIT-Pruefung der Stornorechnung (Issue #520)
+- Storno: Anwendungsfall RechnungStornierenUseCase und POST /api/rechnungen/{id}/storno (Issue #519)
+- Storno: Verweis, Grund und neue Zustände in der Lesesicht der API (Issue #518)
+- Storno: Dokument und E-Rechnung der Stornorechnung, Dateiname (Issue #517)
+- Storno: Zählweise in Startseite und Jahresabschluss absichern, Anteil je Kunde bei Minus (Issue #516)
+- Storno: Negative Beträge im Frontend lesen, schreiben und runden (Issue #522)
+- Storno: Grund-Feld als StornogrundFeld herausziehen und im Angebotsdialog nutzen (Issue #524)
+- Storno: Zustände, Migration V41 und Stornorechnung in der Domäne (Issue #515)
+- claude-workflow.kit version 6.3.13
+- chore: release (Kartenprüfung)
+- Projektbeschreibung und Dokumentation auf mehrere Personen mit Rollen nachziehen (Issue #494)
+
 ## [1.10.0] - 2026-11-16
 
 - claude-workflow-kit 6.2.4: .gitignore und Vorlage nachgezogen
