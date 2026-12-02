@@ -452,4 +452,43 @@ describe('Eintragsbereich — Fall „gelöscht" ohne Übersicht (Plan #527, E16
     expect(await screen.findByText('Danach')).toBeInTheDocument();
     expect(screen.queryByText(GELOESCHT)).not.toBeInTheDocument();
   });
+
+  it('legt beim Speichern eines offenen Feldes den Stand vom Oeffnen vor, auch wenn das Loeschen eines anderen Eintrags die Liste neu geladen hat (Issue #557)', async () => {
+    const nutzer = userEvent.setup();
+    const wege = themaWege([MIT_THEMA, OHNE_THEMA]);
+    wege.loeschen.mockRejectedValue(abweisung('gelöscht'));
+    wege.aendern.mockRejectedValue(abweisung('veraltet'));
+
+    renderMitThema(wege);
+    await waehle(nutzer, 'Bearbeiten');
+    await nutzer.type(screen.getByLabelText(TEXTE.feldBearbeiten), ' – meine Ergänzung');
+    // Inzwischen hat jemand den Eintrag mit Thema geaendert und den ohne Thema geloescht.
+    wege.lesen.mockResolvedValue([
+      { ...MIT_THEMA, text: 'Annas Fassung', thema: 'Annas Thema', version: 3 },
+    ]);
+    await nutzer.click(
+      screen.getByRole('button', { name: 'Aktionen für Eintrag vom 19.11.2026, 09:00' }),
+    );
+    await nutzer.click(await screen.findByRole('menuitem', { name: 'Löschen' }));
+    const frage = await screen.findByRole('dialog');
+    await nutzer.click(within(frage).getByRole('button', { name: 'Löschen' }));
+    expect(await screen.findByText(GELOESCHT)).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getAllByTestId('eintrag')).toHaveLength(1);
+    });
+
+    // Das Feld zeigt weiter den eigenen Text auf dem Stand vom Oeffnen; der gilt beim Speichern.
+    expect(screen.getByLabelText(TEXTE.feldBearbeiten)).toHaveValue(
+      'Telefonat mit Frau Lenz – meine Ergänzung',
+    );
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(await screen.findByText(GEAENDERT)).toBeInTheDocument();
+    expect(wege.aendern).toHaveBeenCalledWith(
+      7,
+      2,
+      'Telefonat mit Frau Lenz – meine Ergänzung',
+      'Angebot',
+    );
+  });
 });

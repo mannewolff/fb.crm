@@ -181,9 +181,19 @@ const SYMBOL = 16;
 /** Was der Bereich ueber seinen Bestand weiss. */
 type Stand = 'laedt' | 'gelesen' | 'ausfall';
 
-/** Der offene Bearbeitungsplatz: welcher Eintrag, welcher Text und Zusatzwert, welche Meldungen. */
+/**
+ * Der offene Bearbeitungsplatz: welcher Eintrag auf welchem Stand, welcher Text und Zusatzwert,
+ * welche Meldungen.
+ */
 interface Bearbeitung<W> {
   readonly id: number;
+  /**
+   * Der Stand, auf dem der Text im Feld beruht — gesetzt beim Oeffnen und beim „Neu laden", das
+   * den Stand des Servers ins Feld setzt, sonst nie. Ein Neuladen der Liste aus anderem Anlass
+   * aendert ihn nicht: Sonst legte „Speichern" den eigenen alten Text auf einem neueren Stand vor,
+   * und fremde Aenderungen gingen ohne Konfliktmeldung verloren (Issue #557).
+   */
+  readonly version: number;
   readonly text: string;
   readonly fehler?: string;
   /** `undefined` ohne Zusatzfeld. */
@@ -355,10 +365,11 @@ export default function Eintragsbereich<E extends Eintrag, W extends Zusatzwert 
   };
 
   /**
-   * Aendert den Text eines Eintrags auf seinem gelesenen Stand; der Zeitpunkt kommt aus der
-   * Antwort. Bei einer Abweisung bleibt das Feld mit dem eigenen Text offen.
+   * Aendert den Text eines Eintrags auf dem Stand, auf dem das Feld beruht — nicht auf dem der
+   * Liste, die inzwischen neuer sein kann; der Zeitpunkt kommt aus der Antwort. Bei einer
+   * Abweisung bleibt das Feld mit dem eigenen Text offen.
    */
-  const aendern = async (offen: Bearbeitung<W>, eintrag: E) => {
+  const aendern = async (offen: Bearbeitung<W>) => {
     const geprueft = pruefe(offen.text, texte);
     if (geprueft.fehler !== undefined) {
       setzeBearbeitung({ ...offen, fehler: geprueft.fehler });
@@ -368,7 +379,7 @@ export default function Eintragsbereich<E extends Eintrag, W extends Zusatzwert 
     setzeAbweisung(null);
     setzeLaeuft(true);
     try {
-      const neu = await wege.aendern(offen.id, eintrag.version, geprueft.text, offen.zusatz);
+      const neu = await wege.aendern(offen.id, offen.version, geprueft.text, offen.zusatz);
       setzeEintraege(eintraege.map((alt) => (alt.id === neu.id ? neu : alt)));
       setzeBearbeitung(null);
     } catch (ursache: unknown) {
@@ -435,7 +446,12 @@ export default function Eintragsbereich<E extends Eintrag, W extends Zusatzwert 
     setzeBearbeitung(
       aktuell === undefined
         ? null
-        : { id: aktuell.id, text: aktuell.text, zusatz: startwert(aktuell) },
+        : {
+            id: aktuell.id,
+            version: aktuell.version,
+            text: aktuell.text,
+            zusatz: startwert(aktuell),
+          },
     );
   };
 
@@ -485,6 +501,7 @@ export default function Eintragsbereich<E extends Eintrag, W extends Zusatzwert 
                     onAuswahl: () => {
                       setzeBearbeitung({
                         id: eintrag.id,
+                        version: eintrag.version,
                         text: eintrag.text,
                         zusatz: startwert(eintrag),
                       });
@@ -542,7 +559,7 @@ export default function Eintragsbereich<E extends Eintrag, W extends Zusatzwert 
             <Box sx={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               <WeicheTaste
                 onClick={() => {
-                  void aendern(offen, eintrag);
+                  void aendern(offen);
                 }}
                 disabled={laeuft}
               >
