@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   inHundertsteln,
+  inHundertstelnMitVorzeichen,
+  inHundertstelnMitVorzeichenOderNull,
   inHundertstelnOderNull,
   jaNein,
   liste,
@@ -101,6 +103,8 @@ describe('inHundertsteln', () => {
     ['eine Zeichenkette', '2500.03'],
     ['drei Nachkommastellen', 2500.031],
     ['einen negativen Wert', -1],
+    ['einen negativen Betrag', -1.0],
+    ['einen negativen Cent-Betrag', -0.05],
     ['null', null],
   ])('weist %s ab', (_fall, wert) => {
     expect(() => inHundertsteln(wert)).toThrow(TypeError);
@@ -124,5 +128,49 @@ describe('inHundertstelnOderNull', () => {
     ['nichts', undefined],
   ])('weist %s ab', (_fall, wert) => {
     expect(() => inHundertstelnOderNull(wert)).toThrow(TypeError);
+  });
+});
+
+describe('inHundertstelnMitVorzeichen', () => {
+  it.each<[number, number]>([
+    [-1.0, -100],
+    [-0.05, -5],
+    [-2500.03, -250003],
+    [0, 0],
+    [2500.03, 250003],
+  ])('liest %d als %i Hundertstel', (wert, erwartet) => {
+    expect(inHundertstelnMitVorzeichen(wert)).toBe(erwartet);
+  });
+
+  it('liest die negative Null als Null und nicht als -0', () => {
+    expect(Object.is(inHundertstelnMitVorzeichen(-0), 0)).toBe(true);
+  });
+
+  it.each([
+    ['eine Zeichenkette', '-1.00'],
+    ['drei Nachkommastellen', -2500.031],
+    ['null', null],
+    ['nichts', undefined],
+  ])('weist %s ab', (_fall, wert) => {
+    expect(() => inHundertstelnMitVorzeichen(wert)).toThrow(TypeError);
+  });
+});
+
+describe('inHundertstelnMitVorzeichenOderNull', () => {
+  it.each<[number | null, number | null]>([
+    [-1.0, -100],
+    [-0.05, -5],
+    [0, 0],
+    [null, null],
+  ])('liest %s als %s', (wert, erwartet) => {
+    expect(inHundertstelnMitVorzeichenOderNull(wert)).toBe(erwartet);
+  });
+
+  it.each([
+    ['drei Nachkommastellen', -1.005],
+    ['eine Zeichenkette', '-19.5'],
+    ['nichts', undefined],
+  ])('weist %s ab', (_fall, wert) => {
+    expect(() => inHundertstelnMitVorzeichenOderNull(wert)).toThrow(TypeError);
   });
 });

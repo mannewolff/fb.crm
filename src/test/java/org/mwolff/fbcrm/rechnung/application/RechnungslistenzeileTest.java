@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 
 /**
@@ -29,7 +30,7 @@ class RechnungslistenzeileTest {
     // When
     final Rechnungslistenzeile zeile =
         Rechnungslistenzeile.vonRechnung(
-            rechnung, Rechnungsdoppel.FIRMA, "Adler AG", new BigDecimal("107.00"));
+            rechnung, Rechnungsdoppel.FIRMA, "Adler AG", new BigDecimal("107.00"), null);
 
     // Then
     assertThat(zeile)
@@ -43,7 +44,84 @@ class RechnungslistenzeileTest {
                 DATUM,
                 new BigDecimal("107.00"),
                 Rechnungszustand.GESTELLT,
-                false));
+                false,
+                Stornoangaben.KEINE));
+  }
+
+  @Test
+  void vonRechnung_withoutStorno_thenGrundAndBothVerweiseAreNull() {
+    // Given
+    final var rechnung = Rechnungsdoppel.gestellt(4L, "R26-0004", List.of());
+
+    // When
+    final Stornoangaben storno =
+        Rechnungslistenzeile.vonRechnung(
+                rechnung, Rechnungsdoppel.FIRMA, "Adler AG", BigDecimal.ONE, null)
+            .storno();
+
+    // Then
+    assertThat(storno.grund()).isNull();
+    assertThat(storno.stornorechnung()).isNull();
+    assertThat(storno.ursprung()).isNull();
+  }
+
+  @Test
+  void vonRechnung_forAStornierteRechnung_thenItNamesItsStornorechnungAndItsGrund() {
+    // Given — Plan #514, E10: der Verweis steht nur an der Stornorechnung.
+    final Rechnung ursprung = Rechnungsdoppel.storniert(4L, "R26-0004");
+    final Rechnung storno = Rechnungsdoppel.stornorechnung(5L, ursprung, "R26-0005");
+
+    // When
+    final Rechnungslistenzeile zeile =
+        Rechnungslistenzeile.vonRechnung(
+            ursprung, Rechnungsdoppel.FIRMA, "Adler AG", new BigDecimal("1070.00"), storno);
+
+    // Then
+    assertThat(zeile.zustand()).isEqualTo(Rechnungszustand.STORNIERT);
+    assertThat(zeile.storno())
+        .isEqualTo(
+            new Stornoangaben(
+                Rechnungsdoppel.RECHNUNGSSTORNOGRUND,
+                new Rechnungsverweis(5L, "R26-0005", Rechnungsdoppel.STORNODATUM),
+                null));
+  }
+
+  @Test
+  void vonRechnung_forAStornierteRechnungWithoutItsStornorechnung_thenTheGrundStillComesAlong() {
+    // Given — die Gegenseite fehlt; der Grund steht an der Rechnung selbst und geht nicht verloren.
+    final Rechnung ursprung = Rechnungsdoppel.storniert(4L, "R26-0004");
+
+    // When
+    final Stornoangaben storno =
+        Rechnungslistenzeile.vonRechnung(
+                ursprung, Rechnungsdoppel.FIRMA, "Adler AG", BigDecimal.ONE, null)
+            .storno();
+
+    // Then
+    assertThat(storno)
+        .isEqualTo(new Stornoangaben(Rechnungsdoppel.RECHNUNGSSTORNOGRUND, null, null));
+  }
+
+  @Test
+  void vonRechnung_forAStornorechnung_thenItNamesItsUrsprungAndTheGrundOfTheUrsprung() {
+    // Given — der Grund steht an der Ursprungsrechnung und gilt an beiden Seiten (E10, E11).
+    final Rechnung ursprung = Rechnungsdoppel.storniert(4L, "R26-0004");
+    final Rechnung storno = Rechnungsdoppel.stornorechnung(5L, ursprung, "R26-0005");
+
+    // When
+    final Rechnungslistenzeile zeile =
+        Rechnungslistenzeile.vonRechnung(
+            storno, Rechnungsdoppel.FIRMA, "Adler AG", new BigDecimal("-1070.00"), ursprung);
+
+    // Then
+    assertThat(zeile.zustand()).isEqualTo(Rechnungszustand.STORNORECHNUNG);
+    assertThat(zeile.brutto()).isEqualByComparingTo("-1070.00");
+    assertThat(zeile.storno())
+        .isEqualTo(
+            new Stornoangaben(
+                Rechnungsdoppel.RECHNUNGSSTORNOGRUND,
+                null,
+                new Rechnungsverweis(4L, "R26-0004", LocalDate.of(2026, 9, 30))));
   }
 
   @Test
@@ -56,7 +134,7 @@ class RechnungslistenzeileTest {
     // When / Then
     assertThat(
             Rechnungslistenzeile.vonRechnung(
-                    rechnung, Rechnungsdoppel.FIRMA, "Adler AG", BigDecimal.ONE)
+                    rechnung, Rechnungsdoppel.FIRMA, "Adler AG", BigDecimal.ONE, null)
                 .hatDokument())
         .isTrue();
   }
@@ -69,7 +147,7 @@ class RechnungslistenzeileTest {
     // When
     final Rechnungslistenzeile zeile =
         Rechnungslistenzeile.vonRechnung(
-            entwurf, Rechnungsdoppel.FIRMA, "Adler AG", BigDecimal.ONE);
+            entwurf, Rechnungsdoppel.FIRMA, "Adler AG", BigDecimal.ONE, null);
 
     // Then
     assertThat(zeile.nummer()).isNull();
@@ -96,7 +174,8 @@ class RechnungslistenzeileTest {
                 DATUM,
                 new BigDecimal("119.00"),
                 Rechnungszustand.GESTELLT,
-                false));
+                false,
+                Stornoangaben.KEINE));
   }
 
   @Test

@@ -101,7 +101,8 @@ class BriefbogenlayoutTest {
         new BigDecimal("19"),
         new BigDecimal("22.80"),
         new BigDecimal("142.80"),
-        10);
+        10,
+        null);
   }
 
   private static RechnungDruckdaten daten(final int positionen) {
@@ -597,5 +598,179 @@ class BriefbogenlayoutTest {
               assertThat(linie.vonX()).isBetween(71, 503);
               assertThat(linie.bisX()).isBetween(71, 503);
             });
+  }
+
+  /** Die Stornorechnung zur Rechnung 0003-2026: eine Position mit Minus, Bezug auf den Ursprung. */
+  private static RechnungDruckdaten stornodaten() {
+    return new RechnungDruckdaten(
+        ABSENDER,
+        EMPFAENGER,
+        "0004-2026",
+        LocalDate.of(2026, 10, 30),
+        "September 2026",
+        List.of(
+            new Druckposition(
+                new BigDecimal("-1"),
+                Einheit.STUNDE,
+                "Leistung 1",
+                new BigDecimal("120.00"),
+                new BigDecimal("-120.00"))),
+        new BigDecimal("-120.00"),
+        new BigDecimal("19"),
+        new BigDecimal("-22.80"),
+        new BigDecimal("-142.80"),
+        10,
+        new Stornobezug("0003-2026", LocalDate.of(2026, 9, 28)));
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenTitelUndBezugszeileStehenUeberDerAnrede() {
+    // When — bei der Vorgabe beginnt der Inhalt bei 563, der Titel steht 54 Punkte darunter.
+    final List<Druckelement> elemente = Briefbogenlayout.setze(stornodaten(), bogen(VORGABE));
+
+    // Then — die Bezugszeile eine Zeile unter dem Titel, die Anrede um diese Zeile tiefer.
+    assertThat(text(elemente, "Stornorechnung 0004-2026"))
+        .extracting(Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(509, Schrift.FETT);
+    assertThat(text(elemente, "zu Rechnung 0003-2026 vom 28.09.2026"))
+        .extracting(Druckelement.Text::x, Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(71, 496, Schrift.NORMAL);
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(469);
+    assertThat(inhalte(elemente)).doesNotContain("Rechnung 0004-2026");
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenWederEinleitungssatzNochZahlungsziel() {
+    // When
+    final List<Druckelement> storno = Briefbogenlayout.setze(stornodaten(), bogen(VORGABE));
+    final List<Druckelement> rechnung = Briefbogenlayout.setze(daten(1), bogen(VORGABE));
+
+    // Then — ohne Einleitungssatz rueckt die Tabelle um 11 Punkte hoeher als bei der Rechnung, und
+    // der Gruss steht dort, wo dort der Satz zum Zahlungsziel steht.
+    assertThat(inhalte(storno))
+        .noneMatch(inhalt -> inhalt.startsWith("Für meine Leistungen"))
+        .noneMatch(inhalt -> inhalt.startsWith("Bitte überweisen"));
+    assertThat(text(storno, "Anzahl").y()).isEqualTo(text(rechnung, "Anzahl").y() + 11);
+    assertThat(text(storno, "Mit freundlichen Grüßen").y())
+        .isEqualTo(
+            text(rechnung, "Bitte überweisen Sie den Betrag innerhalb von 10 Tagen").y() + 11);
+    assertThat(text(storno, "Max Mustermann").y())
+        .isEqualTo(text(storno, "Mit freundlichen Grüßen").y() - 16);
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenMengenUndBetraegeStehenMitBindestrichMinus() {
+    // When
+    final List<Druckelement> elemente = Briefbogenlayout.setze(stornodaten(), bogen(VORGABE));
+
+    // Then — der Einzelpreis bleibt positiv.
+    assertThat(inhalte(elemente)).contains("-1", "120,00 €", "-120,00 €", "-22,80 €", "-142,80 €");
+  }
+
+  @Test
+  void setze_withoutStornobezug_thenTitelEinleitungUndZahlungszielBleiben() {
+    // When
+    final List<Druckelement> elemente = Briefbogenlayout.setze(daten(1), bogen(VORGABE));
+
+    // Then
+    assertThat(inhalte(elemente))
+        .contains(
+            "Rechnung 0003-2026",
+            "Für meine Leistungen im September 2026 stelle ich Ihnen in Rechnung",
+            "Bitte überweisen Sie den Betrag innerhalb von 10 Tagen")
+        .noneMatch(inhalt -> inhalt.startsWith("Stornorechnung") || inhalt.startsWith("zu "));
+  }
+
+  // --- Rechnung ohne Mehrwertsteuer (Plan #544, E15; #542, Kriterien 3 und 4) ---
+
+  private static final String HINWEIS_EU =
+      "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)";
+
+  /** Eine Position an einen Kunden in Oesterreich, ohne Mehrwertsteuer gestellt. */
+  private static RechnungDruckdaten ohneMehrwertsteuer(
+      final String hinweis,
+      final @Nullable String kundenUmsatzsteuerId,
+      final @Nullable String eigeneUmsatzsteuerId) {
+    final RechnungDruckdaten eine = daten(1);
+    return new RechnungDruckdaten(
+        ABSENDER,
+        new Belegempfaenger(
+            "Alpen GmbH",
+            new Anschrift("Ringstrasse 1", "1010", "Wien", "Österreich"),
+            null,
+            "AT",
+            "ATU12345678"),
+        eine.nummer(),
+        eine.rechnungDatum(),
+        eine.leistungszeitraum(),
+        eine.positionen(),
+        new BigDecimal("120.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("120.00"),
+        10,
+        null,
+        hinweis,
+        kundenUmsatzsteuerId,
+        eigeneUmsatzsteuerId);
+  }
+
+  @Test
+  void setze_givenTheUmsatzsteuerIdDesKunden_thenStehtSieUnterSeinerAnschrift() {
+    // When — die Steuer- und Bankzeile ist abgeschaltet.
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(
+            ohneMehrwertsteuer(HINWEIS_EU, "ATU12345678", "DE 01010101010"),
+            bogen(true, false, VORGABE));
+
+    // Then — im Anschriftfeld die naechste Zeile unter dem Land.
+    assertThat(elemente.subList(1, 6))
+        .map(Druckelement.Text.class::cast)
+        .extracting(Druckelement.Text::text, Druckelement.Text::x, Druckelement.Text::y)
+        .containsExactly(
+            tuple("Alpen GmbH", 57, 653),
+            tuple("Ringstrasse 1", 57, 640),
+            tuple("1010 Wien", 57, 617),
+            tuple("Österreich", 57, 604),
+            tuple("USt-IdNr.: ATU12345678", 57, 591));
+  }
+
+  @Test
+  void setze_givenSteuerBankZeileAus_thenStehtDieEigeneUmsatzsteuerIdDochBeimHinweis() {
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(
+            ohneMehrwertsteuer(HINWEIS_EU, "ATU12345678", "DE 01010101010"),
+            bogen(true, false, VORGABE));
+
+    // Then — unter dem Gesamtbetrag, waehrend die Zeile ueber dem unteren Rand fehlt.
+    assertThat(inhalte(elemente))
+        .containsSubsequence("Gesamtbetrag", "120,00 €", HINWEIS_EU, "USt-IdNr.: DE 01010101010")
+        .doesNotContain("Gesamtbetrag netto", "Gesamtbetrag brutto")
+        .noneMatch(inhalt -> inhalt.startsWith("USt-IdNr. ") || inhalt.contains("Bank"));
+    assertThat(text(elemente, "USt-IdNr.: DE 01010101010").y())
+        .isEqualTo(text(elemente, HINWEIS_EU).y() - 16);
+  }
+
+  @Test
+  void setze_givenAHinweisOhneUmsatzsteuerIds_thenStehtKeineZeileUStIdNr() {
+    // When — ein anderer Grund: Die Kopie des Kunden traegt ihre Nummer, gedruckt wird sie nicht.
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(
+            ohneMehrwertsteuer("Nicht im Inland steuerbare Leistung", null, null), bogen(VORGABE));
+
+    // Then
+    assertThat(inhalte(elemente))
+        .contains("Nicht im Inland steuerbare Leistung")
+        .noneMatch(inhalt -> inhalt.startsWith("USt-IdNr.:"));
+  }
+
+  @Test
+  void setze_withoutHinweis_thenStehtKeineZeileUStIdNrUnterDerAnschrift() {
+    // When
+    final List<Druckelement> elemente = Briefbogenlayout.setze(daten(1), bogen(VORGABE));
+
+    // Then
+    assertThat(inhalte(elemente)).noneMatch(inhalt -> inhalt.startsWith("USt-IdNr.:"));
   }
 }

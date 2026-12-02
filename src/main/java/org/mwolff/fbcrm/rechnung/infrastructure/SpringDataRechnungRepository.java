@@ -61,6 +61,15 @@ interface SpringDataRechnungRepository extends JpaRepository<RechnungEntity, Lon
   boolean existiertNummer(@Param("nummer") String nummer);
 
   /**
+   * Die Stornorechnung zu einer stornierten Rechnung (Plan #514, E10) — die Abfrage trifft den
+   * eindeutigen Index {@code rechnung_storno_zu_key}, der je Ursprung hoechstens eine zulaesst.
+   *
+   * @param ursprungId Kennung der stornierten Rechnung
+   */
+  @Query("select r from RechnungEntity r where r.stornoZuId = :ursprungId")
+  Optional<RechnungEntity> findStornorechnungZu(@Param("ursprungId") long ursprungId);
+
+  /**
    * Sperrt die Zeile der Rechnung und liest sie.
    *
    * <p>{@link LockModeType#PESSIMISTIC_WRITE} laesst Hibernate {@code SELECT … FOR UPDATE}

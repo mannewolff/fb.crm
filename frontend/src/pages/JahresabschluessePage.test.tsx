@@ -97,6 +97,24 @@ describe('JahresabschluessePage — die Uebersicht der Jahre (#287, Kriterien 1 
     ]);
   });
 
+  it('zeigt ein Jahr mit nur einer Stornorechnung mit Minus, das Vorjahr unveraendert (Plan #514, E16)', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, [
+        { jahr: '2027', laeuftNoch: true, netto: -1000, anzahl: 1, annahmequote: null },
+        { jahr: '2026', laeuftNoch: false, netto: 1000, anzahl: 1, annahmequote: null },
+      ]),
+    });
+
+    renderSeite();
+
+    const [neu, vorjahr] = await datenzeilen();
+    const zellenNeu = within(neu).getAllByRole('cell');
+    expect(zellenNeu[1]).toHaveTextContent('-1.000,00 €');
+    expect(zellenNeu[2]).toHaveTextContent('1');
+    expect(within(vorjahr).getAllByRole('cell')[1]).toHaveTextContent('1.000,00 €');
+    expect(within(vorjahr).getAllByRole('cell')[1]).not.toHaveTextContent('-');
+  });
+
   it('kennzeichnet das laufende Jahr mit „läuft noch", das vergangene nicht', async () => {
     fetchNachPfad({ [WEG]: json(200, [LAUFEND, VERGANGEN]) });
 

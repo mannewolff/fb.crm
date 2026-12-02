@@ -3,6 +3,7 @@ package org.mwolff.fbcrm.angebot.application;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.angebot.domain.Angebot;
 import org.mwolff.fbcrm.firma.application.FirmaNichtGefunden;
+import org.mwolff.fbcrm.firma.domain.Ansprechpartner;
 import org.mwolff.fbcrm.firma.domain.AnsprechpartnerRepository;
 import org.mwolff.fbcrm.firma.domain.FirmaRepository;
 import org.springframework.stereotype.Service;
@@ -49,6 +50,6 @@ public class KundenangabenUseCase {
     if (ansprechpartnerId == null) {
       return null;
     }
-    return personen.findById(ansprechpartnerId).map(Personenname::von).orElse(null);
+    return personen.findById(ansprechpartnerId).map(Ansprechpartner::anzeigename).orElse(null);
   }
 }

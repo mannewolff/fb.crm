@@ -180,7 +180,8 @@ class RollenZugangIT extends AbstractIntegrationTest {
         .contains(
             new Weg(HttpMethod.PUT, "/api/firmen/1"),
             new Weg(HttpMethod.DELETE, "/api/angebote/1/anlagen/1"),
-            new Weg(HttpMethod.POST, "/api/rechnungen/1/stellen"));
+            new Weg(HttpMethod.POST, "/api/rechnungen/1/stellen"),
+            new Weg(HttpMethod.PUT, "/api/firmen/1/verlauf/1"));
   }
 
   /**

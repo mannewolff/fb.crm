@@ -88,6 +88,16 @@ const AELTER: AngebotRoh = {
 
 const ANGEBOTE: readonly AngebotRoh[] = [JUENGER, AELTER];
 
+const VERLAUF = 'GET /api/firmen/7/verlauf';
+
+/**
+ * Der Verlauf der Firma ohne Eintrag — er steht in jedem Doppel dieser Datei, dessen Firma lädt.
+ *
+ * Die Karte „Verlauf" laedt selbst (Plan #527, E19), und `fetchNachPfad` weist jeden nicht
+ * gelisteten Weg ab: Ohne diesen Eintrag meldete die Karte in jeder Probe einen Ausfall.
+ */
+const LEERER_VERLAUF = json(200, { eintraege: [] });
+
 /** Die Adresse, an der sich ablesen laesst, wohin ein Weg gefuehrt hat. */
 function Adresse() {
   const ort = useLocation();
@@ -213,6 +223,7 @@ function firmaDoppel(start: Firma = FIRMA, angebote: readonly AngebotRoh[] = ANG
   return fetchNachPfad({
     'GET /api/firmen/7': () => alsJson(firma),
     'GET /api/firmen/7/angebote': json(200, { angebote }),
+    [VERLAUF]: LEERER_VERLAUF,
     'POST /api/firmen/7/stilllegen': () => schalteFirma(false),
     'POST /api/firmen/7/aktivieren': () => schalteFirma(true),
     'POST /api/firmen/7/ansprechpartner/11/stilllegen': () => schaltePartner(false),
@@ -388,6 +399,7 @@ describe('FirmaPage — Stilllegen und Wiederaktivieren der Firma', () => {
     fetchNachPfad({
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
+      [VERLAUF]: LEERER_VERLAUF,
       'POST /api/firmen/7/stilllegen': leer(500),
     });
 
@@ -460,8 +472,9 @@ describe('FirmaPage — die Ansprechpartner als Innenkarten', () => {
 
     renderSeite();
 
-    await screen.findByTestId('innenkarten-raster');
-    expect(screen.getByText('Anna Berg')).toBeInTheDocument();
+    // Im Raster, denn die Wahl des Ansprechpartners im Verlauf nennt Anna ebenfalls.
+    const raster = within(await screen.findByTestId('innenkarten-raster'));
+    expect(raster.getByText('Anna Berg')).toBeInTheDocument();
     expect(screen.queryByTestId('innenkarte-kontakt')).not.toBeInTheDocument();
   });
 
@@ -537,6 +550,7 @@ describe('FirmaPage — die Aktionen je Ansprechpartner (Kriterium 15)', () => {
     fetchNachPfad({
       'GET /api/firmen/7': json(200, { ...FIRMA, ansprechpartner: [ANNA] }),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
+      [VERLAUF]: LEERER_VERLAUF,
       'POST /api/firmen/7/ansprechpartner/11/stilllegen': leer(500),
     });
 
@@ -582,6 +596,7 @@ describe('FirmaPage — die Angebote der Firma (Kriterium 7)', () => {
     fetchNachPfad({
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': () => spaeter,
+      [VERLAUF]: LEERER_VERLAUF,
     });
 
     renderSeite();
@@ -599,6 +614,7 @@ describe('FirmaPage — die Angebote der Firma (Kriterium 7)', () => {
     fetchNachPfad({
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': leer(500),
+      [VERLAUF]: LEERER_VERLAUF,
     });
 
     renderSeite();
@@ -618,6 +634,42 @@ describe('FirmaPage — die Angebote der Firma (Kriterium 7)', () => {
 
     await screen.findByRole('alert');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('FirmaPage — der Verlauf der Firma (Plan #527, E19; Kriterium 1 von #500)', () => {
+  it('stellt die Karte „Verlauf" als letzte Karte unter die Angebote', async () => {
+    firmaDoppel();
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Angebote' });
+
+    // Der Satz steht nur, wenn der Verlaufsweg geantwortet hat.
+    expect(await screen.findByText('Noch nichts festgehalten.')).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('heading', { level: 2 }).map((kopf) => kopf.textContent),
+    ).toEqual(['Ansprechpartner', 'Stammdaten', 'Angebote', 'Verlauf']);
+  });
+
+  it('laesst Kopfkarte, Ansprechpartner und Angebote stehen, wenn der Verlauf ausfaellt', async () => {
+    fetchNachPfad({
+      'GET /api/firmen/7': json(200, FIRMA),
+      'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
+      [VERLAUF]: leer(503),
+    });
+
+    renderSeite();
+
+    // Nur die Karte „Verlauf" meldet — genau eine Meldung auf der Seite.
+    const meldung = await screen.findByRole('alert');
+    expect(meldung).toHaveTextContent(
+      'Der Verlauf ist gerade nicht zu erreichen. Bitte später erneut versuchen.',
+    );
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1, name: 'Beispiel GmbH' })).toBeInTheDocument();
+    expect(within(kopfkarte()).getByText(/Hauptstraße 1/)).toBeInTheDocument();
+    expect(screen.getByTestId('innenkarten-raster')).toBeInTheDocument();
+    expect(await screen.findByRole('table', { name: 'Angebote' })).toBeInTheDocument();
   });
 });
 
@@ -661,6 +713,7 @@ describe('FirmaPage — der Pfad im Kopf (E6)', () => {
     fetchNachPfad({
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
+      [VERLAUF]: LEERER_VERLAUF,
     });
 
     renderMitKopf();
@@ -715,6 +768,7 @@ describe('FirmaPage — Kopf und Tastatur', () => {
       'GET /api/instance': json(200, { version: '0.1.3' }),
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
+      [VERLAUF]: LEERER_VERLAUF,
     });
 
     renderMitTheme(
@@ -832,6 +886,7 @@ describe('FirmaPage — gleichzeitig arbeiten (#411, Kriterium 4; Plan #415, E18
     const fetchMock = fetchNachPfad({
       'GET /api/firmen/7': nacheinander(json(200, FIRMA), json(200, annasStand)),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
+      [VERLAUF]: LEERER_VERLAUF,
       'POST /api/firmen/7/stilllegen': nacheinander(
         abweisung('Anna'),
         json(200, { ...annasStand, aktiv: false, version: 5 }),
@@ -868,6 +923,7 @@ describe('FirmaPage — gleichzeitig arbeiten (#411, Kriterium 4; Plan #415, E18
     fetchNachPfad({
       'GET /api/firmen/7': json(200, { ...FIRMA, ansprechpartner: [ANNA] }),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
+      [VERLAUF]: LEERER_VERLAUF,
       'POST /api/firmen/7/ansprechpartner/11/stilllegen': abweisung('Bernd'),
     });
 
@@ -886,6 +942,7 @@ describe('FirmaPage — gleichzeitig arbeiten (#411, Kriterium 4; Plan #415, E18
     fetchNachPfad({
       'GET /api/firmen/7': nacheinander(json(200, FIRMA), leer(503)),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
+      [VERLAUF]: LEERER_VERLAUF,
       'POST /api/firmen/7/stilllegen': abweisung('Anna'),
     });
 

@@ -941,7 +941,8 @@ class RechnungStellenIT extends AbstractIntegrationTest {
     assertThat(antwort.getBody())
         .contains(
             "\"detail\":\"Diese Rechnung kann fb.crm nicht als E-Rechnung stellen: "
-                + "Der Kunde sitzt nicht in Deutschland.\"");
+                + "Der Kunde sitzt nicht in Deutschland. Für einen Kunden außerhalb"
+                + " Deutschlands unter „Mehrwertsteuer“ einen Grund wählen.\"");
     final RechnungResponse danach = lese(entwurf.id());
     assertThat(danach.zustand()).isEqualTo(Rechnungszustand.ENTWURF);
     assertThat(danach.nummer()).isNull();

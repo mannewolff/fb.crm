@@ -116,6 +116,30 @@ public final class Belegschreibweisen {
   }
 
   /**
+   * Die Zeilen der Empfaengeranschrift unter dem Absatz: Postleitzahl und Ort, das Land und — nur
+   * beim Grund „Geschäftskunde im EU-Ausland" — die USt-IdNr. des Kunden (Plan #544, E15; #542,
+   * Kriterium 4). Kupferwolke und Briefbogen setzen sie gleich.
+   *
+   * @param daten der Beleg
+   * @return die gefuellten Zeilen in ihrer Reihenfolge
+   */
+  static List<String> empfaengerzeilenUnten(final RechnungDruckdaten daten) {
+    final Anschrift firma = daten.empfaenger().anschrift();
+    return gefuellt(
+        ortszeile(firma), firma.land(), umsatzsteuerIdZeile(daten.kundenUmsatzsteuerId()));
+  }
+
+  /**
+   * Eine USt-IdNr. als eigene Zeile des Belegs: „USt-IdNr.: ATU12345678" (Plan #544, E15).
+   *
+   * @param umsatzsteuerId die Nummer, darf fehlen
+   * @return die Zeile, oder {@code null}, wenn die Nummer fehlt
+   */
+  static @Nullable String umsatzsteuerIdZeile(final @Nullable String umsatzsteuerId) {
+    return mit("USt-IdNr.: ", umsatzsteuerId);
+  }
+
+  /**
    * Die Umsatzsteuer-Identifikationsnummer; ohne sie die Steuernummer.
    *
    * @param absender die eigenen Angaben

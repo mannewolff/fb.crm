@@ -10,6 +10,7 @@ import org.mwolff.fbcrm.jahresabschluss.application.Jahresarbeitszeit;
 import org.mwolff.fbcrm.jahresabschluss.application.Kundenzeile;
 import org.mwolff.fbcrm.jahresabschluss.application.Rechnungsstand;
 import org.mwolff.fbcrm.jahresabschluss.application.Steuerzeile;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Der Abschluss eines Jahres, wie die Ansicht ihn zeigt (#287, Kriterien 4 bis 12; Plan #288, E2).
@@ -99,14 +100,20 @@ public record JahresabschlussResponse(
    * Eine Zeile der Umsatzsteuer je Steuersatz (#287, Kriterium 6).
    *
    * @param satz der Steuersatz in Prozent; {@code null} in der Zeile „Steuersatz nicht erfasst"
-   * @param netto die Summe netto der Rechnungen mit diesem Satz
+   * @param grund der Schluessel des Grundes ohne Mehrwertsteuer in dessen Zeile, sonst {@code null}
+   *     (Plan #544, E12)
+   * @param netto die Summe netto der Rechnungen mit diesem Satz oder Grund
    * @param umsatzsteuer deren Umsatzsteuer
    */
   public record Steuerzeilenantwort(
-      @Nullable BigDecimal satz, BigDecimal netto, BigDecimal umsatzsteuer) {
+      @Nullable BigDecimal satz,
+      @Nullable Steuerbefreiung grund,
+      BigDecimal netto,
+      BigDecimal umsatzsteuer) {
 
     static Steuerzeilenantwort of(final Steuerzeile zeile) {
-      return new Steuerzeilenantwort(zeile.satz(), zeile.netto(), zeile.umsatzsteuer());
+      return new Steuerzeilenantwort(
+          zeile.satz(), zeile.grund(), zeile.netto(), zeile.umsatzsteuer());
     }
   }
 

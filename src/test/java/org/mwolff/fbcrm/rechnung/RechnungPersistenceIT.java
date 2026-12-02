@@ -19,6 +19,7 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -167,6 +168,10 @@ class RechnungPersistenceIT extends AbstractIntegrationTest {
 
   private Optional<Rechnung> gelesen(final long id) {
     return transaktion.execute(status -> repository.findById(id));
+  }
+
+  private Optional<Rechnung> stornoZu(final long ursprungId) {
+    return transaktion.execute(status -> repository.findStornorechnungZu(ursprungId));
   }
 
   private boolean vergeben(final String nummer) {
@@ -356,5 +361,129 @@ class RechnungPersistenceIT extends AbstractIntegrationTest {
   void findById_givenAnUnknownId_thenEmpty() {
     // When / Then
     assertThat(gelesen(4711L)).isEmpty();
+  }
+
+  /**
+   * Die Stornorechnung mit negativen Positionen und der stornierte Ursprung mit Grund (V41; Plan
+   * #514, E1 und E10): Beide gehen in die Datenbank und kommen unveraendert zurueck, und die
+   * Gegenrichtung des Verweises findet die Stornorechnung.
+   */
+  @Test
+  void save_givenAStornierteRechnungAndItsStornorechnung_thenReadsBothBackAndFindsTheStorno() {
+    // Given — eine gestellte Rechnung ueber Beratung und Konzeption.
+    final Rechnung ursprung =
+        geschrieben(
+            entwurf(List.of(beratung("3.00"), konzeption()))
+                .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM)
+                .mitDokument("rechnung/1/r.pdf"));
+    final Instant storniertAm = Instant.parse("2026-11-30T10:00:00Z");
+
+    // When — storniert mit Grund, dazu die Stornorechnung mit eigener Nummer.
+    final Rechnung storniert = geschrieben(ursprung.storniert("Falscher Kunde", storniertAm));
+    final Rechnung stornorechnung =
+        geschrieben(
+            Rechnung.stornorechnungZu(
+                    storniert,
+                    "R26-0005",
+                    LocalDate.of(2026, 11, 30),
+                    EMPFAENGER,
+                    ABSENDER,
+                    storniertAm)
+                .mitDokument("rechnung/2/s.pdf"));
+
+    // Then
+    assertThat(gelesen(storniert.requireId()))
+        .hasValueSatisfying(
+            r -> {
+              assertThat(r.zustand()).isEqualTo(Rechnungszustand.STORNIERT);
+              assertThat(r.stornoGrund()).isEqualTo("Falscher Kunde");
+              assertThat(r.stornoZuId()).isNull();
+              assertThat(r.positionen()).containsExactly(beratung("3.00"), konzeption());
+            });
+    assertThat(gelesen(stornorechnung.requireId()))
+        .hasValueSatisfying(
+            r -> {
+              assertThat(r.zustand()).isEqualTo(Rechnungszustand.STORNORECHNUNG);
+              assertThat(r.stornoZuId()).isEqualTo(ursprung.requireId());
+              assertThat(r.stornoGrund()).isNull();
+              assertThat(r.nummer()).isEqualTo("R26-0005");
+              assertThat(r.positionen())
+                  .extracting(Rechnungsposition::menge)
+                  .usingElementComparator(BigDecimal::compareTo)
+                  .containsExactly(new BigDecimal("-3.00"), new BigDecimal("-2.50"));
+              assertThat(r.netto()).isEqualByComparingTo(ursprung.netto().negate());
+            });
+    final Optional<Rechnung> zumUrsprung = stornoZu(ursprung.requireId());
+    final Optional<Rechnung> zurStornorechnung = stornoZu(stornorechnung.requireId());
+    assertThat(zumUrsprung)
+        .hasValueSatisfying(r -> assertThat(r.requireId()).isEqualTo(stornorechnung.requireId()));
+    assertThat(zurStornorechnung).isEmpty();
+  }
+
+  /**
+   * Die drei Spalten aus V43 (Plan #544, E1, E4, E5, E16): Grund und Hinweis einer Rechnung ohne
+   * Mehrwertsteuer und die USt-IdNr. in der Kopie des Empfaengers gehen in die Datenbank und kommen
+   * unveraendert zurueck — im Entwurf nur der Grund, gestellt alle drei.
+   */
+  @Test
+  void save_givenARechnungWithoutVat_thenReadsBackReasonNoteAndTheVatIdOfTheRecipient() {
+    // Given — ein Entwurf mit dem Grund „Geschaeftskunde im EU-Ausland".
+    final Rechnung entwurf =
+        geschrieben(
+            entwurf(List.of(beratung("3.00")))
+                .geaendert(
+                    RECHNUNGSDATUM,
+                    ZEITRAUM,
+                    List.of(beratung("3.00")),
+                    Steuerbefreiung.GESCHAEFTSKUNDE_EU,
+                    ANGELEGT));
+    final Belegempfaenger wien =
+        new Belegempfaenger(
+            "Donau GmbH",
+            new Anschrift("Ring 1", "1010", "Wien", "Österreich"),
+            null,
+            "AT",
+            "ATU12345678");
+
+    // When
+    final Rechnung gestellt =
+        geschrieben(
+            gelesen(entwurf.requireId())
+                .orElseThrow()
+                .gestellt("R26-0004", NEUNZEHN, 10, wien, ABSENDER, GESTELLT_AM)
+                .mitDokument("rechnung/1/abc.pdf"));
+
+    // Then
+    assertThat(gelesen(gestellt.requireId()))
+        .hasValueSatisfying(
+            rechnung -> {
+              assertThat(rechnung.steuerbefreiung()).isEqualTo(Steuerbefreiung.GESCHAEFTSKUNDE_EU);
+              assertThat(rechnung.steuerhinweis())
+                  .isEqualTo("Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)");
+              assertThat(rechnung.steuersatz()).isEqualByComparingTo("0.00");
+              assertThat(rechnung.empfaenger()).isEqualTo(wien);
+              assertThat(rechnung.brutto(rechnung.steuersatz()))
+                  .isEqualByComparingTo(rechnung.netto());
+            });
+  }
+
+  @Test
+  void save_givenARechnungWithVat_thenNeitherReasonNorNoteNorVatIdOfTheRecipient() {
+    // When — Kriterium 12: mit Mehrwertsteuer bleibt alles wie bisher.
+    final Rechnung gestellt =
+        geschrieben(
+            geschrieben(entwurf(List.of(beratung("3.00"))))
+                .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM)
+                .mitDokument("rechnung/1/abc.pdf"));
+
+    // Then
+    assertThat(gelesen(gestellt.requireId()))
+        .hasValueSatisfying(
+            rechnung -> {
+              assertThat(rechnung.steuerbefreiung()).isNull();
+              assertThat(rechnung.steuerhinweis()).isNull();
+              assertThat(rechnung.empfaenger()).isEqualTo(EMPFAENGER);
+              assertThat(rechnung.steuersatz()).isEqualByComparingTo(NEUNZEHN);
+            });
   }
 }

@@ -52,6 +52,12 @@ import org.springframework.transaction.annotation.Transactional;
  * Monatsabrechnung fallen zu lassen hiesse, den Umsatz des Monats mit dem Zahlungseingang zu
  * verwechseln, und ihre Mengen freizugeben zeigte abgerechnete Leistung wieder als offen.
  *
+ * <p><b>Das Storno</b> (Plan #514, E3): Die stornierte Rechnung und die Stornorechnung sind
+ * gestellt und zaehlen in Monat, Jahresliste und Umsatz — die Stornorechnung mit Minus im Monat
+ * ihres Datums. Offen ist keine von beiden ({@link Rechnungszustand#istOffen()}), und Mengen
+ * belegen beide nicht ({@link Rechnungszustand#belegtMengen()}): Ihre Positionen sind am Angebot
+ * wieder offen.
+ *
  * <p><b>Was noch offen ist, steht an zwei Stellen</b>: als Betrag neben der Monatsabrechnung
  * ({@link Monatsabrechnung#offenNetto()}, Issue #284) und als Liste der Rechnungen selbst ({@link
  * Gestellte#offene()}, Issue #285). Dieselbe Rechnung zaehlt in den Umsatz ihres Monats und,
@@ -150,8 +156,10 @@ public class Rechnungsauskunft {
       if (rechnung.zustand().istOffen()) {
         offeneEigene.add(rechnung);
       }
-      for (final Rechnungsposition position : rechnung.positionen()) {
-        mengen.merge(position.angebotPositionId(), position.menge(), BigDecimal::add);
+      if (rechnung.zustand().belegtMengen()) {
+        for (final Rechnungsposition position : rechnung.positionen()) {
+          mengen.merge(position.angebotPositionId(), position.menge(), BigDecimal::add);
+        }
       }
     }
     for (final NachgetrageneRechnung rechnung : nachtraege.findAlle()) {
@@ -178,7 +186,8 @@ public class Rechnungsauskunft {
    * mit denselben Betraegen (E5) — bei der geschriebenen Rechnung Brutto ueber {@link
    * GeltenderSteuersatz}, beim Nachtrag Netto und Brutto wie erfasst. Darum ergibt die Summe ueber
    * die Zeilen eines Zeitraums denselben Cent wie die Abrechnung seiner Monate. Ein Nachtrag traegt
-   * keinen Steuersatz, und keiner wird aus seinen Betraegen abgeleitet.
+   * keinen Steuersatz, und keiner wird aus seinen Betraegen abgeleitet. Eine Rechnung ohne
+   * Mehrwertsteuer nennt ihren Grund (Plan #544, E12); ihr Brutto ist ihr Netto (E2).
    *
    * <p>Die Reihenfolge ist keine Zusage: Wer die Zeilen liest, gruppiert und summiert sie.
    *
@@ -214,7 +223,10 @@ public class Rechnungsauskunft {
     return AbgerechneteMengen.aus(bestand.findAlle()).jePosition();
   }
 
-  /* Die Zeile einer geschriebenen Rechnung — ihr Satz ist der geltende, ihre Firma die des Angebots. */
+  /*
+   * Die Zeile einer geschriebenen Rechnung — ihr Satz ist der geltende, ihre Firma die des Angebots,
+   * ihr Grund der festgeschriebene (Plan #544, E12).
+   */
   private static GestellteRechnung zeile(
       final Rechnung rechnung, final BigDecimal aktuellerSatz, final Firmenblick blick) {
     final BigDecimal satz = GeltenderSteuersatz.fuer(rechnung, aktuellerSatz);
@@ -226,7 +238,8 @@ public class Rechnungsauskunft {
         satz,
         rechnung.zustand(),
         firmaId,
-        blick.nameVon(firmaId));
+        blick.nameVon(firmaId),
+        rechnung.steuerbefreiung());
   }
 
   /* Die Zeile eines Nachtrags — Betraege wie erfasst, kein Satz, die Firma an ihm selbst. */

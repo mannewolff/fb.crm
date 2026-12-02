@@ -7,6 +7,7 @@ import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.common.Einheit;
 import org.mwolff.fbcrm.common.Iban;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Alles, was in der E-Rechnung einer gestellten Rechnung steht (Plan #461, E1, E6 bis E9, E19).
@@ -31,8 +32,16 @@ import org.mwolff.fbcrm.common.Iban;
  * @param steuersatz Steuersatz in Prozent
  * @param steuer Steuer auf die Netto-Summe
  * @param brutto Brutto-Summe
- * @param faelligkeit Rechnungsdatum plus Zahlungsziel (BT-9, E8)
- * @param zahlungsbedingung der Satz ueber das Zahlungsziel, wie er gedruckt wird (BT-20, E8)
+ * @param faelligkeit Rechnungsdatum plus Zahlungsziel (BT-9, E8); bei einer Stornorechnung {@code
+ *     null}, weil sie nichts zu zahlen hat (Plan #514, E7)
+ * @param zahlungsbedingung der Satz ueber das Zahlungsziel, wie er gedruckt wird (BT-20, E8); bei
+ *     einer Stornorechnung {@code null}
+ * @param stornobezug bei einer Stornorechnung Nummer und Datum der Rechnung, die sie aufhebt, sonst
+ *     {@code null} (Plan #514, E8); er allein macht aus der E-Rechnung eine mit der Belegart 384
+ * @param steuerbefreiung der Grund, ohne Mehrwertsteuer zu stellen, oder {@code null} bei einer
+ *     Rechnung mit Mehrwertsteuer (Plan #544, E10); aus ihm wird die Steuerkategorie
+ * @param steuerhinweis der beim Stellen festgeschriebene Hinweis des Grundes, oder {@code null}; er
+ *     steht als Befreiungsgrund (BT-120) in der E-Rechnung
  */
 public record ERechnungsdaten(
     String nummer,
@@ -45,8 +54,11 @@ public record ERechnungsdaten(
     BigDecimal steuersatz,
     BigDecimal steuer,
     BigDecimal brutto,
-    LocalDate faelligkeit,
-    String zahlungsbedingung) {
+    @Nullable LocalDate faelligkeit,
+    @Nullable String zahlungsbedingung,
+    @Nullable Stornobezug stornobezug,
+    @Nullable Steuerbefreiung steuerbefreiung,
+    @Nullable String steuerhinweis) {
 
   /** Nimmt die Positionen als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public ERechnungsdaten {
@@ -80,8 +92,11 @@ public record ERechnungsdaten(
    * @param anschrift Postanschrift; Strasse, Postleitzahl und Ort duerfen fehlen, das gedruckte
    *     Land zaehlt hier nicht
    * @param landKuerzel Kuerzel des Landes nach ISO 3166-1 alpha-2 (BT-55)
+   * @param umsatzsteuerId die USt-IdNr. des Kunden aus seiner Kopie, oder {@code null}; in der
+   *     E-Rechnung steht sie nur beim Grund „Geschäftskunde im EU-Ausland" (BT-48, Plan #544, E10)
    */
-  public record Kaeufer(String name, Anschrift anschrift, String landKuerzel) {}
+  public record Kaeufer(
+      String name, Anschrift anschrift, String landKuerzel, @Nullable String umsatzsteuerId) {}
 
   /**
    * Eine Position der Rechnung.

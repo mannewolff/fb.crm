@@ -35,6 +35,17 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  * wirft {@link RechnungszustandPasstNicht} — hier und nicht erst im Anwendungsfall, damit kein Weg
  * daran vorbeifuehrt.
  *
+ * <p><b>Storniert wird mit einer zweiten Rechnung</b> (Plan #514, E1, E10 und E13): {@link
+ * #storniert(String, Instant)} fuehrt eine gestellte Rechnung nach {@code STORNIERT} und haelt den
+ * freiwilligen Grund fest; {@link #stornorechnungZu} baut die Stornorechnung mit denselben
+ * Positionen und negativer Menge. Das Vorzeichen setzt allein diese Fabrik. Der Verweis steht nur
+ * an der Stornorechnung, die Gegenrichtung liest der Bestand.
+ *
+ * <p><b>Ohne Mehrwertsteuer wird mit einem Grund gestellt</b> (Plan #544, E1, E2, E4 und E11): Der
+ * Entwurf traegt die Wahl in {@link #steuerbefreiung()}; {@link #gestellt} schreibt dann den Satz
+ * 0,00 und den Hinweis des Grundes fest, damit jeder Rechenweg ohne eigene Regel brutto gleich
+ * netto liefert, und {@link #stornorechnungZu} uebernimmt beides vom Ursprung.
+ *
  * <p><b>Geloescht wird mit Kennzeichen</b> (Plan #415, E17): {@link #geloescht(long, Instant)}
  * haelt Zeitpunkt und Konto fest, damit ein spaeterer Zugriff beides nennen kann. Die Positionen
  * gehen dabei verloren — sie zeigen ohne {@code ON DELETE} auf die Positionen des Angebots und
@@ -42,7 +53,7 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  *
  * @param id technische Kennung — {@code null}, solange die Rechnung nicht gespeichert ist
  * @param angebotId Kennung des Angebots, das abgerechnet wird
- * @param zustand Entwurf, gestellt, bezahlt oder abgeschrieben
+ * @param zustand Entwurf, gestellt, bezahlt, abgeschrieben, storniert oder Stornorechnung
  * @param rechnungDatum Datum der Rechnung; im Entwurf frei aenderbar
  * @param leistungszeitraum Zeitraum der Leistung als Text, oder {@code null}
  * @param positionen die Positionen in ihrer Reihenfolge; die Liste ist die Reihenfolge (E24)
@@ -62,6 +73,14 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  * @param geloeschtAm Zeitpunkt der Loeschung, oder {@code null} fuer eine bestehende Rechnung (Plan
  *     #415, E17)
  * @param geloeschtVon Kennung des Kontos, das die Rechnung geloescht hat, oder {@code null}
+ * @param stornoZuId an einer Stornorechnung die Kennung der Rechnung, die sie aufhebt, sonst {@code
+ *     null} (Plan #514, E10)
+ * @param stornoGrund an einer stornierten Rechnung der freiwillige Grund des Stornos, sonst {@code
+ *     null} (Plan #514, E10)
+ * @param steuerbefreiung der Grund, ohne Mehrwertsteuer zu stellen, oder {@code null} fuer „Mit
+ *     Mehrwertsteuer" (Plan #544, E1); im Entwurf frei waehlbar, mit dem Stellen festgeschrieben
+ * @param steuerhinweis der Hinweis des Grundes, wie ihn das Stellen festgeschrieben hat, sonst
+ *     {@code null} (Plan #544, E4)
  */
 public record Rechnung(
     @Nullable Long id,
@@ -82,11 +101,18 @@ public record Rechnung(
     long version,
     @Nullable Long geaendertVon,
     @Nullable Instant geloeschtAm,
-    @Nullable Long geloeschtVon)
+    @Nullable Long geloeschtVon,
+    @Nullable Long stornoZuId,
+    @Nullable String stornoGrund,
+    @Nullable Steuerbefreiung steuerbefreiung,
+    @Nullable String steuerhinweis)
     implements Identifiable {
 
   /** Der Teiler, der aus einem Satz in Prozent einen Faktor macht: zwei Stellen nach links. */
   private static final int PROZENT = 2;
+
+  /** Der Satz, den eine Rechnung mit Grund festschreibt (Plan #544, E2). */
+  private static final BigDecimal OHNE_MEHRWERTSTEUER = new BigDecimal("0.00");
 
   /** Nimmt die Positionen als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public Rechnung {
@@ -94,7 +120,8 @@ public record Rechnung(
   }
 
   /**
-   * Eine Rechnung, die nie geloescht wurde — so entsteht und lebt jede, bis sie geloescht wird.
+   * Eine Rechnung, die nie geloescht und nie storniert wurde und mit Mehrwertsteuer gestellt wird —
+   * so entsteht und lebt jede, bis sie geloescht oder storniert wird oder einen Grund bekommt.
    *
    * @param id technische Kennung, oder {@code null} vor dem Speichern
    * @param angebotId Kennung des Angebots
@@ -116,7 +143,8 @@ public record Rechnung(
    */
   /*
    * Siebzehn Parameter, weil die Rechnung siebzehn lebende Angaben traegt; der Konstruktor erspart
-   * jeder Stelle, die eine bestehende Rechnung baut, die beiden leeren Angaben zur Loeschung.
+   * jeder Stelle, die eine bestehende Rechnung baut, die leeren Angaben zu Loeschung, Storno und
+   * Steuerbefreiung (Plan #544, E18).
    */
   @SuppressWarnings("PMD.ExcessiveParameterList")
   public Rechnung(
@@ -156,6 +184,10 @@ public record Rechnung(
         version,
         geaendertVon,
         null,
+        null,
+        null,
+        null,
+        null,
         null);
   }
 
@@ -187,7 +219,8 @@ public record Rechnung(
   }
 
   /**
-   * Die Rechnung mit neuen Angaben — nur im Entwurf (#160, Kriterium 12).
+   * Die Rechnung mit neuen Angaben — nur im Entwurf (#160, Kriterium 12). Die Wahl der
+   * Mehrwertsteuer bleibt, wie sie ist.
    *
    * @param neuesDatum Datum der Rechnung
    * @param neuerLeistungszeitraum Zeitraum der Leistung als Text, oder {@code null}
@@ -199,6 +232,30 @@ public record Rechnung(
       final LocalDate neuesDatum,
       final @Nullable String neuerLeistungszeitraum,
       final List<Rechnungsposition> neuePositionen,
+      final Instant zeitpunkt) {
+    return geaendert(
+        neuesDatum, neuerLeistungszeitraum, neuePositionen, steuerbefreiung, zeitpunkt);
+  }
+
+  /**
+   * Die Rechnung mit neuen Angaben und der Wahl der Mehrwertsteuer — nur im Entwurf (Plan #544, E1;
+   * #542, Kriterium 1).
+   *
+   * <p>Der Hinweis entsteht hier noch nicht: Ihn schreibt erst {@link #gestellt} fest (E4).
+   *
+   * @param neuesDatum Datum der Rechnung
+   * @param neuerLeistungszeitraum Zeitraum der Leistung als Text, oder {@code null}
+   * @param neuePositionen die vollstaendige Positionsliste in der gewuenschten Reihenfolge
+   * @param neueSteuerbefreiung der Grund, ohne Mehrwertsteuer zu stellen, oder {@code null} fuer
+   *     „Mit Mehrwertsteuer"
+   * @param zeitpunkt Zeitpunkt der Aenderung
+   * @throws RechnungszustandPasstNicht wenn die Rechnung schon gestellt ist
+   */
+  public Rechnung geaendert(
+      final LocalDate neuesDatum,
+      final @Nullable String neuerLeistungszeitraum,
+      final List<Rechnungsposition> neuePositionen,
+      final @Nullable Steuerbefreiung neueSteuerbefreiung,
       final Instant zeitpunkt) {
     nurEntwurf();
     return new Rechnung(
@@ -220,7 +277,11 @@ public record Rechnung(
         version,
         geaendertVon,
         geloeschtAm,
-        geloeschtVon);
+        geloeschtVon,
+        stornoZuId,
+        stornoGrund,
+        neueSteuerbefreiung,
+        steuerhinweis);
   }
 
   /**
@@ -230,8 +291,13 @@ public record Rechnung(
    * was dasteht, nicht etwas anderes. Das Dokument fehlt noch; es entsteht unmittelbar danach und
    * kommt ueber {@link #mitDokument(String)} dazu (Plan #169, E7).
    *
+   * <p><b>Mit Grund wird ohne Mehrwertsteuer gestellt</b> (Plan #544, E2 und E4): Festgeschrieben
+   * werden dann der Satz 0,00 statt des geltenden und der Hinweis des Grundes. Der Hinweis kommt
+   * allein aus {@link Steuerbefreiung#hinweis()}, kein Aufrufer kann einen anderen Text
+   * unterschieben.
+   *
    * @param neueNummer die gezogene Rechnungsnummer
-   * @param neuerSteuersatz der geltende Steuersatz in Prozent
+   * @param neuerSteuersatz der geltende Steuersatz in Prozent; mit Grund nicht festgeschrieben
    * @param neuesZahlungsziel das geltende Zahlungsziel in Tagen
    * @param neuerEmpfaenger Kopie des Empfaengers, wie er jetzt gilt
    * @param neuerAbsender Kopie der eigenen Angaben, wie sie jetzt gelten
@@ -246,6 +312,7 @@ public record Rechnung(
       final Belegabsender neuerAbsender,
       final Instant zeitpunkt) {
     nurEntwurf();
+    final boolean ohneMehrwertsteuer = steuerbefreiung != null;
     return new Rechnung(
         id,
         angebotId,
@@ -254,7 +321,7 @@ public record Rechnung(
         leistungszeitraum,
         positionen,
         neueNummer,
-        neuerSteuersatz,
+        ohneMehrwertsteuer ? OHNE_MEHRWERTSTEUER : neuerSteuersatz,
         neuesZahlungsziel,
         zeitpunkt,
         pdfSchluessel,
@@ -265,7 +332,11 @@ public record Rechnung(
         version,
         geaendertVon,
         geloeschtAm,
-        geloeschtVon);
+        geloeschtVon,
+        stornoZuId,
+        stornoGrund,
+        steuerbefreiung,
+        steuerbefreiung == null ? null : steuerbefreiung.hinweis());
   }
 
   /**
@@ -300,7 +371,11 @@ public record Rechnung(
         version,
         geaendertVon,
         geloeschtAm,
-        geloeschtVon);
+        geloeschtVon,
+        stornoZuId,
+        stornoGrund,
+        steuerbefreiung,
+        steuerhinweis);
   }
 
   /**
@@ -338,7 +413,127 @@ public record Rechnung(
         version,
         geaendertVon,
         geloeschtAm,
-        geloeschtVon);
+        geloeschtVon,
+        stornoZuId,
+        stornoGrund,
+        steuerbefreiung,
+        steuerhinweis);
+  }
+
+  /**
+   * Die gestellte Rechnung als storniert, mit dem freiwilligen Grund (Plan #514, E2 und E10).
+   *
+   * <p>Nur aus {@code GESTELLT}: Eine bezahlte oder abgeschriebene Rechnung geht zuerst zurueck auf
+   * gestellt (#509, Geklaerter Stand 2), und ein zweites Storno gibt es nicht. Festgeschriebenes
+   * bleibt wie beim Ausgang der Forderung unveraendert; nur Zustand, Grund und {@link #updatedAt()}
+   * aendern sich. Der Grund wird am Rand von Leerraum befreit, und ein leerer Grund ist keiner — er
+   * wird {@code null}.
+   *
+   * @param grund warum storniert wird, oder {@code null}
+   * @param jetzt Zeitpunkt des Stornos
+   * @throws RechnungszustandPasstNicht wenn die Rechnung nicht im Zustand {@code GESTELLT} ist
+   */
+  public Rechnung storniert(final @Nullable String grund, final Instant jetzt) {
+    if (zustand != Rechnungszustand.GESTELLT) {
+      throw new RechnungszustandPasstNicht();
+    }
+    return new Rechnung(
+        id,
+        angebotId,
+        Rechnungszustand.STORNIERT,
+        rechnungDatum,
+        leistungszeitraum,
+        positionen,
+        nummer,
+        steuersatz,
+        zahlungszielTage,
+        gestelltAm,
+        pdfSchluessel,
+        empfaenger,
+        absender,
+        createdAt,
+        jetzt,
+        version,
+        geaendertVon,
+        geloeschtAm,
+        geloeschtVon,
+        stornoZuId,
+        grund == null || grund.isBlank() ? null : grund.strip(),
+        steuerbefreiung,
+        steuerhinweis);
+  }
+
+  /**
+   * Die Stornorechnung zu einer gestellten Rechnung (Plan #514, E1 und E13).
+   *
+   * <p>Ihre Positionen sind festgeschriebene Kopien der Positionen des Ursprungs mit negierter
+   * Menge und unveraendertem Einzelpreis — <b>das Vorzeichen setzt allein diese Fabrik</b>. Weil
+   * kaufmaennisch vom Nullpunkt weg gerundet wird, sind Netto, Steuer und Brutto auf den Cent die
+   * negierten Summen des Ursprungs. Steuersatz, Zahlungsziel, Leistungszeitraum und Angebot kommen
+   * vom Ursprung, ebenso Grund und Hinweis einer Rechnung ohne Mehrwertsteuer (Plan #544, E11);
+   * Nummer, Datum, die beiden Kopien und der Zeitpunkt sind die des Stornos. Das Dokument entsteht
+   * danach und kommt ueber {@link #mitDokument(String)} dazu.
+   *
+   * <p>Der Ursprung steht in {@code GESTELLT} oder schon in {@code STORNIERT}: Der Anwendungsfall
+   * darf die Stornorechnung vor oder nach dem Umstellen des Ursprungs bauen. Jeder andere Zustand
+   * wird abgewiesen — ein Entwurf hat nichts Festgeschriebenes, eine bezahlte oder abgeschriebene
+   * Rechnung wird nicht storniert, und eine Stornorechnung storniert man nicht.
+   *
+   * @param ursprung die gespeicherte Rechnung, die aufgehoben wird
+   * @param nummer die gezogene Nummer der Stornorechnung
+   * @param datum das Datum der Stornorechnung
+   * @param empfaenger Kopie des Empfaengers fuer die Stornorechnung
+   * @param absender Kopie der eigenen Angaben fuer die Stornorechnung
+   * @param jetzt Zeitpunkt des Stornos
+   * @return die Stornorechnung, noch ohne Kennung und ohne Dokument
+   * @throws RechnungszustandPasstNicht wenn der Ursprung weder gestellt noch storniert ist
+   * @throws IllegalStateException wenn der Ursprung noch nicht gespeichert ist
+   */
+  public static Rechnung stornorechnungZu(
+      final Rechnung ursprung,
+      final String nummer,
+      final LocalDate datum,
+      final Belegempfaenger empfaenger,
+      final Belegabsender absender,
+      final Instant jetzt) {
+    if (ursprung.zustand() != Rechnungszustand.GESTELLT
+        && ursprung.zustand() != Rechnungszustand.STORNIERT) {
+      throw new RechnungszustandPasstNicht();
+    }
+    return new Rechnung(
+        null,
+        ursprung.angebotId(),
+        Rechnungszustand.STORNORECHNUNG,
+        datum,
+        ursprung.leistungszeitraum(),
+        ursprung.positionen().stream().map(Rechnung::negiert).toList(),
+        nummer,
+        ursprung.steuersatz(),
+        ursprung.zahlungszielTage(),
+        jetzt,
+        null,
+        empfaenger,
+        absender,
+        jetzt,
+        jetzt,
+        0L,
+        null,
+        null,
+        null,
+        ursprung.requireId(),
+        null,
+        ursprung.steuerbefreiung(),
+        ursprung.steuerhinweis());
+  }
+
+  /* Die Kopie einer Position mit negierter Menge — Preis, Einheit und Zuordnung bleiben. */
+  private static Rechnungsposition negiert(final Rechnungsposition position) {
+    return new Rechnungsposition(
+        position.angebotPositionId(),
+        position.bezeichnung(),
+        position.menge().negate(),
+        position.einheit(),
+        position.einzelpreis());
   }
 
   /**
@@ -370,7 +565,11 @@ public record Rechnung(
         version,
         konto,
         geloeschtAm,
-        geloeschtVon);
+        geloeschtVon,
+        stornoZuId,
+        stornoGrund,
+        steuerbefreiung,
+        steuerhinweis);
   }
 
   /**
@@ -406,7 +605,11 @@ public record Rechnung(
         version,
         geaendertVon,
         zeitpunkt,
-        konto);
+        konto,
+        stornoZuId,
+        stornoGrund,
+        steuerbefreiung,
+        steuerhinweis);
   }
 
   /* Die Kantenregel steht im Aufzaehlungstyp; die nachgetragene Rechnung fragt dort dieselbe (E4). */

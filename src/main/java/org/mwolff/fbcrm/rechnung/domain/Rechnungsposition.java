@@ -27,7 +27,8 @@ import org.mwolff.fbcrm.common.Geldrechnung;
  *
  * @param angebotPositionId Kennung der abgerechneten Angebotsposition
  * @param bezeichnung die Leistung, wie sie auf der Rechnung steht
- * @param menge abgerechnete Menge in der angegebenen Einheit; groesser 0
+ * @param menge abgerechnete Menge in der angegebenen Einheit; ungleich 0, negativ nur an der
+ *     Stornorechnung (Plan #514, E1)
  * @param einheit Einheit der Menge
  * @param einzelpreis Netto-Preis je Einheit, nicht negativ
  */

@@ -3,7 +3,9 @@
 Dieser Teil der Dokumentation führt durch die Oberfläche von fb.crm. Er beginnt mit dem Einstieg,
 sagt, was geschieht, wenn zwei Personen dasselbe zugleich bearbeiten, und folgt dann den beiden
 Bereichen, die eine Rechnung voraussetzt: den eigenen Angaben und den Rechnungseinstellungen. Wie
-fb.crm eingerichtet, gesichert und aktualisiert wird, steht im Teil „Betrieb".
+fb.crm eingerichtet, gesichert und aktualisiert wird, steht im Teil „Betrieb". Mit fb.crm arbeiten
+mehrere Personen, jede mit einem eigenen Konto und einer von drei Rollen; was die Rolle bedeutet,
+steht unter „Mitarbeitende und Rollen".
 
 ## Erste Schritte
 
@@ -82,14 +84,15 @@ Abschnitt zeigt, was dann geschieht und wie man weitermacht. Bisher gilt das an 
 - Bei den Eigenen Angaben gilt es beim Speichern der Angaben und in der Karte „Briefpapier" beim
   Hochladen, Ersetzen und Entfernen des Briefpapiers und bei „Einstellungen speichern".
 - Bei Firmen und Ansprechpartnern gilt es beim Speichern in den Masken „Firma bearbeiten" und
-  „Ansprechpartner bearbeiten" und bei „Stilllegen" und „Wieder aktivieren".
+  „Ansprechpartner bearbeiten", bei „Stilllegen" und „Wieder aktivieren" und
+  beim Bearbeiten und Löschen eines Eintrags im Verlauf.
 - In der Arbeitszeit gilt es beim Speichern im Dialog „Arbeitszeit ändern" und beim Löschen eines
   Eintrags.
 - Unter „Mitarbeitende" gilt es beim Speichern in der Maske „Konto bearbeiten" und bei „Stilllegen"
   und „Wieder aktivieren".
 
-Das Angebot zählt dabei als Ganzes, mit seinen Positionen und seinem Status; jeder Kommentar ist ein
-Eintrag für sich.
+Das Angebot zählt dabei als Ganzes, mit seinen Positionen und seinem Status; jeder Kommentar und
+jeder Eintrag im Verlauf ist ein Eintrag für sich.
 
 **Einstieg:** Die Abweisung erscheint von selbst, wenn man „Speichern" wählt und jemand anderes
 das Angebot seit dem Öffnen gespeichert hat. Solange der geöffnete Stand aktuell ist, merkt man vom
@@ -147,6 +150,10 @@ Angaben oder den Briefbogen geändert, wird trotzdem gestellt — mit dem Stand 
 Dasselbe gilt für „Als bezahlt markieren", „Abschreiben" und „Zurück auf gestellt": Nach einer
 Abweisung holt „Neu laden" den aktuellen Zustand der Rechnung, danach wählt man die Taste erneut,
 wenn sie noch passt.
+Auch „Stornieren" wird abgewiesen, wenn sich die Rechnung seit dem Öffnen geändert hat, etwa weil
+sie inzwischen bezahlt ist: Es entsteht keine Stornorechnung, keine Nummer ist verbraucht, die
+Meldung steht in der Rückfrage, und der eingegebene Grund bleibt stehen. Eine Änderung am Angebot
+weist das Stornieren nicht ab.
 
 „Entwurf löschen" löscht nur den Entwurf, den man gesehen hat: Hat ihn ein anderer seit dem Öffnen
 geändert, bleibt er stehen, und die Meldung nennt die Änderung. Ist der Entwurf inzwischen gelöscht
@@ -212,6 +219,16 @@ aktuellen Stand, danach wählt man den Eintrag erneut, wenn er noch passt. Firma
 Ansprechpartner sind getrennte Einträge: Wer die Firma ändert, weist das Speichern eines
 Ansprechpartners nicht ab. Eine neue Firma und einen neuen Ansprechpartner legt man immer ohne
 Rückfrage an.
+
+Jeder Eintrag im Verlauf einer Firma ist ein eigener Eintrag. In der Karte „Verlauf" steht die
+Meldung über dem Feld „Neuer Eintrag", wenn ein anderer den Eintrag inzwischen geändert oder
+gelöscht hat, oder man selbst in einem anderen Fenster; sie nennt, wer es wann war. Der eigene Text
+bleibt zum Kopieren stehen. Nach einer Änderung setzt „Neu laden" den aktuellen Text ins Feld und
+zeigt den eigenen unter „Deine Eingaben". Ist der Eintrag gelöscht, bleibt man auf der Seite der
+Firma: Der Verlauf zeigt den aktuellen Stand, und der eigene Text steht unter „Deine Eingaben". Der
+Verlauf und die Firma sind getrennte Einträge: Ein Eintrag im Verlauf weist das Speichern der Firma
+oder eines Ansprechpartners nicht ab, und umgekehrt. Einen neuen Eintrag schreibt man immer ohne
+Rückfrage.
 
 ### Arbeitszeit
 
@@ -400,15 +417,39 @@ erhalten. Die Firma trägt danach den Zustand „Stillgelegt" und erscheint in d
 mit dem Schalter „auch stillgelegte". An einer stillgelegten Firma entsteht kein neues Angebot.
 „Wieder aktivieren" im selben Menü macht den Schritt rückgängig.
 
+### Verlauf
+
+Im Verlauf hält man fest, was mit der Firma besprochen wurde, etwa ein Telefonat, ein Treffen oder
+eine Absprache per Mail. Die Karte „Verlauf" steht als letzte Karte auf der Seite der Firma; ohne
+Einträge sagt sie „Noch nichts festgehalten."
+
+1. In der Karte „Verlauf" den Text in das Feld „Neuer Eintrag" schreiben. Ein Eintrag hat
+   höchstens 2.000 Zeichen; Zeilenumbrüche bleiben erhalten.
+2. Unter „Ansprechpartner" wahlweise einen der aktiven Ansprechpartner der Firma wählen, um den es
+   ging, oder „kein Ansprechpartner" stehen lassen.
+3. „Eintrag speichern" wählen. Der Eintrag steht danach oben in der Liste.
+
+Jeder Eintrag nennt seinen Verfasser und Datum und Uhrzeit, zu der er gespeichert wurde, dazu den
+gewählten Ansprechpartner. Den Zeitpunkt setzt fb.crm, er lässt sich nicht ändern; wer etwas
+nachträgt, schreibt den Tag in den Text. Der neueste Eintrag steht oben. Über das Menü ⋯ am Eintrag
+lässt er sich mit „Bearbeiten" im Text und im Ansprechpartner ändern; Verfasser und Zeitpunkt
+bleiben dabei, wie sie waren. „Löschen" im selben Menü entfernt ihn nach einer Rückfrage.
+
+An einer stillgelegten Firma lässt sich der Verlauf weiter lesen und schreiben. Ein stillgelegter
+Ansprechpartner steht für neue Einträge nicht mehr zur Wahl, seine Einträge nennen ihn weiter. Beim
+Bearbeiten eines solchen Eintrags bleibt er vorbelegt und trägt den Zusatz „(stillgelegt)"; man kann
+speichern, ohne ihn zu ändern. Wählt man einen anderen oder keinen, steht er danach nicht mehr zur
+Wahl.
+
 ### Die Seite der Firma
 
 Oben stehen Name, Anschrift und Zustand mit den Tasten „Bearbeiten",
 „Neuer Ansprechpartner" und „Angebot anlegen". Darunter folgen die Karten „Ansprechpartner",
 „Stammdaten" mit den Steuerangaben und „Angebote" mit allen Angeboten an diese Firma, jeweils mit
-Titel, Datum, Summe und Status.
+Titel, Datum, Summe und Status. Als letzte Karte folgt „Verlauf" mit den Einträgen zu dieser Firma.
 
-**Ergebnis:** Die Firma steht in der Übersicht, und ihre Seite zeigt Ansprechpartner, Stammdaten
-und Angebote an einer Stelle.
+**Ergebnis:** Die Firma steht in der Übersicht, und ihre Seite zeigt Ansprechpartner, Stammdaten,
+Angebote und Verlauf an einer Stelle.
 
 ## Angebote
 
@@ -458,6 +499,11 @@ Angebot den Zustand „Storniert" und zählt weder im Forecast noch unter „Ang
 bleibt mit Positionen, Kommentaren und Anlagen nachlesbar, und „Storno zurücknehmen" stellt es
 wieder her.
 
+Nach dem Storno einer Rechnung sind ihre Mengen am Angebot wieder offen. Stand das Angebot auf
+„Abgerechnet" und ist danach etwas offen, steht es wieder auf „Erledigt", gleich aus welchem Status
+es auf „Abgerechnet" kam; ist weiter nichts offen, bleibt es auf „Abgerechnet". Ein storniertes
+Angebot behält seinen Status.
+
 ### Kommentare
 
 In der Karte „Kommentare" den Text in das Feld „Neuer Kommentar" schreiben und
@@ -506,35 +552,77 @@ abrechnen. Eine Menge über dem Offenen ist erlaubt und wird an der Zeile als Hi
 
 1. In der Karte „Angaben zur Rechnung" „Rechnungsdatum" und „Leistungszeitraum" prüfen; beide sind
    vorbelegt und Pflicht.
-2. Die Mengen in „Jetzt abrechnen" anpassen. „Betrag" je Zeile sowie die Summen für netto, Steuer
-   und brutto rechnen beim Tippen mit; der Steuersatz kommt aus den Rechnungseinstellungen.
-3. „Speichern" hält den Zwischenstand fest, danach steht „Gespeichert." in der Karte.
+2. Unter „Mehrwertsteuer" wählen, ob die Rechnung mit oder ohne Mehrwertsteuer hinausgeht; vorgewählt
+   ist „Mit Mehrwertsteuer". Die Gründe für „ohne" stehen unter „Rechnung stellen".
+3. Die Mengen in „Jetzt abrechnen" anpassen. „Betrag" je Zeile sowie die Summen rechnen beim Tippen
+   mit. Bei „Mit Mehrwertsteuer" stehen dort netto, Steuer und brutto;
+   der Steuersatz bei „Mit Mehrwertsteuer" kommt aus den Rechnungseinstellungen. Bei einem Grund
+   steht dort eine einzige Summenzeile „Gesamtbetrag" mit dem Nettobetrag.
+4. „Speichern" hält den Zwischenstand fest, danach steht „Gespeichert." in der Karte.
 
 Ein Entwurf, aus dem nichts werden soll, verschwindet über das Menü ⋯ mit „Entwurf löschen".
 
 ### Rechnung stellen
 
-1. „Rechnung stellen" wählen. Die Taste ist gesperrt, solange keine Position eine Menge über 0
+1. Unter „Mehrwertsteuer" prüfen, ob die Rechnung mit oder ohne Mehrwertsteuer hinausgehen soll.
+2. „Rechnung stellen" wählen. Die Taste ist gesperrt, solange keine Position eine Menge über 0
    hat.
-2. fb.crm speichert ungespeicherte Änderungen und fragt nach, mit dem Bruttobetrag der Rechnung.
-3. Die Rückfrage mit „Rechnung stellen" bestätigen.
+3. fb.crm speichert ungespeicherte Änderungen und fragt nach, mit dem Betrag, der unten auf der
+   Rechnung steht: bei „Mit Mehrwertsteuer" dem Bruttobetrag, bei einem Grund dem Gesamtbetrag.
+4. Die Rückfrage mit „Rechnung stellen" bestätigen.
 
-Fehlen dafür noch eigene Angaben oder Angaben der Firma, nennt fb.crm sie in einer Liste unter
-„Für das Stellen fehlen noch Angaben:", und die Rechnung bleibt Entwurf. Eine Rechnung an einen
-Kunden außerhalb Deutschlands oder mit 0 % Steuer stellt fb.crm nicht: Die Meldung nennt den Grund,
-etwa „Der Kunde sitzt nicht in Deutschland." oder „Der Steuersatz beträgt 0 %.", und die Rechnung
-bleibt ein Entwurf. Diese Meldung kommt vor der Liste fehlender Angaben. Beim Stellen bekommt die
+Die Auswahl „Mehrwertsteuer" hat vier Einträge. Jeder Grund für „ohne" passt nur zu einem Land des
+Kunden:
+
+- „Mit Mehrwertsteuer": die Vorgabe, für einen Kunden in Deutschland.
+- „Ohne: Geschäftskunde im EU-Ausland": für einen Kunden in einem anderen EU-Land. Bei diesem Grund
+  sind die USt-IdNr. des Kunden und die eigene USt-IdNr. Pflicht; die eigene Steuernummer allein
+  genügt dann nicht. Ob eine Nummer echt ist, prüft fb.crm nicht.
+- „Ohne: Kunde außerhalb der EU": für einen Kunden außerhalb der EU.
+- „Ohne: Steuerfreie Bildungsleistung": für einen Kunden in Deutschland, etwa eine
+  Bildungseinrichtung, deren Dozent steuerfreie Leistungen abrechnet.
+
+Die Wahl lässt sich ändern, solange die Rechnung ein Entwurf ist; mit dem Stellen ist sie
+festgeschrieben. Ändern kann sie, wer Rechnungen bearbeiten darf; ReadOnly sieht sie nur.
+
+Passt der Grund nicht zum Land des Kunden, stellt fb.crm die Rechnung nicht, und die Meldung nennt
+Grund und Land, etwa „Der Grund „Kunde außerhalb der EU“ passt nicht zum Land des Kunden
+(Österreich).". Eine Rechnung „Mit Mehrwertsteuer" an einen Kunden außerhalb Deutschlands stellt
+fb.crm ebenfalls nicht: Die Meldung beginnt mit „Der Kunde sitzt nicht in Deutschland." und
+verweist auf die Auswahl „Mehrwertsteuer", unter der ein Grund zu wählen ist. Steht in den
+Rechnungseinstellungen ein Steuersatz von 0 %, stellt fb.crm eine Rechnung „Mit Mehrwertsteuer"
+nicht; die Meldung nennt „Der Steuersatz beträgt 0 %.". In jedem dieser Fälle bleibt die Rechnung
+ein Entwurf.
+
+Fehlen danach noch eigene Angaben oder Angaben der Firma, nennt fb.crm sie in einer Liste unter
+„Für das Stellen fehlen noch Angaben:", beim Grund „Geschäftskunde im EU-Ausland" auch „USt-IdNr."
+(die eigene, unter „Eigene Angaben") und „USt-IdNr. der Firma", und die Rechnung bleibt Entwurf. Die
+Meldung zu Land und Steuersatz kommt vor dieser Liste. Beim Stellen bekommt die
 Rechnung die nächste Nummer aus dem Nummernkreis der Rechnungseinstellungen; keine Nummer wird
 doppelt vergeben. Nummer, Beträge, Steuersatz und Zahlungsziel sind damit festgeschrieben.
 
 ### Das Rechnungsdokument
 
 Die gestellte Rechnung zeigt ihren Beleg mit Nummer, Angaben,
-Positionen und Summen. „Herunterladen" gibt das Rechnungsdokument als PDF heraus, auf dem
-hinterlegten Briefpapier, sonst in der Gestaltung von fb.crm. In der Übersicht „Rechnungen" lädt
-das Symbol in der Spalte „Dokument" dasselbe PDF herunter. Neben „Herunterladen" stehen „Als bezahlt
-markieren" und „Abschreiben" für den Ausgang der Forderung; „Zurück auf gestellt" nimmt beides
-zurück.
+Positionen und Summen. Unter „Angaben zur Rechnung" steht bei „Mehrwertsteuer", ob sie mit oder
+ohne Mehrwertsteuer gestellt ist, und bei „ohne" der Grund. „Herunterladen" gibt das
+Rechnungsdokument als PDF heraus, auf dem hinterlegten Briefpapier, sonst in der Gestaltung von
+fb.crm. In der Übersicht „Rechnungen" lädt das Symbol in der Spalte „Dokument" dasselbe PDF
+herunter. Neben „Herunterladen" stehen „Als bezahlt markieren" und „Abschreiben" für den Ausgang der
+Forderung; „Zurück auf gestellt" nimmt beides zurück.
+
+Eine Rechnung ohne Mehrwertsteuer weist keine Steuer aus: In der Ansicht und auf dem Dokument steht
+statt netto, Steuer und brutto eine einzige Summenzeile „Gesamtbetrag". Auf dem Dokument steht
+direkt darunter der Hinweis ihres Grundes:
+
+- „Geschäftskunde im EU-Ausland": „Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)"
+- „Kunde außerhalb der EU": „Nicht im Inland steuerbare Leistung"
+- „Steuerfreie Bildungsleistung": „Steuerfrei nach § 4 Nr. 21 UStG"
+
+Beim Grund „Geschäftskunde im EU-Ausland" steht zusätzlich die USt-IdNr. des Kunden unter seiner
+Anschrift und die eigene USt-IdNr. direkt beim Hinweis, auch auf eigenem Briefpapier mit
+abgeschalteter Zeile für Steuer- und Bankangaben. Die Hinweistexte sind vorläufig, bis die
+Steuerberatung ihren Wortlaut bestätigt hat.
 
 ### Die Bankzeile
 
@@ -570,10 +658,40 @@ meldet dann Verstöße.
 Für die Begleitmail eignet sich etwa dieser Satz: „Die angehängte Rechnung ist eine E-Rechnung im
 Format ZUGFeRD (EN 16931); die Rechnungsdaten sind maschinenlesbar eingebettet."
 
+### Rechnung stornieren
+
+Eine gestellte Rechnung, die so nicht hätte hinausgehen sollen, etwa an den falschen Kunden, mit
+einer falschen Menge oder für einen Auftrag, der doch nicht zustande kam, hebt ein Storno auf.
+Storniert wird immer die ganze Rechnung.
+
+1. Auf der Seite der Rechnung das Menü ⋯ öffnen und „Stornieren" wählen. Den Eintrag gibt es nur
+   an einer Rechnung im Zustand „Gestellt"; eine bezahlte oder abgeschriebene Rechnung zuerst mit
+   „Zurück auf gestellt" zurücknehmen.
+2. Die Rückfrage nennt Nummer und Bruttobetrag der Rechnung. Unter „Grund (freiwillig)" lässt sich
+   festhalten, warum storniert wird; der Grund steht nur in fb.crm, auf keinem Dokument.
+3. Mit „Stornieren" bestätigen. „Abbrechen" ändert nichts und verbraucht keine Nummer.
+
+fb.crm schreibt dazu eine Stornorechnung mit der nächsten Nummer aus dem Nummernkreis und dem Datum
+von heute. Sie nennt Nummer und Datum der Ursprungsrechnung und trägt denselben Empfänger, dieselben
+Positionen, Steuer und Summen mit Minus. „Herunterladen" gibt sie als PDF heraus, als E-Rechnung wie
+jede gestellte Rechnung. Zu einer Rechnung ohne Mehrwertsteuer übernimmt die Stornorechnung Grund und
+Hinweis, weist keine Steuer aus und ist ebenfalls eine E-Rechnung. Nur eine Rechnung ohne Grund, die
+an einen Kunden außerhalb Deutschlands ging oder 0 % Steuer trägt, etwa eine ältere, bekommt eine
+Stornorechnung als gewöhnliches PDF. Die Ursprungsrechnung trägt danach den Zustand
+„Storniert", die Stornorechnung steht als eigene Zeile mit dem Zustand „Stornorechnung" in der
+Übersicht „Rechnungen". Beide Seiten nennen einander mit Nummer und Datum, führen zueinander und
+zeigen den Grund des Stornos. Die Mengen der stornierten Rechnung sind am Angebot wieder offen und lassen sich
+neu abrechnen. Das Storno lässt sich nicht zurücknehmen; „Als bezahlt markieren", „Abschreiben" und
+„Zurück auf gestellt" gibt es an beiden Rechnungen nicht mehr.
+
+Fehlt für die Stornorechnung eine eigene Angabe, nennt fb.crm sie in der Rückfrage unter „Für das
+Stornieren fehlen noch Angaben:", und die Rechnung bleibt „Gestellt". Trägt schon eine andere
+Rechnung die nächste Nummer, sagt die Meldung das wie beim Stellen.
+
 ### Eine gestellte Rechnung ändert sich nicht mehr
 
 Sie lässt sich weder bearbeiten noch löschen.
-Der Weg zurück ist ein Storno; eine Taste dafür bietet fb.crm bisher nicht.
+Der Weg zurück ist ein Storno, siehe „Rechnung stornieren".
 
 **Ergebnis:** Die Rechnung steht mit Nummer, Betrag und Zustand „Gestellt" in der Übersicht
 „Rechnungen", in der Karte „Rechnungen" ihres Angebots, und ihr PDF lässt sich herunterladen.
@@ -602,6 +720,12 @@ sie an diesen Stellen, die Startseite zeigt sie nur.
    Aufgeklappt stehen die Positionen nach Monat, der früheste zuerst, und Positionen ohne Monat
    am Ende des Jahres. Die Spalte „Monat“ vor „Position“ nennt den Monat und bleibt bei einer
    Position ohne Monat leer.
+
+Eine Stornorechnung zählt in „Abgerechnet" mit Minus im Monat und Jahr ihres eigenen Datums, die
+stornierte Rechnung weiter mit ihrem Betrag im Monat ihres Rechnungsdatums; liegen beide im selben
+Monat, heben sie sich in dessen Summe auf. In der Zahl der Rechnungen und in der Spalte „Rechnungen"
+der Monate zählt die Stornorechnung als eigene Rechnung. Weder die stornierte Rechnung noch die
+Stornorechnung zählt zu „Offene Rechnungen" oder in der Spalte „Offen".
 
 **Ergebnis:** Man sieht ohne weiteren Weg, wie das Geschäft im gewählten Zeitraum steht und was
 noch zu erwarten ist.
@@ -650,20 +774,34 @@ die Bilanz der Angebote und die Arbeitszeit. Er ist eine Auswertung, keine Buchh
 
 **Einstieg:** In der Schiene unter „Geschäft" „Jahresabschlüsse" wählen. Die Übersicht nennt je
 Jahr „Einnahmen netto", „Rechnungen" und „Annahmequote", das jüngste Jahr zuerst; das laufende
-trägt den Hinweis „läuft noch". Ein Jahr erscheint, sobald es eine gestellte Rechnung oder ein
-abgegebenes Angebot hat.
+trägt den Hinweis „läuft noch". Ein Jahr erscheint, sobald es eine gestellte Rechnung, ein
+abgegebenes Angebot oder auch nur eine Stornorechnung hat.
 
 ### Abschluss eines Jahres ansehen
 
 1. In der Übersicht das Jahr wählen.
 2. Oben stehen „Einnahmen netto", „Einnahmen brutto" und „Enthaltene Umsatzsteuer". Gezählt wird
    nach Rechnungsdatum, nicht nach Zahlungseingang.
-3. Darunter folgen die Karten „Rechnungen", „Umsatzsteuer je Steuersatz" (nur bei mehr als einem
-   Steuersatz), „Umsatz je Kunde" mit dem Anteil am Jahresumsatz, „Angebote" mit abgegebenen,
+3. Darunter folgen die Karten „Rechnungen", „Umsatzsteuer je Steuersatz" (bei mehr als einem
+   Steuersatz oder sobald im Jahr eine Rechnung ohne Mehrwertsteuer steht), „Umsatz je Kunde" mit dem Anteil am Jahresumsatz, „Angebote" mit abgegebenen,
    angenommenen und offenen Angeboten samt Annahmequote, und „Arbeitszeit" mit Kundenarbeit,
    internen Projekten und dem Erlös je Stunde.
 
 Lässt sich eine Kennzahl nicht berechnen, steht ein Strich und daneben der Grund.
+
+In der Karte „Umsatzsteuer je Steuersatz" haben Rechnungen ohne Mehrwertsteuer je Grund eine eigene
+Zeile, beschriftet mit dem Namen des Grundes, etwa „Kunde außerhalb der EU", mit der Nettosumme
+dieser Rechnungen und 0,00 € Umsatzsteuer. Die Zahlen oben zählen sie mit, brutto gleich netto.
+
+Eine Stornorechnung zählt im Jahr ihres Datums mit Minus: in „Einnahmen netto", „Einnahmen brutto",
+„Enthaltene Umsatzsteuer", „Umsatzsteuer je Steuersatz" (zu einer Rechnung ohne Mehrwertsteuer in
+der Zeile ihres Grundes), „Umsatz je Kunde" und im Erlös je Stunde,
+der mit denselben Einnahmen netto rechnet wie der Kopf der Seite. Sind die Einnahmen netto eines
+Jahres dadurch negativ, ist es auch der Erlös je Stunde. In der Karte „Rechnungen" zählen die
+stornierte Rechnung und die Stornorechnung je einmal in „Gestellt", im Jahr ihres jeweiligen Datums,
+und keine von beiden in „davon heute offen" oder „davon abgeschrieben". In der Übersicht zählt die
+Stornorechnung mit Minus in „Einnahmen netto" und als eine Rechnung in „Rechnungen". Ein Storno im
+Folgejahr ändert die Zahlen des Vorjahres nicht.
 
 **Ergebnis:** Man sieht die Zahlen eines Jahres zusammen auf einer Seite.
 
@@ -747,8 +885,9 @@ Person meldet sich danach wieder mit ihrer Adresse an.
 - ReadOnly liest alles, auch die eigenen Angaben und die Rechnungseinstellungen, und ändert nichts.
   „Mitarbeitende" steht ReadOnly nicht offen. Bei Firmen, Angeboten, Rechnungen und in der
   Arbeitszeit fehlen ReadOnly die Tasten zum Anlegen, Ändern, Stellen, Stornieren, Hochladen,
-  Kommentieren und „Zeit erfassen"; Anlagen und Rechnungen lassen sich weiter ansehen und
-  herunterladen.
+  Kommentieren, Schreiben im Verlauf und „Zeit erfassen"; Anlagen und Rechnungen lassen sich weiter
+  ansehen und herunterladen. ReadOnly storniert keine Rechnung, sieht aber stornierte Rechnungen,
+  Stornorechnungen und den Grund.
 
 ### Der letzte C-Level
 

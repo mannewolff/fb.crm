@@ -1022,6 +1022,49 @@ describe('AngebotPage — der Bereich „Rechnungen" (Issue #187, Kriterium 26)'
     // Die Anzahl steht im Kartenkopf — wie bei „Positionen" und „Anlagen".
     expect(screen.getAllByTestId('karte-anzahl').map((feld) => feld.textContent)).toContain('2');
   });
+
+  it('zeigt die stornierte Rechnung mit „Storniert" und die Stornorechnung als eigene Zeile (#509, Kriterium 14)', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      [ABRECHNUNG]: json(200, {
+        positionen: [STAND_POSITION],
+        rechnungen: [
+          { ...GESTELLTE, zustand: 'STORNIERT' },
+          {
+            id: 8,
+            nummer: '0002-2026',
+            rechnungDatum: '2026-11-03',
+            brutto: -95.2,
+            zustand: 'STORNORECHNUNG',
+          },
+        ],
+        angefallen: 0,
+        schreibbar: true,
+      }),
+      'GET /api/angebote/9': json(200, ANGEBOT),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    const tafel = within(await screen.findByRole('table', { name: 'Rechnungen' }));
+    const zeilen = tafel.getAllByRole('row').slice(1);
+    expect(zeilen).toHaveLength(2);
+    const storniert = within(zeilen[0]);
+    expect(storniert.getByRole('link', { name: '0001-2026' })).toHaveAttribute(
+      'href',
+      '/rechnungen/4',
+    );
+    expect(storniert.getByTestId('chip')).toHaveTextContent('Storniert');
+    expect(storniert.getByText('95,20 €')).toBeInTheDocument();
+    const stornorechnung = within(zeilen[1]);
+    expect(stornorechnung.getByRole('link', { name: '0002-2026' })).toHaveAttribute(
+      'href',
+      '/rechnungen/8',
+    );
+    expect(stornorechnung.getByTestId('chip')).toHaveTextContent('Stornorechnung');
+    expect(stornorechnung.getByText('-95,20 €')).toBeInTheDocument();
+  });
 });
 
 describe('AngebotPage — „Rechnung schreiben" (Issue #187, Kriterium 3)', () => {
@@ -1045,6 +1088,12 @@ describe('AngebotPage — „Rechnung schreiben" (Issue #187, Kriterium 3)', () 
     absender: null,
     zeilen: [],
     version: 0,
+    stornoGrund: null,
+    stornorechnung: null,
+    ursprung: null,
+    steuerbefreiung: null,
+    steuerhinweis: null,
+    einstellungssatzInHundertsteln: 1900,
   };
 
   /** Die Wege eines bestellten Angebots mit einer Teilabrechnung. */
@@ -1652,6 +1701,21 @@ describe('AngebotPage — das Storno (Issue #340, Plan #332, E2, E9, E13)', () =
     }
     expect(chipWoerter()).toEqual(['Abgegeben']);
     expect(angaben().queryByText('Stornogrund')).not.toBeInTheDocument();
+  });
+
+  it('fuehrt im Stornodialog das Feld „Grund (freiwillig)" mit der Grenze von 2000 Zeichen', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({ ...LEERE_BEREICHE, 'GET /api/angebote/9': json(200, ANGEBOT) });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+    await nutzer.click(aktionen().getByRole('button', { name: 'Stornieren' }));
+    const dialog = within(await screen.findByRole('dialog'));
+
+    expect(dialog.getByRole('textbox', { name: 'Grund (freiwillig)' })).toHaveAttribute(
+      'maxLength',
+      '2000',
+    );
   });
 
   it('Szenario: Storno zurücknehmen', async () => {

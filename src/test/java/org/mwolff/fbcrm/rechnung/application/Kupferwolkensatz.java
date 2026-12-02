@@ -22,6 +22,6 @@ public final class Kupferwolkensatz {
    * @return die Elementfolge der Kupferwolke
    */
   public static List<Druckelement> von(final Rechnung gestellt) {
-    return Rechnungslayout.setze(Rechnungsbeleg.druckdaten(gestellt));
+    return Rechnungslayout.setze(Rechnungsbeleg.druckdaten(gestellt, null));
   }
 }

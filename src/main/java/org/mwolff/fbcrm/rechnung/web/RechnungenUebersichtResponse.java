@@ -25,6 +25,10 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
   /**
    * Eine Zeile der Liste.
    *
+   * <p>Die Stornorechnung ist eine eigene Zeile mit negativem {@code brutto} und dem Zustand {@code
+   * STORNORECHNUNG}; sie und die stornierte Rechnung nennen einander (Plan #514, E11; #509,
+   * Kriterium 10).
+   *
    * <p>Die {@code nummer} fehlt beim Entwurf: Sie entsteht erst mit dem Stellen (Kriterium 15). Der
    * {@code brutto} kommt gerechnet und steht in keiner Spalte — mit dem Steuersatz, der fuer diese
    * Rechnung gilt (Kriterium 14); bei einer nachgetragenen ist er der erfasste.
@@ -42,6 +46,12 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
    * @param zustand der Zustand der Rechnung
    * @param nachgetragen ob die Rechnung nachgetragen und nicht von fb.crm geschrieben ist
    * @param dokument ob ein Dokument hinterlegt ist
+   * @param stornoGrund der freiwillige Grund des Stornos, an beiden Seiten aus der
+   *     Ursprungsrechnung, sonst {@code null} (Plan #514, E10, E11)
+   * @param stornorechnung an der stornierten Rechnung der Verweis auf ihre Stornorechnung, sonst
+   *     {@code null}
+   * @param ursprung an der Stornorechnung der Verweis auf die Rechnung, die sie aufhebt, sonst
+   *     {@code null}
    */
   public record Zeile(
       long id,
@@ -52,7 +62,10 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
       BigDecimal brutto,
       Rechnungszustand zustand,
       boolean nachgetragen,
-      boolean dokument) {
+      boolean dokument,
+      @Nullable String stornoGrund,
+      @Nullable RechnungsverweisResponse stornorechnung,
+      @Nullable RechnungsverweisResponse ursprung) {
 
     static Zeile of(final Rechnungslistenzeile zeile) {
       return new Zeile(
@@ -64,7 +77,10 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
           zeile.brutto(),
           zeile.zustand(),
           zeile.nachgetragen(),
-          zeile.hatDokument());
+          zeile.hatDokument(),
+          zeile.storno().grund(),
+          RechnungsverweisResponse.of(zeile.storno().stornorechnung()),
+          RechnungsverweisResponse.of(zeile.storno().ursprung()));
     }
   }
 }

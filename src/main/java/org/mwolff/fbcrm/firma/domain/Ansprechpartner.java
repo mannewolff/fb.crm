@@ -47,6 +47,20 @@ public record Ansprechpartner(
     implements Identifiable {
 
   /**
+   * Der Name, wie er auf Beleg und Ansicht steht: „Vorname Nachname", ohne Vorname nur der
+   * Nachname; ein leerer Vorname zaehlt wie ein fehlender (Plan #527, E8).
+   *
+   * <p>Eine Regel an einer Stelle: Beleg, Ansicht und Verlauf nennen dieselbe Person, und zwei
+   * Abschriften derselben Regel liefen beim ersten Nachziehen auseinander.
+   */
+  public String anzeigename() {
+    if (vorname == null || vorname.isBlank()) {
+      return nachname;
+    }
+    return vorname + " " + nachname;
+  }
+
+  /**
    * Der Ansprechpartner mit neuen Angaben; Kennung, Firma, Stilllegungsstand und Anlagezeitpunkt
    * bleiben.
    *

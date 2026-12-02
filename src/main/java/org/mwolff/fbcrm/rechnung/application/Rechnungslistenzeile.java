@@ -32,6 +32,8 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  * @param brutto der Bruttobetrag
  * @param zustand der Zustand der Rechnung
  * @param hatDokument ob ein Dokument hinterlegt ist
+ * @param storno Grund und Verweis des Stornos, {@link Stornoangaben#KEINE} ohne Storno und bei der
+ *     nachgetragenen Rechnung (Plan #514, E10, E11)
  */
 public record Rechnungslistenzeile(
     boolean nachgetragen,
@@ -42,7 +44,8 @@ public record Rechnungslistenzeile(
     LocalDate rechnungDatum,
     BigDecimal brutto,
     Rechnungszustand zustand,
-    boolean hatDokument) {
+    boolean hatDokument,
+    Stornoangaben storno) {
 
   /**
    * Die Zeile einer von fb.crm geschriebenen Rechnung.
@@ -51,12 +54,15 @@ public record Rechnungslistenzeile(
    * @param firmaId Kennung der Firma ihres Angebots
    * @param firmaName Name dieser Firma
    * @param brutto der Bruttobetrag mit dem Steuersatz, der fuer diese Rechnung gilt
+   * @param gegenstueck an der stornierten Rechnung ihre Stornorechnung, an der Stornorechnung ihr
+   *     Ursprung, sonst {@code null}
    */
   static Rechnungslistenzeile vonRechnung(
       final Rechnung rechnung,
       final long firmaId,
       final String firmaName,
-      final BigDecimal brutto) {
+      final BigDecimal brutto,
+      final @Nullable Rechnung gegenstueck) {
     return new Rechnungslistenzeile(
         false,
         rechnung.requireId(),
@@ -66,7 +72,8 @@ public record Rechnungslistenzeile(
         rechnung.rechnungDatum(),
         brutto,
         rechnung.zustand(),
-        rechnung.pdfSchluessel() != null);
+        rechnung.pdfSchluessel() != null,
+        Stornoangaben.fuer(rechnung, gegenstueck));
   }
 
   /**
@@ -86,6 +93,7 @@ public record Rechnungslistenzeile(
         rechnung.rechnungDatum(),
         rechnung.brutto(),
         rechnung.zustand(),
-        rechnung.pdfSchluessel() != null);
+        rechnung.pdfSchluessel() != null,
+        Stornoangaben.KEINE);
   }
 }

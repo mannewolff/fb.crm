@@ -5,6 +5,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.common.Geldrechnung;
 import org.mwolff.fbcrm.rechnung.application.GestellteRechnung;
 
@@ -24,8 +25,14 @@ import org.mwolff.fbcrm.rechnung.application.GestellteRechnung;
  * genau 100,0 % (E10): Ein Ausgleich auf die letzte Zeile erfaende einen Anteil, den die Rechnung
  * nicht hergibt.
  *
- * <p>Paket-privat und ohne eigene Testklasse — geprueft wird sie ueber {@code
- * JahresabschlussUseCaseTest}.
+ * <p><b>Ohne positive Einnahmen kein Anteil</b> (Plan #514, E17): Eine Stornorechnung zaehlt mit
+ * Minus im Jahr ihres Datums, und liegen die Einnahmen netto dadurch bei 0 oder darunter, sagt eine
+ * Quote nichts — der Anteil ist dann {@code null}, die Ansicht zeigt den Strich wie beim Nenner 0.
+ * Bei positiven Einnahmen bleibt die Rechnung ueber {@link Quote}; ein Kunde mit Minus im Jahr hat
+ * dann einen negativen Anteil, und das ist rechnerisch richtig.
+ *
+ * <p>Paket-privat; Gruppierung und Reihenfolge prueft {@code JahresabschlussUseCaseTest}, den
+ * Anteil ohne positive Einnahmen {@code KundenblickTest}.
  */
 final class Kundenblick {
 
@@ -37,7 +44,7 @@ final class Kundenblick {
    * @param rechnungen die gestellten Rechnungen eines Jahres
    * @param einnahmenNetto ihre Summe netto, der Nenner der Anteile
    * @return je Firma eine Zeile, absteigend nach Netto und bei gleichem Betrag nach Namen; leer
-   *     ohne Rechnung
+   *     ohne Rechnung. Liegen die Einnahmen nicht ueber 0, ist jeder Anteil {@code null}
    */
   static List<Kundenzeile> zeilen(
       final List<GestellteRechnung> rechnungen, final BigDecimal einnahmenNetto) {
@@ -52,11 +59,15 @@ final class Kundenblick {
         .toList();
   }
 
-  /* Eine Zeile: Netto Cent fuer Cent summiert, der Name von der ersten Rechnung der Firma. */
+  /*
+   * Eine Zeile: Netto Cent fuer Cent summiert, der Name von der ersten Rechnung der Firma, der
+   * Anteil nur bei positiven Einnahmen (E17).
+   */
   private static Kundenzeile zeile(
       final List<GestellteRechnung> gruppe, final BigDecimal einnahmenNetto) {
     final BigDecimal netto = Geldrechnung.summe(gruppe.stream().map(GestellteRechnung::netto));
-    return new Kundenzeile(
-        gruppe.getFirst().firmaName(), netto, Quote.prozent(netto, einnahmenNetto));
+    final @Nullable BigDecimal anteil =
+        einnahmenNetto.signum() > 0 ? Quote.prozent(netto, einnahmenNetto) : null;
+    return new Kundenzeile(gruppe.getFirst().firmaName(), netto, anteil);
   }
 }

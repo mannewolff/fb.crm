@@ -95,6 +95,7 @@ class EntwurfVorDemStornoTest {
                 new RechnungDaten(
                     LocalDate.of(2026, 10, 5),
                     "Oktober 2026",
+                    null,
                     List.of(
                         new Abrechnungsangabe(
                             Rechnungsdoppel.BERATUNG_ID, "Beratung", new BigDecimal("8.00"))),

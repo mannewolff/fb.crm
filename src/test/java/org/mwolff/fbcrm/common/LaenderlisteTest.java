@@ -122,4 +122,35 @@ class LaenderlisteTest {
     // When / Then — nur das Kuerzel in Grossbuchstaben, wie es die Spalte fuehrt.
     assertThat(Laenderliste.bekannt(kuerzel)).isFalse();
   }
+
+  @Test
+  void istEuMitgliedstaat_thenExactlyTheTwentySevenMemberStatesOfTheList() {
+    // When — Plan #544, E7: die 27 Mitgliedstaaten, Deutschland eingeschlossen.
+    final List<String> mitglieder =
+        Laenderliste.alle().stream()
+            .map(Laenderliste.Land::kuerzel)
+            .filter(Laenderliste::istEuMitgliedstaat)
+            .sorted()
+            .toList();
+
+    // Then
+    assertThat(mitglieder)
+        .containsExactly(
+            "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU",
+            "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK");
+  }
+
+  @ParameterizedTest(name = "{0} ist Mitgliedstaat")
+  @ValueSource(strings = {"DE", "AT", "FR", "GR"})
+  void istEuMitgliedstaat_givenAMemberState_thenTrue(final String kuerzel) {
+    // When / Then
+    assertThat(Laenderliste.istEuMitgliedstaat(kuerzel)).isTrue();
+  }
+
+  @ParameterizedTest(name = "„{0}\" ist kein Mitgliedstaat")
+  @ValueSource(strings = {"CH", "US", "GB", "NO", "EL", "de", ""})
+  void istEuMitgliedstaat_givenAnythingElse_thenFalse(final String kuerzel) {
+    // When / Then — es zaehlt das Kuerzel der Liste, nichts sonst (Kriterium 16).
+    assertThat(Laenderliste.istEuMitgliedstaat(kuerzel)).isFalse();
+  }
 }

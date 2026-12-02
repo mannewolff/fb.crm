@@ -5,6 +5,7 @@ import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.rechnung.domain.DokumentSpeicher;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,7 +41,8 @@ public class RechnungDokumentLesenUseCase {
   }
 
   /**
-   * Das Dokument zu einer Rechnung samt ihrer Nummer.
+   * Das Dokument zu einer Rechnung samt ihrer Nummer und dem Kennzeichen, ob sie eine
+   * Stornorechnung ist (Plan #514, E14).
    *
    * @param rechnungId Kennung der Rechnung
    * @throws RechnungNichtGefunden wenn es die Rechnung nicht gibt oder sie geloescht ist (Plan
@@ -59,6 +61,10 @@ public class RechnungDokumentLesenUseCase {
       throw new RechnungszustandPasstNicht();
     }
     final byte[] inhalt = dokumente.lies(schluessel);
-    return new Rechnungsdokument(nummer, inhalt.length, new ByteArrayInputStream(inhalt));
+    return new Rechnungsdokument(
+        nummer,
+        rechnung.zustand() == Rechnungszustand.STORNORECHNUNG,
+        inhalt.length,
+        new ByteArrayInputStream(inhalt));
   }
 }

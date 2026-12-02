@@ -1,4 +1,5 @@
 import {
+  IconBan,
   IconCircleCheck,
   IconCircleX,
   IconFileInvoice,
@@ -22,19 +23,34 @@ describe('rechnungszustandBild', () => {
     ['GESTELLT', 'Gestellt', 'himmel', IconFileInvoice],
     ['BEZAHLT', 'Bezahlt', 'salbei', IconCircleCheck],
     ['ABGESCHRIEBEN', 'Abgeschrieben', 'rose', IconCircleX],
+    ['STORNIERT', 'Storniert', 'rose', IconBan],
+    ['STORNORECHNUNG', 'Stornorechnung', 'rose', IconBan],
   ])('gibt zu %s Wort, Toenung und Symbol', (zustand, wort, toenung, symbol) => {
     expect(rechnungszustandBild(zustand)).toEqual({ wort, toenung, symbol });
   });
 });
 
 describe('RECHNUNGSZUSTAENDE', () => {
-  it('nennt die vier Zustaende in der Reihenfolge des Backends', () => {
-    expect(RECHNUNGSZUSTAENDE).toEqual(['ENTWURF', 'GESTELLT', 'BEZAHLT', 'ABGESCHRIEBEN']);
+  it('nennt die sechs Zustaende in der Reihenfolge des Backends', () => {
+    expect(RECHNUNGSZUSTAENDE).toEqual([
+      'ENTWURF',
+      'GESTELLT',
+      'BEZAHLT',
+      'ABGESCHRIEBEN',
+      'STORNIERT',
+      'STORNORECHNUNG',
+    ]);
   });
 });
 
 describe('istGestellt', () => {
-  it.each<[Rechnungszustand]>([['GESTELLT'], ['BEZAHLT'], ['ABGESCHRIEBEN']])(
+  it.each<[Rechnungszustand]>([
+    ['GESTELLT'],
+    ['BEZAHLT'],
+    ['ABGESCHRIEBEN'],
+    ['STORNIERT'],
+    ['STORNORECHNUNG'],
+  ])(
     'haelt %s fuer gestellt',
     (zustand) => {
       expect(istGestellt(zustand)).toBe(true);
@@ -56,7 +72,12 @@ describe('alsRechnungszustand', () => {
     expect(alsRechnungszustand('ABGESCHRIEBEN')).toBe('ABGESCHRIEBEN');
   });
 
-  it.each([['MAHNUNG'], [''], [null], [3]])('weist %s ab', (wert) => {
+  it('nimmt die stornierte Rechnung und die Stornorechnung (Plan #514, E2)', () => {
+    expect(alsRechnungszustand('STORNIERT')).toBe('STORNIERT');
+    expect(alsRechnungszustand('STORNORECHNUNG')).toBe('STORNORECHNUNG');
+  });
+
+  it.each([['MAHNUNG'], ['STORNO'], ['storniert'], [''], [null], [3]])('weist %s ab', (wert) => {
     expect(alsRechnungszustand(wert)).toBeNull();
   });
 });

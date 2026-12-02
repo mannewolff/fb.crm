@@ -2,6 +2,7 @@ package org.mwolff.fbcrm.rechnung.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -31,10 +32,12 @@ import org.mwolff.fbcrm.firma.domain.FirmaRepository;
 import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnung;
 import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Nummernmuster;
+import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Was die Rechnung anderen Modulen ueber ihre gestellten Rechnungen sagt (Plan #208, E5).
@@ -302,6 +305,88 @@ class RechnungsauskunftTest {
     assertThat(gestellt)
         .containsOnly(
             Map.entry(Long.valueOf(Rechnungsdoppel.BERATUNG_ID), new BigDecimal("80.00")));
+  }
+
+  /**
+   * Die stornierte Rechnung und ihre Stornorechnung zaehlen im Umsatz ihres Monats, belegen aber
+   * keine Mengen (Plan #514, E3; #509, Kriterien 13 und 16): Nach dem Storno sind die 10 Tage
+   * wieder offen. Monat, Anzahl und Offenes bleiben bei {@code istGestellt} und {@code istOffen}.
+   */
+  @Test
+  void gestellte_withAStornierteRechnungAndItsStornorechnung_thenNeitherCountsInTheMengen() {
+    // Given — eine Rechnung ueber 10 Tage, storniert; dazu eine gestellte ueber die Pauschale.
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    final Rechnung ursprung =
+        Rechnungsdoppel.gestellt(
+            1L,
+            Rechnungsdoppel.ANGEBOT,
+            "R26-0001",
+            List.of(Rechnungsdoppel.beratung("10.00")),
+            LETZTER_SEPTEMBER);
+    final Rechnung storniert = ursprung.storniert(null, Rechnungsdoppel.ANGELEGT);
+    final Rechnung stornorechnung =
+        Rechnung.stornorechnungZu(
+            storniert,
+            "R26-0003",
+            ERSTER_OKTOBER,
+            Rechnungsdoppel.EMPFAENGER_KOPIE,
+            Rechnungsdoppel.ABSENDER_KOPIE,
+            Rechnungsdoppel.ANGELEGT);
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                storniert,
+                stornorechnung,
+                Rechnungsdoppel.gestellt(
+                    2L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0002",
+                    List.of(Rechnungsdoppel.pauschale("1")),
+                    ERSTER_OKTOBER)));
+
+    // When
+    final Gestellte gestellte = auskunft.gestellte();
+
+    // Then — die Beratung belegt keine Menge mehr, weder mit Plus noch mit Minus.
+    assertThat(gestellte.mengenJePosition())
+        .containsOnly(Map.entry(Long.valueOf(Rechnungsdoppel.PAUSCHALE_ID), new BigDecimal("1")));
+    // Und der Umsatz: die stornierte im September, die Stornorechnung mit Minus im Oktober, keine
+    // von beiden offen.
+    assertThat(gestellte.jeMonat().get(SEPTEMBER).netto()).isEqualByComparingTo("1000.00");
+    assertThat(gestellte.jeMonat().get(SEPTEMBER).anzahl()).isEqualTo(1);
+    assertThat(gestellte.jeMonat().get(SEPTEMBER).offenAnzahl()).isZero();
+    assertThat(gestellte.jeMonat().get(OKTOBER).netto()).isEqualByComparingTo("200.00");
+    assertThat(gestellte.jeMonat().get(OKTOBER).anzahl()).isEqualTo(2);
+    assertThat(gestellte.jeMonat().get(OKTOBER).offenAnzahl()).isEqualTo(1);
+    assertThat(gestellte.offene()).hasSize(1);
+  }
+
+  @Test
+  void abgerechneteMengen_withAStornierteRechnungAndItsStornorechnung_thenNeitherCounts() {
+    // Given — der Forecast fragt dieselbe Summierung wie der Abrechnungsstand.
+    final Rechnung storniert =
+        Rechnungsdoppel.gestellt(
+                1L,
+                Rechnungsdoppel.ANGEBOT,
+                "R26-0001",
+                List.of(Rechnungsdoppel.beratung("10.00")),
+                LETZTER_SEPTEMBER)
+            .storniert(null, Rechnungsdoppel.ANGELEGT);
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                storniert,
+                Rechnung.stornorechnungZu(
+                    storniert,
+                    "R26-0002",
+                    ERSTER_OKTOBER,
+                    Rechnungsdoppel.EMPFAENGER_KOPIE,
+                    Rechnungsdoppel.ABSENDER_KOPIE,
+                    Rechnungsdoppel.ANGELEGT)));
+
+    // When / Then
+    assertThat(auskunft.abgerechneteMengen()).isEmpty();
   }
 
   @Test
@@ -1235,5 +1320,218 @@ class RechnungsauskunftTest {
     assertThat(Geldrechnung.summe(imJahr.stream().map(GestellteRechnung::brutto)))
         .isEqualTo(ueberDieMonate.brutto())
         .isEqualTo(new BigDecimal("1547.40"));
+  }
+
+  /* Ursprung ueber 10 Tage Beratung zu 7 % am gegebenen Tag, storniert, samt Stornorechnung. */
+  private static List<Rechnung> stornoPaar(
+      final LocalDate ursprungDatum, final LocalDate stornoDatum) {
+    final Rechnung storniert =
+        Rechnungsdoppel.gestellt(
+                1L,
+                Rechnungsdoppel.ANGEBOT,
+                "R26-0001",
+                List.of(Rechnungsdoppel.beratung("10.00")),
+                ursprungDatum)
+            .storniert("Falscher Kunde", Rechnungsdoppel.ANGELEGT);
+    return List.of(
+        storniert,
+        Rechnung.stornorechnungZu(
+            storniert,
+            "R26-0002",
+            stornoDatum,
+            Rechnungsdoppel.EMPFAENGER_KOPIE,
+            Rechnungsdoppel.ABSENDER_KOPIE,
+            Rechnungsdoppel.ANGELEGT));
+  }
+
+  @Test
+  void gestellte_withUrsprungAndStornorechnungInTheSameMonat_thenTheyCancelOutAndCountTwice() {
+    // Given — Ursprung und Stornorechnung beide im Oktober (Plan #514, E2; #509, Kriterium 16).
+    gegebenerAktuellerSatz("19.00");
+    when(rechnungen.findAlle()).thenReturn(stornoPaar(ERSTER_OKTOBER, ERSTER_OKTOBER.plusDays(5)));
+
+    // When
+    final Gestellte gestellte = auskunft.gestellte();
+
+    // Then — die Betraege heben sich auf, gezaehlt werden zwei Rechnungen, offen ist keine; ohne
+    //         offene Rechnung wird nach Angeboten und Firmen gar nicht gefragt.
+    assertThat(gestellte.jeMonat())
+        .containsOnly(
+            Map.entry(
+                OKTOBER,
+                new Monatsabrechnung(
+                    new BigDecimal("0.00"), new BigDecimal("0.00"), 2, new BigDecimal("0.00"), 0)));
+    assertThat(gestellte.offene()).isEmpty();
+    assertThat(gestellte.mengenJePosition()).isEmpty();
+    verifyNoInteractions(angebote, firmen);
+  }
+
+  @Test
+  void gestellte_withAStornorechnungAloneInItsMonat_thenThatMonatCarriesTheMinus() {
+    // Given — Ursprung im September, Stornorechnung im Oktober, sonst nichts (#509, Kriterien 16
+    //         und 17).
+    gegebenerAktuellerSatz("19.00");
+    when(rechnungen.findAlle()).thenReturn(stornoPaar(LETZTER_SEPTEMBER, ERSTER_OKTOBER));
+
+    // When
+    final Gestellte gestellte = auskunft.gestellte();
+
+    // Then — der September behaelt sein Plus, der Oktober traegt das Minus; in „Offen" keine.
+    assertThat(gestellte.jeMonat().get(SEPTEMBER))
+        .isEqualTo(
+            new Monatsabrechnung(
+                new BigDecimal("1000.00"),
+                new BigDecimal("1070.00"),
+                1,
+                new BigDecimal("0.00"),
+                0));
+    assertThat(gestellte.jeMonat().get(OKTOBER))
+        .isEqualTo(
+            new Monatsabrechnung(
+                new BigDecimal("-1000.00"),
+                new BigDecimal("-1070.00"),
+                1,
+                new BigDecimal("0.00"),
+                0));
+    assertThat(gestellte.offene()).isEmpty();
+  }
+
+  @Test
+  void gestellteRechnungen_withAStorno_thenBothStandAsLinesAndTheStornorechnungWithMinus() {
+    // Given — Ursprung im September, Stornorechnung im Oktober (#509, Kriterium 18).
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    when(rechnungen.findAlle()).thenReturn(stornoPaar(LETZTER_SEPTEMBER, ERSTER_OKTOBER));
+
+    // When
+    final List<GestellteRechnung> zeilen = auskunft.gestellteRechnungen();
+
+    // Then — beide als Zeile, jede mit ihrem Zustand und dem festgeschriebenen Satz des Ursprungs.
+    final BigDecimal sieben = new BigDecimal("7.00");
+    assertThat(zeilen)
+        .containsExactlyInAnyOrder(
+            new GestellteRechnung(
+                LETZTER_SEPTEMBER,
+                new BigDecimal("1000.00"),
+                new BigDecimal("1070.00"),
+                sieben,
+                Rechnungszustand.STORNIERT,
+                Rechnungsdoppel.FIRMA,
+                Rechnungsdoppel.FIRMENNAME),
+            new GestellteRechnung(
+                ERSTER_OKTOBER,
+                new BigDecimal("-1000.00"),
+                new BigDecimal("-1070.00"),
+                sieben,
+                Rechnungszustand.STORNORECHNUNG,
+                Rechnungsdoppel.FIRMA,
+                Rechnungsdoppel.FIRMENNAME));
+  }
+
+  /* Eine gestellte Rechnung mit Grund (Plan #544, E2): Das Stellen schreibt den Satz 0,00 fest. */
+  private static Rechnung mitGrund(
+      final long id, final String nummer, final Steuerbefreiung grund) {
+    final Rechnung entwurf =
+        Rechnungsdoppel.entwurf(id, List.of(Rechnungsdoppel.beratung("10.00")));
+    return entwurf
+        .geaendert(
+            ERSTER_OKTOBER,
+            entwurf.leistungszeitraum(),
+            entwurf.positionen(),
+            grund,
+            Rechnungsdoppel.ANGELEGT)
+        .gestellt(
+            nummer,
+            new BigDecimal("19.00"),
+            10,
+            Rechnungsdoppel.EMPFAENGER_KOPIE,
+            Rechnungsdoppel.ABSENDER_KOPIE,
+            Rechnungsdoppel.ANGELEGT);
+  }
+
+  @Test
+  void gestellteRechnungen_withAGrund_thenTheLineCarriesItAndBruttoEqualsNetto() {
+    // Given — eine Rechnung „Kunde ausserhalb der EU" neben einer mit Mehrwertsteuer (#542,
+    //         Kriterium 11; Plan #544, E2, E12).
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                mitGrund(1L, "R26-0001", Steuerbefreiung.AUSSERHALB_EU),
+                Rechnungsdoppel.gestellt(
+                    2L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0002",
+                    List.of(Rechnungsdoppel.beratung("10.00")),
+                    ERSTER_OKTOBER)));
+
+    // When
+    final List<GestellteRechnung> zeilen = auskunft.gestellteRechnungen();
+
+    // Then — die Zeile mit Grund traegt ihn, den Satz 0,00 und brutto gleich netto; die andere
+    //        keinen Grund.
+    assertThat(zeilen)
+        .containsExactlyInAnyOrder(
+            new GestellteRechnung(
+                ERSTER_OKTOBER,
+                new BigDecimal("1000.00"),
+                new BigDecimal("1000.00"),
+                new BigDecimal("0.00"),
+                Rechnungszustand.GESTELLT,
+                Rechnungsdoppel.FIRMA,
+                Rechnungsdoppel.FIRMENNAME,
+                Steuerbefreiung.AUSSERHALB_EU),
+            new GestellteRechnung(
+                ERSTER_OKTOBER,
+                new BigDecimal("1000.00"),
+                new BigDecimal("1070.00"),
+                new BigDecimal("7.00"),
+                Rechnungszustand.GESTELLT,
+                Rechnungsdoppel.FIRMA,
+                Rechnungsdoppel.FIRMENNAME));
+  }
+
+  @Test
+  void gestellteRechnungen_withTheStornoOfARechnungWithGrund_thenBothLinesCarryTheGrund() {
+    // Given — die Stornorechnung uebernimmt den Grund ihres Ursprungs (#542, Kriterium 10).
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    final Rechnung storniert =
+        mitGrund(1L, "R26-0001", Steuerbefreiung.AUSSERHALB_EU)
+            .storniert("Falscher Kunde", Rechnungsdoppel.ANGELEGT);
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                storniert,
+                Rechnung.stornorechnungZu(
+                    storniert,
+                    "R26-0002",
+                    ERSTER_OKTOBER.plusDays(5),
+                    Rechnungsdoppel.EMPFAENGER_KOPIE,
+                    Rechnungsdoppel.ABSENDER_KOPIE,
+                    Rechnungsdoppel.ANGELEGT)));
+
+    // When
+    final List<GestellteRechnung> zeilen = auskunft.gestellteRechnungen();
+
+    // Then — beide mit Grund, die Stornorechnung mit Minus und ohne Steuer.
+    assertThat(zeilen)
+        .extracting(
+            GestellteRechnung::netto,
+            GestellteRechnung::brutto,
+            GestellteRechnung::zustand,
+            GestellteRechnung::grund)
+        .containsExactlyInAnyOrder(
+            tuple(
+                new BigDecimal("1000.00"),
+                new BigDecimal("1000.00"),
+                Rechnungszustand.STORNIERT,
+                Steuerbefreiung.AUSSERHALB_EU),
+            tuple(
+                new BigDecimal("-1000.00"),
+                new BigDecimal("-1000.00"),
+                Rechnungszustand.STORNORECHNUNG,
+                Steuerbefreiung.AUSSERHALB_EU));
   }
 }

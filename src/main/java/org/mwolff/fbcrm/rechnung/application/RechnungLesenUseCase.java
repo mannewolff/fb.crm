@@ -20,6 +20,7 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,13 +38,21 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Die Firma und der geltende Steuersatz gehoeren zur Antwort, weil die Maske beide zeigt. Der
  * Satz wird immer gelesen und nicht nur beim Entwurf: Ein Zweig sparte eine Abfrage an der einen
- * festen Zeile der Einstellungen und brachte dafuer einen zweiten Weg durch denselben Code.
+ * festen Zeile der Einstellungen und brachte dafuer einen zweiten Weg durch denselben Code. Den
+ * Satz der Einstellungen liefert die Ansicht zusaetzlich fuer sich (Plan #544, E3, E13): Ein
+ * Entwurf mit Grund rechnet mit 0, und stellt die Maske ungespeichert auf „Mit Mehrwertsteuer"
+ * zurueck, braucht sie den Satz, mit dem er dann rechnen wird.
  *
  * <p><b>Der Name der Firma kommt bei einer gestellten Rechnung aus ihrer Kopie</b> und nicht von
  * der Firma von heute (#160, Kriterium 14): Zieht die Firma um oder benennt sie sich um, zeigt der
  * Beleg weiterhin, was der Kunde darauf gelesen hat. Die Kennung bleibt die der Firma — sie ist der
  * Griff, mit dem die Oberflaeche zu ihr springt, und eine Kopie hat keinen. Die Firma wird deshalb
  * auch bei einer gestellten Rechnung gelesen, aus demselben Grund wie der Steuersatz.
+ *
+ * <p><b>Zum Storno nennt die Ansicht die andere Seite und den Grund</b> (Plan #514, E10, E11): An
+ * der Stornorechnung den Ursprung ueber ihren Verweis, an der stornierten Rechnung die
+ * Stornorechnung ueber {@link RechnungRepository#findStornorechnungZu(long)}. Der Grund kommt an
+ * beiden Seiten aus der Ursprungsrechnung.
  */
 @Service
 @Transactional(readOnly = true)
@@ -93,13 +102,31 @@ public class RechnungLesenUseCase {
     final List<Abrechnungszeile> zeilen =
         stand.positionen().stream().map(positionsstand -> zeile(positionsstand, eigene)).toList();
     final @Nullable Belegempfaenger kopie = rechnung.empfaenger();
+    final BigDecimal einstellungssatz = einstellungen.lies().steuersatz();
     return new Rechnungsansicht(
         rechnung,
         angebot.firmaId(),
         kopie == null ? firma.name() : kopie.firma(),
         angebot.titel(),
-        GeltenderSteuersatz.fuer(rechnung, einstellungen.lies().steuersatz()),
-        zeilen);
+        GeltenderSteuersatz.fuer(rechnung, einstellungssatz),
+        einstellungssatz,
+        zeilen,
+        Stornoangaben.fuer(rechnung, gegenstueck(rechnung)));
+  }
+
+  /*
+   * Die andere Seite des Stornos (Plan #514, E10): Der Verweis steht nur an der Stornorechnung, die
+   * Gegenrichtung liest das Repository. Gefragt wird nur, wo es eine andere Seite geben kann.
+   */
+  private @Nullable Rechnung gegenstueck(final Rechnung rechnung) {
+    final @Nullable Long ursprungId = rechnung.stornoZuId();
+    if (ursprungId != null) {
+      return rechnungen.findById(ursprungId).orElse(null);
+    }
+    if (rechnung.zustand() == Rechnungszustand.STORNIERT) {
+      return rechnungen.findStornorechnungZu(rechnung.requireId()).orElse(null);
+    }
+    return null;
   }
 
   private static Abrechnungszeile zeile(

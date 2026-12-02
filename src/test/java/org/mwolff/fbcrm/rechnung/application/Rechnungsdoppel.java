@@ -307,6 +307,64 @@ final class Rechnungsdoppel {
         .gestellt(nummer, new BigDecimal("7.00"), 10, EMPFAENGER_KOPIE, ABSENDER_KOPIE, ANGELEGT);
   }
 
+  /** Der Grund des Stornos aus dem Szenario „Eine Rechnung an den falschen Kunden" (#509). */
+  static final String RECHNUNGSSTORNOGRUND = "falscher Empfänger";
+
+  /** Der Zeitpunkt des Stornos. */
+  static final Instant STORNIERT_AM = Instant.parse("2026-10-15T09:00:00Z");
+
+  /** Das Datum der Stornorechnung. */
+  static final LocalDate STORNODATUM = LocalDate.of(2026, 10, 15);
+
+  /**
+   * Eine gestellte Rechnung ueber 10 Stunden Beratung, storniert mit {@link #RECHNUNGSSTORNOGRUND}
+   * (Plan #514, E10).
+   *
+   * @param id Kennung der Rechnung
+   * @param nummer ihre Nummer
+   */
+  static Rechnung storniert(final long id, final String nummer) {
+    return gestellt(id, nummer, List.of(beratung("10.00")))
+        .storniert(RECHNUNGSSTORNOGRUND, STORNIERT_AM);
+  }
+
+  /**
+   * Die gespeicherte Stornorechnung zu einem Ursprung, mit Kennung (Plan #514, E1).
+   *
+   * @param id Kennung der Stornorechnung
+   * @param ursprung die stornierte Rechnung
+   * @param nummer die Nummer der Stornorechnung
+   */
+  static Rechnung stornorechnung(final long id, final Rechnung ursprung, final String nummer) {
+    final Rechnung neu =
+        Rechnung.stornorechnungZu(
+            ursprung, nummer, STORNODATUM, EMPFAENGER_KOPIE, ABSENDER_KOPIE, STORNIERT_AM);
+    return new Rechnung(
+        Long.valueOf(id),
+        neu.angebotId(),
+        neu.zustand(),
+        neu.rechnungDatum(),
+        neu.leistungszeitraum(),
+        neu.positionen(),
+        neu.nummer(),
+        neu.steuersatz(),
+        neu.zahlungszielTage(),
+        neu.gestelltAm(),
+        neu.pdfSchluessel(),
+        neu.empfaenger(),
+        neu.absender(),
+        neu.createdAt(),
+        neu.updatedAt(),
+        neu.version(),
+        neu.geaendertVon(),
+        neu.geloeschtAm(),
+        neu.geloeschtVon(),
+        neu.stornoZuId(),
+        neu.stornoGrund(),
+        neu.steuerbefreiung(),
+        neu.steuerhinweis());
+  }
+
   /**
    * Dieselbe Beratung mit frei gewaehlter angebotener Menge.
    *

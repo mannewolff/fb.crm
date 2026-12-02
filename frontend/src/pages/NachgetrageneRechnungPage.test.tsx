@@ -248,6 +248,24 @@ describe('NachgetrageneRechnungPage — Zustand (Kriterium 8, E24)', () => {
     expect(await menueeintraege(nutzer)).toEqual(['Löschen']);
   });
 
+  it.each([
+    ['GESTELLT', GESTELLT],
+    ['BEZAHLT', BEZAHLT],
+    ['ABGESCHRIEBEN', ABGESCHRIEBEN],
+  ])(
+    'bietet einer %s-Rechnung keinen der beiden Storno-Zustaende als Ausgang an (Plan #514, E2)',
+    async (_zustand, antwort) => {
+      fetchNachPfad({ [WEG]: json(200, antwort) });
+      const nutzer = userEvent.setup();
+
+      renderSeite();
+      await geladen();
+
+      const angebot = [...tasten(), ...(await menueeintraege(nutzer))];
+      expect(angebot.join(' | ')).not.toMatch(/Storn/);
+    },
+  );
+
   it('setzt sie ueber den eigenen Weg auf bezahlt und zeigt danach den neuen Zustand', async () => {
     const fetchMock = fetchNachPfad({
       [WEG]: json(200, GESTELLT),

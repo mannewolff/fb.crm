@@ -145,6 +145,32 @@ describe('parseStartseitenstand', () => {
     });
   });
 
+  it('liest netto und brutto je Monat und Kennzahl mit Minus — eine Stornorechnung (Plan #514, E16)', () => {
+    const stand = parseStartseitenstand({
+      ...JAHRESSTAND,
+      abgerechnet: {
+        ...JAHRESSTAND.abgerechnet,
+        netto: -1000,
+        brutto: -1190,
+        monate: [
+          { monat: '2026-03', anzahl: 1, netto: 1000, brutto: 1190, offenNetto: 0, offenAnzahl: 0 },
+          { monat: '2026-05', anzahl: 1, netto: -1000, brutto: -1190, offenNetto: 0, offenAnzahl: 0 },
+        ],
+      },
+    });
+    expect(stand.abgerechnet.nettoInCent).toBe(-100000);
+    expect(stand.abgerechnet.bruttoInCent).toBe(-119000);
+    expect(stand.abgerechnet.monate[1].nettoInCent).toBe(-100000);
+    expect(stand.abgerechnet.monate[1].bruttoInCent).toBe(-119000);
+    expect(stand.abgerechnet.monate[0].nettoInCent).toBe(100000);
+  });
+
+  it('liest den offenen Betrag weiter ohne Vorzeichen — offen ist nie negativ', () => {
+    expect(() =>
+      parseStartseitenstand({ ...STAND, abgerechnet: { ...STAND.abgerechnet, offenNetto: -1 } }),
+    ).toThrow(TypeError);
+  });
+
   it('liest die Betraege als ganze Cent — nicht als Gleitkommazahl (E5)', () => {
     const gelesen = parseStartseitenstand(STAND);
 

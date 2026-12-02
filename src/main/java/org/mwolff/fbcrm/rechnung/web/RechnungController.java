@@ -1,6 +1,7 @@
 package org.mwolff.fbcrm.rechnung.web;
 
 import jakarta.validation.Valid;
+import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.common.web.Anlagekopf;
 import org.mwolff.fbcrm.common.web.Bedingungskopf;
 import org.mwolff.fbcrm.rechnung.application.RechnungAendernUseCase;
@@ -8,6 +9,7 @@ import org.mwolff.fbcrm.rechnung.application.RechnungDokumentLesenUseCase;
 import org.mwolff.fbcrm.rechnung.application.RechnungLesenUseCase;
 import org.mwolff.fbcrm.rechnung.application.RechnungLoeschenUseCase;
 import org.mwolff.fbcrm.rechnung.application.RechnungStellenUseCase;
+import org.mwolff.fbcrm.rechnung.application.RechnungStornierenUseCase;
 import org.mwolff.fbcrm.rechnung.application.RechnungZustandSetzenUseCase;
 import org.mwolff.fbcrm.rechnung.application.Rechnungsdokument;
 import org.springframework.core.io.InputStreamResource;
@@ -28,8 +30,8 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Die Wege an der einzelnen Rechnung: lesen, aendern, loeschen, stellen, Zustand, Dokument (Plan
- * #169, E7, E11; Issue #253).
+ * Die Wege an der einzelnen Rechnung: lesen, aendern, loeschen, stellen, Zustand, Storno, Dokument
+ * (Plan #169, E7, E11; Issue #253; Plan #514, E11).
  *
  * <p>Der Controller entscheidet nichts (CLAUDE-java.md §6.3). Was der Zustand zulaesst, entscheidet
  * die Domaene: Eine gestellte Rechnung laesst sich weder aendern noch loeschen noch ein zweites Mal
@@ -41,11 +43,11 @@ import org.springframework.web.bind.annotation.RestController;
  * die Maske soll sie ohne zweiten Aufruf zeigen. Gelesen wird dafuer derselbe Weg wie beim {@code
  * GET}: Zwei Abbildungen auf dieselbe Ansicht liefen auseinander.
  *
- * <p><b>Aendern, Stellen und Zustand legen den Stand vor</b> (#411, Kriterien 4 und 5; Plan #415,
- * E2, E3, E10, E14): Sie lesen {@link Bedingungskopf} aus {@code If-Match} und das handelnde Konto
- * aus der Sitzung. Fehlt der Kopf, antwortet der Weg mit 428, ohne den Anwendungsfall zu fragen.
- * Das Loeschen ebenso; ist der Entwurf inzwischen geloescht, antwortet jeder dieser Wege mit 409
- * und {@code konflikt.art = "gelöscht"} (E16), das Lesen dagegen mit 404.
+ * <p><b>Aendern, Stellen, Zustand und Storno legen den Stand vor</b> (#411, Kriterien 4 und 5; Plan
+ * #415, E2, E3, E10, E14): Sie lesen {@link Bedingungskopf} aus {@code If-Match} und das handelnde
+ * Konto aus der Sitzung. Fehlt der Kopf, antwortet der Weg mit 428, ohne den Anwendungsfall zu
+ * fragen. Das Loeschen ebenso; ist der Entwurf inzwischen geloescht, antwortet jeder dieser Wege
+ * mit 409 und {@code konflikt.art = "gelöscht"} (E16), das Lesen dagegen mit 404.
  */
 @RestController
 @RequestMapping("/api/rechnungen/{id}")
@@ -56,6 +58,7 @@ public class RechnungController {
   private final RechnungLoeschenUseCase loeschenUseCase;
   private final RechnungStellenUseCase stellenUseCase;
   private final RechnungZustandSetzenUseCase zustandUseCase;
+  private final RechnungStornierenUseCase stornoUseCase;
   private final RechnungDokumentLesenUseCase dokumentUseCase;
 
   public RechnungController(
@@ -64,12 +67,14 @@ public class RechnungController {
       final RechnungLoeschenUseCase loeschenUseCase,
       final RechnungStellenUseCase stellenUseCase,
       final RechnungZustandSetzenUseCase zustandUseCase,
+      final RechnungStornierenUseCase stornoUseCase,
       final RechnungDokumentLesenUseCase dokumentUseCase) {
     this.lesenUseCase = lesenUseCase;
     this.aendernUseCase = aendernUseCase;
     this.loeschenUseCase = loeschenUseCase;
     this.stellenUseCase = stellenUseCase;
     this.zustandUseCase = zustandUseCase;
+    this.stornoUseCase = stornoUseCase;
     this.dokumentUseCase = dokumentUseCase;
   }
 
@@ -139,6 +144,28 @@ public class RechnungController {
   }
 
   /**
+   * Storniert die gestellte Rechnung, mit oder ohne Grund, und liefert sie als storniert (Plan
+   * #514, E11; #509, Kriterien 2 bis 4 und 21).
+   *
+   * <p>Ein eigener Weg und nicht ein Ziel von {@code /zustand}: Das Storno zieht eine Nummer und
+   * legt ein zweites Dokument an, die Stornorechnung. Die Antwort ist trotzdem die Rechnung, an der
+   * storniert wurde, gelesen wie beim {@code GET}; sie nennt ihre Stornorechnung. Vorgelegt wird
+   * allein der Stand dieser Rechnung, nicht der des Angebots (Kriterium 21). Ein fehlender Rumpf
+   * heisst „ohne Grund". Die Rollenregel steht unveraendert in {@code SecurityConfig}: Ein {@code
+   * POST} unter {@code /api/**} verlangt C-Level oder Employee.
+   */
+  @PostMapping("/storno")
+  public RechnungResponse stornieren(
+      @PathVariable final long id,
+      final Bedingungskopf stand,
+      @AuthenticationPrincipal final Long accountId,
+      @Valid @RequestBody(required = false) final @Nullable RechnungStornoRequest anfrage) {
+    stornoUseCase.storniere(
+        id, anfrage == null ? null : anfrage.grund(), stand.version(), accountId);
+    return RechnungResponse.of(lesenUseCase.lese(id));
+  }
+
+  /**
    * Gibt das archivierte Dokument der gestellten Rechnung heraus (Kriterium 24, E11).
    *
    * <p><b>Dieselben strengen Kopfzeilen wie bei den Anlagen am Angebot</b>, und aus demselben
@@ -159,7 +186,7 @@ public class RechnungController {
     return ResponseEntity.ok()
         .header(
             HttpHeaders.CONTENT_DISPOSITION,
-            Anlagekopf.contentDisposition(Rechnungsdateiname.fuer(dokument.nummer())))
+            Anlagekopf.contentDisposition(Rechnungsdateiname.fuer(dokument)))
         .header(Anlagekopf.INHALTSREGEL, Anlagekopf.SANDKASTEN)
         .contentType(MediaType.APPLICATION_PDF)
         .contentLength(dokument.groesse())

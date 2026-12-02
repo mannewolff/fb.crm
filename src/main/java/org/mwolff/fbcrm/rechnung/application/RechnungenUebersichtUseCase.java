@@ -1,6 +1,7 @@
 package org.mwolff.fbcrm.rechnung.application;
 
 import java.math.BigDecimal;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -8,6 +9,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.angebot.application.AngebotNichtGefunden;
 import org.mwolff.fbcrm.angebot.domain.Angebot;
 import org.mwolff.fbcrm.angebot.domain.AngebotRepository;
@@ -36,6 +38,9 @@ import org.springframework.transaction.annotation.Transactional;
  * <p><b>Der Steuersatz kommt aus zwei Quellen</b> ({@link GeltenderSteuersatz}): Ein Entwurf hat
  * noch keinen und rechnet mit dem der aktuellen Einstellungen; eine gestellte Rechnung traegt ihren
  * eigenen und behaelt ihn, auch wenn die Einstellungen sich danach aendern (Kriterium 14).
+ *
+ * <p>Die Stornorechnung ist eine eigene Zeile mit negativem Betrag; sie und die stornierte Rechnung
+ * nennen einander, und beide tragen den Grund der Ursprungsrechnung (Plan #514, E10, E11).
  */
 @Service
 @Transactional(readOnly = true)
@@ -87,11 +92,17 @@ public class RechnungenUebersichtUseCase {
         firmen.findAllById(firmaIds).stream()
             .collect(Collectors.toMap(Firma::requireId, Firma::name));
     final BigDecimal aktuellerSatz = einstellungen.lies().steuersatz();
+    final Map<Long, Rechnung> gegenstuecke = gegenstuecke(alle);
     return Stream.concat(
             alle.stream()
                 .map(
                     rechnung ->
-                        zeile(rechnung, angebotVon(jeAngebot, rechnung), namen, aktuellerSatz)),
+                        zeile(
+                            rechnung,
+                            angebotVon(jeAngebot, rechnung),
+                            namen,
+                            aktuellerSatz,
+                            gegenstuecke.get(rechnung.requireId()))),
             nachgetragene.stream()
                 .map(
                     rechnung ->
@@ -105,12 +116,34 @@ public class RechnungenUebersichtUseCase {
       final Rechnung rechnung,
       final Angebot angebot,
       final Map<Long, String> namen,
-      final BigDecimal aktuellerSatz) {
+      final BigDecimal aktuellerSatz,
+      final @Nullable Rechnung gegenstueck) {
     return Rechnungslistenzeile.vonRechnung(
         rechnung,
         angebot.firmaId(),
         nameVon(namen, angebot.firmaId()),
-        rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuellerSatz)));
+        rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuellerSatz)),
+        gegenstueck);
+  }
+
+  /*
+   * Je Kennung die andere Seite ihres Stornos (Plan #514, E10): Der Verweis steht nur an der
+   * Stornorechnung, und beide Seiten stehen in derselben Liste — die Gegenrichtung ergibt sich
+   * daraus ohne weiteren Zug in den Bestand.
+   */
+  private static Map<Long, Rechnung> gegenstuecke(final List<Rechnung> alle) {
+    final Map<Long, Rechnung> jeKennung =
+        alle.stream().collect(Collectors.toMap(Rechnung::requireId, Function.identity()));
+    final Map<Long, Rechnung> gegenstuecke = new HashMap<>();
+    for (final Rechnung storno : alle) {
+      final @Nullable Long ursprungId = storno.stornoZuId();
+      final @Nullable Rechnung ursprung = ursprungId == null ? null : jeKennung.get(ursprungId);
+      if (ursprung != null) {
+        gegenstuecke.put(storno.requireId(), ursprung);
+        gegenstuecke.put(ursprung.requireId(), storno);
+      }
+    }
+    return gegenstuecke;
   }
 
   private static Angebot angebotVon(final Map<Long, Angebot> jeAngebot, final Rechnung rechnung) {

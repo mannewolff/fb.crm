@@ -13,6 +13,7 @@ import {
   rechnungLesen,
   rechnungLoeschen,
   rechnungStellen,
+  rechnungStornieren,
   rechnungenUebersicht,
   setzeRechnungszustand,
 } from './rechnungen';
@@ -63,6 +64,12 @@ const ENTWURF = {
   absender: null,
   zeilen: [ZEILE],
   version: 3,
+  stornoGrund: null,
+  stornorechnung: null,
+  ursprung: null,
+  steuerbefreiung: null,
+  steuerhinweis: null,
+  einstellungssatzInHundertsteln: 1900,
 };
 
 const ENTWURF_VERENGT = {
@@ -84,6 +91,12 @@ const ENTWURF_VERENGT = {
   absender: null,
   zeilen: [ZEILE_VERENGT],
   version: 3,
+  stornoGrund: null,
+  stornorechnung: null,
+  ursprung: null,
+  steuerbefreiung: null,
+  steuerhinweis: null,
+  einstellungssatzInHundertsteln: 1900,
 };
 
 /** Der Empfaenger, wie das Stellen ihn festschreibt. */
@@ -93,6 +106,7 @@ const EMPFAENGER = {
   plz: '28195',
   ort: 'Bremen',
   land: 'Deutschland',
+  umsatzsteuerId: null,
 };
 
 /** Die eigenen Angaben, wie das Stellen sie festschreibt. */
@@ -127,6 +141,35 @@ const GESTELLT_VERENGT = {
   zahlungszielTage: 14,
   empfaenger: EMPFAENGER,
   absender: ABSENDER,
+};
+
+/** Der Verweis auf die andere Seite eines Stornos (Plan #514, E11) — er kommt unveraendert an. */
+const VERWEIS_STORNO = { id: 6, nummer: '0002-2026', datum: '2026-11-03' };
+const VERWEIS_URSPRUNG = { id: 4, nummer: '0001-2026', datum: '2026-10-01' };
+
+/** Die stornierte Rechnung: Sie nennt ihre Stornorechnung und den Grund. */
+const STORNIERT = {
+  ...GESTELLT,
+  zustand: 'STORNIERT',
+  version: 6,
+  stornoGrund: 'Falscher Kunde',
+  stornorechnung: VERWEIS_STORNO,
+};
+
+/** Die Stornorechnung: Sie nennt ihren Ursprung, den Grund und traegt die Betraege mit Minus. */
+const STORNORECHNUNG = {
+  ...GESTELLT,
+  id: 6,
+  zustand: 'STORNORECHNUNG',
+  nummer: '0002-2026',
+  rechnungDatum: '2026-11-03',
+  netto: -9600,
+  steuer: -1824,
+  brutto: -11424,
+  zeilen: [{ ...ZEILE, menge: -80 }],
+  version: 0,
+  stornoGrund: 'Falscher Kunde',
+  ursprung: VERWEIS_URSPRUNG,
 };
 
 /** Eine Zeile der Liste aller Rechnungen. */
@@ -220,6 +263,17 @@ const EINGABE = {
   rechnungDatum: '2026-10-01',
   leistungszeitraum: 'Oktober 2026',
   positionen: [{ angebotPositionId: 3, bezeichnung: 'Konzeption', menge: '80.00' }],
+  steuerbefreiung: null,
+} as const;
+
+/** Ein Entwurf ohne Mehrwertsteuer (Plan #544, E3, E13): Satz 0, brutto gleich netto. */
+const ENTWURF_OHNE = {
+  ...ENTWURF,
+  steuersatz: 0,
+  steuer: 0,
+  brutto: 9600,
+  steuerbefreiung: 'AUSSERHALB_EU',
+  steuerhinweis: 'Nicht im Inland steuerbare Leistung',
 };
 
 afterEach(() => {
@@ -235,8 +289,51 @@ describe('parseRechnung', () => {
     expect(parseRechnung(GESTELLT)).toEqual(GESTELLT_VERENGT);
   });
 
+  it('liest die stornierte Rechnung samt Grund und Verweis auf die Stornorechnung (Plan #514, E11)', () => {
+    expect(parseRechnung(STORNIERT)).toEqual({
+      ...GESTELLT_VERENGT,
+      zustand: 'STORNIERT',
+      version: 6,
+      stornoGrund: 'Falscher Kunde',
+      stornorechnung: VERWEIS_STORNO,
+      ursprung: null,
+    });
+  });
+
+  it('liest die Stornorechnung samt Grund, Verweis auf den Ursprung und Minus (Plan #514, E11)', () => {
+    const verengt = parseRechnung(STORNORECHNUNG);
+
+    expect(verengt.zustand).toBe('STORNORECHNUNG');
+    expect(verengt.nummer).toBe('0002-2026');
+    expect(verengt.bruttoInCent).toBe(-1142400);
+    expect(verengt.stornoGrund).toBe('Falscher Kunde');
+    expect(verengt.stornorechnung).toBeNull();
+    expect(verengt.ursprung).toEqual(VERWEIS_URSPRUNG);
+  });
+
+  it('nimmt eine stornierte Rechnung ohne Grund an', () => {
+    expect(parseRechnung({ ...STORNIERT, stornoGrund: null }).stornoGrund).toBeNull();
+  });
+
   it('nimmt eine Rechnung zum Angebot ohne Titel an (Issue #327, Kriterium 7)', () => {
     expect(parseRechnung({ ...ENTWURF, angebotTitel: null }).angebotTitel).toBeNull();
+  });
+
+  it('liest Grund, Hinweis und Einstellungssatz eines Entwurfs ohne Mehrwertsteuer (Plan #544, E13)', () => {
+    expect(parseRechnung(ENTWURF_OHNE)).toEqual({
+      ...ENTWURF_VERENGT,
+      steuersatzInHundertsteln: 0,
+      steuerInCent: 0,
+      bruttoInCent: 960000,
+      steuerbefreiung: 'AUSSERHALB_EU',
+      steuerhinweis: 'Nicht im Inland steuerbare Leistung',
+      einstellungssatzInHundertsteln: 1900,
+    });
+  });
+
+  it('liest die USt-IdNr. des Empfaengers aus der Kopie (Plan #544, E13)', () => {
+    const empfaenger = { ...EMPFAENGER, umsatzsteuerId: 'ATU12345678' };
+    expect(parseRechnung({ ...GESTELLT, empfaenger }).empfaenger).toEqual(empfaenger);
   });
 
   it('nimmt eine Rechnung ohne Leistungszeitraum an', () => {
@@ -244,7 +341,14 @@ describe('parseRechnung', () => {
   });
 
   it('nimmt eine Kopie mit lauter leeren Anschriftsfeldern an', () => {
-    const karg = { firma: 'Adler AG', strasse: null, plz: null, ort: null, land: null };
+    const karg = {
+      firma: 'Adler AG',
+      strasse: null,
+      plz: null,
+      ort: null,
+      land: null,
+      umsatzsteuerId: null,
+    };
 
     expect(parseRechnung({ ...GESTELLT, empfaenger: karg }).empfaenger).toEqual(karg);
   });
@@ -277,10 +381,26 @@ describe('parseRechnung', () => {
     ['Zahlungsziel als Text', { ...GESTELLT, zahlungszielTage: '14' }],
     ['Empfaenger ohne Firma', { ...GESTELLT, empfaenger: { ...EMPFAENGER, firma: null } }],
     ['Empfaenger mit Ort als Zahl', { ...GESTELLT, empfaenger: { ...EMPFAENGER, ort: 28195 } }],
+    ['unbekannter Grund', { ...ENTWURF, steuerbefreiung: 'KLEINUNTERNEHMER' }],
+    ['Grund fehlt', { ...ENTWURF, steuerbefreiung: undefined }],
+    ['Hinweis als Zahl', { ...ENTWURF, steuerhinweis: 1 }],
+    ['Einstellungssatz fehlt', { ...ENTWURF, einstellungssatzInHundertsteln: undefined }],
+    ['Einstellungssatz als Text', { ...ENTWURF, einstellungssatzInHundertsteln: '1900' }],
+    ['Einstellungssatz negativ', { ...ENTWURF, einstellungssatzInHundertsteln: -1 }],
+    ['Einstellungssatz gebrochen', { ...ENTWURF, einstellungssatzInHundertsteln: 19.5 }],
+    ['USt-IdNr. als Zahl', { ...GESTELLT, empfaenger: { ...EMPFAENGER, umsatzsteuerId: 1 } }],
     ['Absender ohne Name', { ...GESTELLT, absender: { ...ABSENDER, name: null } }],
     ['Absender mit Telefon als Zahl', { ...GESTELLT, absender: { ...ABSENDER, telefon: 421 } }],
     ['Zeilen als Objekt', { ...ENTWURF, zeilen: {} }],
     ['ohne Version', { ...ENTWURF, version: undefined }],
+    ['ohne stornoGrund', { ...ENTWURF, stornoGrund: undefined }],
+    ['stornoGrund als Zahl', { ...STORNIERT, stornoGrund: 7 }],
+    ['ohne stornorechnung', { ...ENTWURF, stornorechnung: undefined }],
+    ['ohne ursprung', { ...ENTWURF, ursprung: undefined }],
+    ['stornorechnung als Text', { ...STORNIERT, stornorechnung: '0002-2026' }],
+    ['stornorechnung ohne Kennung', { ...STORNIERT, stornorechnung: { ...VERWEIS_STORNO, id: null } }],
+    ['stornorechnung ohne Nummer', { ...STORNIERT, stornorechnung: { ...VERWEIS_STORNO, nummer: null } }],
+    ['ursprung ohne Datum', { ...STORNORECHNUNG, ursprung: { ...VERWEIS_URSPRUNG, datum: null } }],
     ['Version als Text', { ...ENTWURF, version: '3' }],
     ['Zeile ist kein Objekt', { ...ENTWURF, zeilen: ['x'] }],
     ['Zeile ohne Kennung der Angebotsposition', { ...ENTWURF, zeilen: [{ ...ZEILE, angebotPositionId: null }] }],
@@ -297,12 +417,54 @@ describe('parseRechnung', () => {
   });
 });
 
+describe('parseRechnung mit Minus (Plan #514, E16)', () => {
+  it('liest Menge, netto, Steuer und brutto mit Vorzeichen', () => {
+    const verengt = parseRechnung({
+      ...GESTELLT,
+      netto: -9600,
+      steuer: -1824,
+      brutto: -11424,
+      zeilen: [{ ...ZEILE, menge: -80 }],
+    });
+    expect(verengt.nettoInCent).toBe(-960000);
+    expect(verengt.steuerInCent).toBe(-182400);
+    expect(verengt.bruttoInCent).toBe(-1142400);
+    expect(verengt.zeilen[0].mengeInHundertsteln).toBe(-8000);
+    expect(verengt.zeilen[0].einzelpreisInCent).toBe(12000);
+  });
+
+  it.each([
+    ['negativer Steuersatz', { ...GESTELLT, steuersatz: -19 }],
+    ['negativ angeboten', { ...GESTELLT, zeilen: [{ ...ZEILE, angeboten: -160 }] }],
+    ['negativ offen', { ...GESTELLT, zeilen: [{ ...ZEILE, offen: -1 }] }],
+  ])('liest Felder, die nie negativ sind, weiter ohne Vorzeichen: %s', (_fall, rumpf) => {
+    expect(() => parseRechnung(rumpf)).toThrow(TypeError);
+  });
+});
+
 describe('parseRechnungenUebersicht', () => {
   it('verengt die Liste aller Rechnungen', () => {
     expect(parseRechnungenUebersicht({ rechnungen: [UEBERSICHT_ZEILE] })).toEqual({
       rechnungen: [UEBERSICHT_ZEILE_VERENGT],
     });
   });
+
+  it('liest den Bruttobetrag einer Zeile mit Minus (Plan #514, E16)', () => {
+    expect(
+      parseRechnungenUebersicht({ rechnungen: [{ ...UEBERSICHT_ZEILE, brutto: -11424 }] })
+        .rechnungen[0].bruttoInCent,
+    ).toBe(-1142400);
+  });
+
+  it.each([['STORNIERT'], ['STORNORECHNUNG']])(
+    'liest eine Zeile im Zustand %s (Plan #514, E2) — die Liste laedt weiter',
+    (zustand) => {
+      expect(
+        parseRechnungenUebersicht({ rechnungen: [{ ...UEBERSICHT_ZEILE, zustand }] }).rechnungen[0]
+          .zustand,
+      ).toBe(zustand);
+    },
+  );
 
   it('verengt einen Entwurf ohne Nummer', () => {
     expect(
@@ -391,6 +553,31 @@ describe('parseAngebotsabrechnung', () => {
       schreibbar: true,
     });
   });
+
+  it('liest den Bruttobetrag einer Rechnung am Angebot mit Minus (Plan #514, E16)', () => {
+    expect(
+      parseAngebotsabrechnung({
+        positionen: [],
+        rechnungen: [{ ...STAND_RECHNUNG, brutto: -0.05 }],
+        angefallen: 0,
+        schreibbar: false,
+      }).rechnungen[0].bruttoInCent,
+    ).toBe(-5);
+  });
+
+  it.each([['STORNIERT'], ['STORNORECHNUNG']])(
+    'liest eine Rechnung am Angebot im Zustand %s (Plan #514, E2)',
+    (zustand) => {
+      expect(
+        parseAngebotsabrechnung({
+          positionen: [],
+          rechnungen: [{ ...STAND_RECHNUNG, zustand }],
+          angefallen: 0,
+          schreibbar: true,
+        }).rechnungen[0].zustand,
+      ).toBe(zustand);
+    },
+  );
 
   it('verengt den leeren Stand', () => {
     expect(
@@ -513,6 +700,17 @@ describe('die Wege', () => {
     );
   });
 
+  it('schickt den gewaehlten Grund als `steuerbefreiung` mit (Plan #544, E13)', async () => {
+    const fetchMock = fetchNachPfad({ 'PUT /api/rechnungen/4': json(200, ENTWURF_OHNE) });
+    const eingabe = { ...EINGABE, steuerbefreiung: 'AUSSERHALB_EU' } as const;
+
+    expect((await rechnungAendern(4, 3, eingabe)).steuerbefreiung).toBe('AUSSERHALB_EU');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/rechnungen/4',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify(eingabe) }),
+    );
+  });
+
   it('loescht den Entwurf und legt dabei seinen Stand vor', async () => {
     const fetchMock = fetchNachPfad({ 'DELETE /api/rechnungen/4': leer(204) });
 
@@ -566,6 +764,33 @@ describe('die Wege', () => {
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/rechnungen/4/zustand',
       expect.objectContaining({ body: JSON.stringify({ zustand: 'GESTELLT' }) }),
+    );
+  });
+
+  it('storniert die Rechnung mit Stand und Grund und nimmt die stornierte aus der Antwort', async () => {
+    const fetchMock = fetchNachPfad({ 'POST /api/rechnungen/4/storno': json(200, STORNIERT) });
+
+    expect(await rechnungStornieren(4, 5, 'Falscher Kunde')).toEqual(parseRechnung(STORNIERT));
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/rechnungen/4/storno',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({ grund: 'Falscher Kunde' }),
+        headers: expect.objectContaining({ 'If-Match': '"5"' }) as unknown,
+      }),
+    );
+  });
+
+  it('schickt ein Storno ohne Grund mit `grund: null`', async () => {
+    const fetchMock = fetchNachPfad({
+      'POST /api/rechnungen/4/storno': json(200, { ...STORNIERT, stornoGrund: null }),
+    });
+
+    await rechnungStornieren(4, 5, null);
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/rechnungen/4/storno',
+      expect.objectContaining({ body: JSON.stringify({ grund: null }) }),
     );
   });
 

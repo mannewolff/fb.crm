@@ -17,6 +17,8 @@ import WeicheTaste from './WeicheTaste';
  *
  * Der Weg weiter haengt an der Art: Bei einem geaenderten Eintrag holt „Neu laden" den Stand des
  * Servers, bei einem geloeschten gibt es nichts mehr zu laden, und „Zur Übersicht" fuehrt zurueck.
+ * Fehlt die Angabe der Uebersicht, zeigt der Fall „gelöscht" keine Taste: Die Ansicht bleibt, wo
+ * sie ist, und laedt selbst neu (Verlauf an der Firma, Plan #527, E16).
  * Die eigenen Eingaben zeigt daneben {@link EigeneEingaben}, nicht diese Meldung.
  *
  * Ist die Ursache kein Bearbeitungskonflikt, zeigt die Komponente nichts — die Ansicht meldet
@@ -31,8 +33,8 @@ export interface KonfliktmeldungProps {
   readonly ursache: unknown;
   /** Holt den Stand des Servers samt neuer Version in die Maske. */
   readonly onNeuLaden: () => void;
-  /** Der Weg zur Uebersicht, wenn der Eintrag geloescht ist. */
-  readonly uebersicht: string;
+  /** Der Weg zur Uebersicht, wenn der Eintrag geloescht ist; ohne Angabe keine Taste. */
+  readonly uebersicht?: string;
   /** Der Augenblick, an dem „heute" gemessen wird; ohne Angabe die Uhr des Rechners. */
   readonly jetzt?: Date;
 }
@@ -47,12 +49,12 @@ export default function Konfliktmeldung({
   if (angaben === null) {
     return null;
   }
-  const aktion =
-    angaben.art === 'gelöscht' ? (
-      <WeicheTaste to={uebersicht}>Zur Übersicht</WeicheTaste>
-    ) : (
-      <WeicheTaste onClick={onNeuLaden}>Neu laden</WeicheTaste>
-    );
+  let aktion;
+  if (angaben.art !== 'gelöscht') {
+    aktion = <WeicheTaste onClick={onNeuLaden}>Neu laden</WeicheTaste>;
+  } else if (uebersicht !== undefined) {
+    aktion = <WeicheTaste to={uebersicht}>Zur Übersicht</WeicheTaste>;
+  }
   return (
     <Alert
       severity="warning"

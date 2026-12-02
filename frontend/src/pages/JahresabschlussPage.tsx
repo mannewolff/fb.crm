@@ -23,6 +23,7 @@ import { nichtGefunden } from '../lib/apifehler';
 import { stundenWort } from '../lib/arbeitszeit';
 import { euro } from '../lib/geld';
 import { prozentWort } from '../lib/prozent';
+import { steuerbefreiungName } from '../lib/steuerbefreiung';
 import { ABSTAND_BUEHNE, ZAHLEN_KLASSE } from '../theme';
 
 /**
@@ -242,17 +243,29 @@ function Rechnungen({ abschluss }: { readonly abschluss: Jahresabschluss }) {
   );
 }
 
-/** Eine Zeile der Steuertafel; ohne Satz steht das Wort der Nachtragszeile (Kriterium 6). */
-function Steuerzeile({ zeile }: { readonly zeile: Steuerzeile }) {
+/** Das Wort der ersten Spalte: Name des Grundes, Satz oder das Wort der Nachtragszeile. */
+function steuerzeilenWort(zeile: Steuerzeile): string {
+  if (zeile.grund !== null) {
+    return steuerbefreiungName(zeile.grund);
+  }
   const satz = zeile.satzInHundertstelProzent;
+  return satz === null ? OHNE_SATZ : prozentWort(satz);
+}
+
+/**
+ * Eine Zeile der Steuertafel; ohne Satz steht das Wort der Nachtragszeile (Kriterium 6), mit Grund
+ * dessen Name (Plan #544, E12). Nur der Satz ist eine Zahl und steht in Zahlenschrift.
+ */
+function Steuerzeile({ zeile }: { readonly zeile: Steuerzeile }) {
+  const istSatz = zeile.grund === null && zeile.satzInHundertstelProzent !== null;
   return (
     <Box component="tr">
       <Box
         component="td"
-        className={satz === null ? undefined : ZAHLEN_KLASSE}
+        className={istSatz ? ZAHLEN_KLASSE : undefined}
         sx={{ fontWeight: 600, whiteSpace: 'nowrap' }}
       >
-        {satz === null ? OHNE_SATZ : prozentWort(satz)}
+        {steuerzeilenWort(zeile)}
       </Box>
       <Box component="td" className={ZAHLEN_KLASSE} sx={{ ...ZAHLENZELLE, fontWeight: 600 }}>
         {euro(zeile.nettoInCent)}
@@ -273,7 +286,7 @@ function Steuersaetze({ zeilen }: { readonly zeilen: readonly Steuerzeile[] }) {
     <Karte titel={TITEL_STEUER}>
       <Tafel beschriftung={TITEL_STEUER} spalten={SPALTEN_STEUER}>
         {zeilen.map((zeile) => (
-          <Steuerzeile key={zeile.satzInHundertstelProzent ?? OHNE_SATZ} zeile={zeile} />
+          <Steuerzeile key={steuerzeilenWort(zeile)} zeile={zeile} />
         ))}
       </Tafel>
     </Karte>

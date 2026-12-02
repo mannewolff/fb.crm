@@ -2,6 +2,7 @@ package org.mwolff.fbcrm.rechnung.application;
 
 import java.util.ArrayList;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 
@@ -29,6 +30,12 @@ import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
  * Belegschreibweisen} — beides teilt sich die Kupferwolke mit dem {@link Briefbogenlayout} (Plan
  * #363, E7), ebenso die festen Saetze von Anrede bis Gruss. Was hier bleibt, ist allein die
  * Gestaltung der Kupferwolke: Randstreifen, Kopf, Anschrift, Schluss und Fuss.
+ *
+ * <p><b>Die Stornorechnung</b> traegt einen {@link Stornobezug} (Plan #514, E8): Der Titel heisst
+ * „Stornorechnung", darunter steht die Zeile des Bezugs, und die Anrede rueckt um diese Zeile nach
+ * unten. Der Einleitungssatz entfaellt — ueber negativen Positionen waere er sachlich falsch —, und
+ * der Satz zum Zahlungsziel fehlt; der Gruss rueckt an seine Stelle. Positionstabelle, Kopf und
+ * Fuss bleiben, wie sie sind, die Minuszeichen schreibt {@link Belegschreibweisen}.
  */
 /*
  * PMD.TooManyMethods: Der Satz eines ganzen Dokuments ist eine lange Folge von Schritten, und jeder
@@ -259,7 +266,10 @@ public final class Rechnungslayout {
     return zeilen;
   }
 
-  /** Die Absenderzeile, die Anschrift der Firma und rechts daneben Ort und Datum. */
+  /**
+   * Die Absenderzeile, die Anschrift der Firma — beim EU-Grund mit ihrer USt-IdNr. darunter (Plan
+   * #544, E15) — und rechts daneben Ort und Datum.
+   */
   private void anschrift() {
     final Belegabsender absender = daten.absender();
     final Anschrift eigene = absender.anschrift();
@@ -276,9 +286,7 @@ public final class Rechnungslayout {
     oben.add(daten.empfaenger().firma());
     oben.addAll(Belegschreibweisen.gefuellt(firma.strasse()));
     final int nachOben = stapelLinks(EMPFAENGER_OBEN, oben);
-    stapelLinks(
-        nachOben - ABSATZ,
-        Belegschreibweisen.gefuellt(Belegschreibweisen.ortszeile(firma), firma.land()));
+    stapelLinks(nachOben - ABSATZ, Belegschreibweisen.empfaengerzeilenUnten(daten));
 
     rechts(
         ORT_DATUM,
@@ -287,28 +295,46 @@ public final class Rechnungslayout {
         Belegschreibweisen.ortUndDatum(eigene.ort(), daten.rechnungDatum()));
   }
 
-  /** Titel, Anrede und der Satz, der die Tabelle ankuendigt. */
+  /**
+   * Titel, Anrede und der Satz, der die Tabelle ankuendigt; bei einer Stornorechnung Titel, Bezug
+   * und Anrede.
+   */
   private void einleitung() {
-    links(TITEL, Schrift.FETT, GROESSE_TEXT, DUNKEL, "Rechnung " + daten.nummer());
-    links(ANREDE_OBEN, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, Belegschreibweisen.ANREDE);
-    links(
-        EINLEITUNG_OBEN,
-        Schrift.NORMAL,
-        GROESSE_TEXT,
-        DUNKEL,
-        Belegschreibweisen.einleitungssatz(daten.leistungszeitraum()));
+    final @Nullable Stornobezug bezug = daten.stornobezug();
+    if (bezug == null) {
+      links(TITEL, Schrift.FETT, GROESSE_TEXT, DUNKEL, "Rechnung " + daten.nummer());
+      links(ANREDE_OBEN, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, Belegschreibweisen.ANREDE);
+      links(
+          EINLEITUNG_OBEN,
+          Schrift.NORMAL,
+          GROESSE_TEXT,
+          DUNKEL,
+          Belegschreibweisen.einleitungssatz(daten.leistungszeitraum()));
+      return;
+    }
+    links(TITEL, Schrift.FETT, GROESSE_TEXT, DUNKEL, "Stornorechnung " + daten.nummer());
+    links(TITEL - ZEILE, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, bezug.zeile());
+    links(ANREDE_OBEN - ZEILE, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, Belegschreibweisen.ANREDE);
   }
 
-  /** Zahlungsziel, Gruss und Name; eine Unterschrift steht nicht darunter. */
+  /**
+   * Zahlungsziel, Gruss und Name; eine Unterschrift steht nicht darunter. Eine Stornorechnung nennt
+   * kein Zahlungsziel, ihr Gruss steht an seiner Stelle.
+   */
   private void schluss(final int tabelleUnten) {
-    int hoehe = tabelle.platzFuer(tabelleUnten - ABSTAND_NACH_TABELLE, SCHLUSS_HOEHE);
-    links(
-        hoehe,
-        Schrift.NORMAL,
-        GROESSE_TEXT,
-        DUNKEL,
-        Belegschreibweisen.zahlungssatz(daten.zahlungszielTage()));
-    hoehe -= ABSTAND_GRUSS;
+    final boolean mitZahlungsziel = daten.stornobezug() == null;
+    int hoehe =
+        tabelle.platzFuer(
+            tabelleUnten - ABSTAND_NACH_TABELLE, mitZahlungsziel ? SCHLUSS_HOEHE : ABSTAND_NAME);
+    if (mitZahlungsziel) {
+      links(
+          hoehe,
+          Schrift.NORMAL,
+          GROESSE_TEXT,
+          DUNKEL,
+          Belegschreibweisen.zahlungssatz(daten.zahlungszielTage()));
+      hoehe -= ABSTAND_GRUSS;
+    }
     links(hoehe, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, Belegschreibweisen.GRUSS);
     hoehe -= ABSTAND_NAME;
     links(hoehe, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, daten.absender().name());

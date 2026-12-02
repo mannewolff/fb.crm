@@ -387,6 +387,58 @@ class AngebotTest {
   }
 
   @Test
+  void wiederOffen_givenABilledOffer_thenBackToErledigt() {
+    // Given — Plan #514, E9; #509, Kriterium 15: Nach dem Storno einer Rechnung ist wieder etwas
+    // offen, und das Angebot steht auf „Erledigt", gleich aus welchem Status es kam.
+    final Angebot angebot = aufStand(Angebotsstatus.ABGERECHNET);
+
+    // When
+    final Angebot wiederOffen = angebot.wiederOffen(JETZT);
+
+    // Then
+    assertThat(wiederOffen)
+        .satisfies(
+            a -> assertThat(a.status()).isEqualTo(Angebotsstatus.ERLEDIGT),
+            a -> assertThat(a.updatedAt()).isEqualTo(JETZT),
+            a -> assertThat(a.createdAt()).isEqualTo(ANGELEGT),
+            a -> assertThat(a.id()).isEqualTo(7L),
+            a -> assertThat(a.firmaId()).isEqualTo(3L),
+            a -> assertThat(a.ansprechpartnerId()).isEqualTo(8L),
+            a -> assertThat(a.intern()).isFalse(),
+            a -> assertThat(a.storniert()).isFalse(),
+            a -> assertThat(a.stornoGrund()).isNull(),
+            a -> assertThat(a.angebotDatum()).isEqualTo(ANGEBOTSDATUM),
+            a -> assertThat(a.titel()).isEqualTo("Website-Relaunch"),
+            a -> assertThat(a.beschreibung()).isEqualTo("Neugestaltung der Website"),
+            a -> assertThat(a.positionen()).containsExactly(KONZEPTION),
+            a -> assertThat(a.version()).isEqualTo(angebot.version()),
+            a -> assertThat(a.geaendertVon()).isEqualTo(angebot.geaendertVon()));
+  }
+
+  @ParameterizedTest
+  @EnumSource(value = Angebotsstatus.class, mode = EnumSource.Mode.EXCLUDE, names = "ABGERECHNET")
+  void wiederOffen_givenAnyOtherStatus_thenUnchanged(final Angebotsstatus status) {
+    // Given — nur „Abgerechnet" geht zurueck; jeder andere Status bleibt, wie er ist, und traegt
+    // auch keinen neuen Zeitpunkt.
+    final Angebot angebot = angebot(status);
+
+    // When / Then
+    assertThat(angebot.wiederOffen(JETZT)).isSameAs(angebot);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Angebotsstatus.class,
+      names = {"ANGELEGT", "ABGEGEBEN", "BESTELLT"})
+  void wiederOffen_givenAStornoedOffer_thenUnchanged(final Angebotsstatus status) {
+    // Given — am stornierten Angebot steht die Statuskette still (#330, E2; #509, Kriterium 15).
+    final Angebot angebot = mitStorno(status, true, "Auftrag zurueckgezogen");
+
+    // When / Then — kein AngebotStorniert: Der Rueckweg ist ein stiller Schluss, kein Zug.
+    assertThat(angebot.wiederOffen(JETZT)).isSameAs(angebot);
+  }
+
+  @Test
   void konstruktor_givenInternWithAStatusOfTheCustomerOffer_thenRejected() {
     // Given — E3: Das Kennzeichen und der Status sagen dasselbe, oder das Angebot entsteht nicht.
 

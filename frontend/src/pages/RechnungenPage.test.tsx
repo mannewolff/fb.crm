@@ -58,6 +58,28 @@ const NACHGETRAGEN = {
   dokument: true,
 };
 
+/** Die stornierte Rechnung: Sie bleibt mit Nummer, Betrag und Dokument stehen (Plan #514, E2). */
+const STORNIERT = {
+  ...GESTELLT,
+  zustand: 'STORNIERT',
+  stornoGrund: 'Falscher Kunde',
+  stornorechnung: { id: 8, nummer: '0002-2026', datum: '2026-11-03' },
+  ursprung: null,
+};
+
+/** Die Stornorechnung als eigene Zeile: eigene Nummer, eigenes Datum, Betrag mit Minus. */
+const STORNORECHNUNG = {
+  ...GESTELLT,
+  id: 8,
+  nummer: '0002-2026',
+  rechnungDatum: '2026-11-03',
+  brutto: -11424,
+  zustand: 'STORNORECHNUNG',
+  stornoGrund: 'Falscher Kunde',
+  stornorechnung: null,
+  ursprung: { id: 4, nummer: '0001-2026', datum: '2026-10-01' },
+};
+
 /** Ein abrechenbares Angebot der Wahl „Neue Rechnung" — eines von vor #316, ohne Titel. */
 const WAHL = {
   angebotId: 9,
@@ -104,6 +126,12 @@ const NEUER_ENTWURF = {
   absender: null,
   zeilen: [],
   version: 0,
+  stornoGrund: null,
+  stornorechnung: null,
+  ursprung: null,
+  steuerbefreiung: null,
+  steuerhinweis: null,
+  einstellungssatzInHundertsteln: 1900,
 };
 
 /** Die Adresse — daran haengt, ob die Wahl auf die neue Rechnung gefuehrt hat. */
@@ -281,6 +309,70 @@ describe('RechnungenPage — die Liste (#160, Kriterien 1, 2, 24)', () => {
     // Genau eine Kupfertaste je Ansicht (CLAUDE-design.md, Leitgedanke 2). Die Rolle unterscheidet
     // sie nicht von der weichen: „Herunterladen" ist ein Weg, „Neue Rechnung" eine Handlung.
     expect(kupfertasten().map((taste) => taste.textContent)).toEqual(['Neue Rechnung']);
+  });
+});
+
+describe('RechnungenPage — Storno (Plan #514, E2; #509, Kriterien 1, 8, 9, 10)', () => {
+  it('kennzeichnet die stornierte Rechnung mit „Storniert" und behaelt ihr Dokument', async () => {
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [STORNORECHNUNG, STORNIERT] }) });
+
+    renderSeite();
+
+    const zeile = within((await screen.findAllByRole('row'))[2]);
+    expect(zeile.getByRole('link', { name: '0001-2026' })).toHaveAttribute('href', '/rechnungen/4');
+    expect(zeile.getByText('Storniert')).toBeInTheDocument();
+    expect(zeile.getByText('11.424,00 €')).toBeInTheDocument();
+    expect(zeile.getByRole('link', { name: 'Herunterladen' })).toHaveAttribute(
+      'href',
+      '/api/rechnungen/4/dokument',
+    );
+  });
+
+  it('zeigt die Stornorechnung als eigene Zeile mit „Stornorechnung", Minusbetrag und Dokument', async () => {
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [STORNORECHNUNG, STORNIERT] }) });
+
+    renderSeite();
+
+    const zeile = within((await screen.findAllByRole('row'))[1]);
+    expect(zeile.getByRole('link', { name: '0002-2026' })).toHaveAttribute('href', '/rechnungen/8');
+    expect(zeile.getByText('Adler AG')).toBeInTheDocument();
+    expect(zeile.getByText('03.11.2026')).toBeInTheDocument();
+    expect(zeile.getByText('Stornorechnung')).toBeInTheDocument();
+    expect(zeile.getByText('-11.424,00 €')).toBeInTheDocument();
+    const download = zeile.getByRole('link', { name: 'Herunterladen' });
+    expect(download).toHaveAttribute('href', '/api/rechnungen/8/dokument');
+    expect(download).toHaveAttribute('download');
+  });
+
+  it.each([['C_LEVEL'], ['EMPLOYEE'], ['READ_ONLY']] as const)(
+    'bietet %s in der Uebersicht keine Taste „Stornieren" (Kriterium 1)',
+    async (rolle) => {
+      alsRolle(rolle);
+      fetchNachPfad({ [WEG_LISTE]: json(200, {
+          rechnungen: [{ ...GESTELLT, id: 9, nummer: '0003-2026' }, STORNORECHNUNG, STORNIERT],
+        }) });
+
+      renderSeite();
+
+      await screen.findByRole('table', { name: 'Rechnungen' });
+      expect(screen.queryByRole('button', { name: /Stornieren/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('link', { name: /Stornieren/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole('menuitem', { name: /Stornieren/ })).not.toBeInTheDocument();
+    },
+  );
+
+  it('zeigt ReadOnly beide Kennzeichen und laesst beide Dokumente herunterladen (Kriterium 20)', async () => {
+    alsRolle('READ_ONLY');
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [STORNORECHNUNG, STORNIERT] }) });
+
+    renderSeite();
+
+    const tafel = within(await screen.findByRole('table', { name: 'Rechnungen' }));
+    expect(tafel.getByText('Stornorechnung')).toBeInTheDocument();
+    expect(tafel.getByText('Storniert')).toBeInTheDocument();
+    expect(
+      tafel.getAllByRole('link', { name: 'Herunterladen' }).map((l) => l.getAttribute('href')),
+    ).toEqual(['/api/rechnungen/8/dokument', '/api/rechnungen/4/dokument']);
   });
 });
 

@@ -17,11 +17,13 @@ import org.mwolff.fbcrm.common.Einheit;
 import org.mwolff.fbcrm.rechnung.application.Abrechnungszeile;
 import org.mwolff.fbcrm.rechnung.application.Rechnungsansicht;
 import org.mwolff.fbcrm.rechnung.application.Rechnungsdokument;
+import org.mwolff.fbcrm.rechnung.application.Stornoangaben;
 import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Die Angebote, Rechnungen und Ansichten, gegen die die Controller dieses Pakets laufen.
@@ -107,7 +109,7 @@ final class Webdoppel {
    * @param nummer die Rechnungsnummer, aus der der Dateiname entsteht
    */
   static Rechnungsdokument dokument(final String nummer) {
-    return new Rechnungsdokument(nummer, PDF.length, new ByteArrayInputStream(PDF.clone()));
+    return new Rechnungsdokument(nummer, false, PDF.length, new ByteArrayInputStream(PDF.clone()));
   }
 
   /** Das bestellte Angebot mit seiner einen Position. */
@@ -194,6 +196,96 @@ final class Webdoppel {
         .gestellt(nummer, new BigDecimal("7.00"), 14, EMPFAENGER_KOPIE, ABSENDER_KOPIE, ANGELEGT);
   }
 
+  /** Der Kunde in Oesterreich mit seiner USt-IdNr. (Plan #544, E5). */
+  static final Belegempfaenger EMPFAENGER_IN_OESTERREICH =
+      new Belegempfaenger(
+          "Adler GmbH",
+          new Anschrift("Ringstrasse 1", "1010", "Wien", "Österreich"),
+          null,
+          "AT",
+          "ATU12345678");
+
+  /** Ein Entwurf, der ohne Mehrwertsteuer gestellt werden soll (Plan #544, E1). */
+  static Rechnung entwurfOhneMehrwertsteuer(final Steuerbefreiung grund, final String menge) {
+    final Rechnung entwurf = entwurf(menge);
+    return entwurf.geaendert(
+        entwurf.rechnungDatum(),
+        entwurf.leistungszeitraum(),
+        entwurf.positionen(),
+        grund,
+        ANGELEGT);
+  }
+
+  /** Eine Rechnung, gestellt mit Grund an den Kunden in Oesterreich (Plan #544, E2, E4). */
+  static Rechnung gestelltOhneMehrwertsteuer(
+      final Steuerbefreiung grund, final String nummer, final String menge) {
+    return entwurfOhneMehrwertsteuer(grund, menge)
+        .gestellt(nummer, STEUERSATZ, 14, EMPFAENGER_IN_OESTERREICH, ABSENDER_KOPIE, ANGELEGT);
+  }
+
+  /*
+   * Derselbe Satz, den GeltenderSteuersatz liefert: der festgeschriebene, im Entwurf mit Grund 0,
+   * sonst der der Einstellungen. Die Regel selbst ist package-private in der Anwendungsschicht.
+   */
+  private static BigDecimal geltenderSatz(final Rechnung rechnung) {
+    final @Nullable BigDecimal eigener = rechnung.steuersatz();
+    if (eigener != null) {
+      return eigener;
+    }
+    return rechnung.steuerbefreiung() == null ? STEUERSATZ : BigDecimal.ZERO;
+  }
+
+  /** Der Grund des Stornos aus dem Szenario „Eine Rechnung an den falschen Kunden" (#509). */
+  static final String STORNOGRUND = "falscher Empfänger";
+
+  /** Das Datum der Stornorechnung. */
+  static final LocalDate STORNODATUM = LocalDate.of(2026, 10, 15);
+
+  /**
+   * Eine gestellte Rechnung ueber die angegebene Menge Beratung, storniert mit {@link #STORNOGRUND}
+   * (Plan #514, E10).
+   */
+  static Rechnung storniert(final String nummer, final String menge) {
+    return gestelltMitKopien(nummer, menge).storniert(STORNOGRUND, ANGELEGT);
+  }
+
+  /**
+   * Die gespeicherte Stornorechnung zu einem Ursprung, mit Kennung (Plan #514, E1).
+   *
+   * @param id Kennung der Stornorechnung
+   * @param ursprung die stornierte Rechnung
+   * @param nummer die Nummer der Stornorechnung
+   */
+  static Rechnung stornorechnung(final long id, final Rechnung ursprung, final String nummer) {
+    final Rechnung neu =
+        Rechnung.stornorechnungZu(
+            ursprung, nummer, STORNODATUM, EMPFAENGER_KOPIE, ABSENDER_KOPIE, ANGELEGT);
+    return new Rechnung(
+        Long.valueOf(id),
+        neu.angebotId(),
+        neu.zustand(),
+        neu.rechnungDatum(),
+        neu.leistungszeitraum(),
+        neu.positionen(),
+        neu.nummer(),
+        neu.steuersatz(),
+        neu.zahlungszielTage(),
+        neu.gestelltAm(),
+        neu.pdfSchluessel(),
+        neu.empfaenger(),
+        neu.absender(),
+        neu.createdAt(),
+        neu.updatedAt(),
+        neu.version(),
+        neu.geaendertVon(),
+        neu.geloeschtAm(),
+        neu.geloeschtVon(),
+        neu.stornoZuId(),
+        neu.stornoGrund(),
+        neu.steuerbefreiung(),
+        neu.steuerhinweis());
+  }
+
   /**
    * Dieselbe Rechnung auf einem anderen Stand (Plan #415, E2) — so, wie der Bestand sie nach dem
    * Schreiben liefert.
@@ -247,6 +339,24 @@ final class Webdoppel {
    */
   static Rechnungsansicht ansicht(
       final Rechnung rechnung, final String abgerechnet, final @Nullable String titel) {
+    return ansicht(rechnung, abgerechnet, titel, Stornoangaben.KEINE);
+  }
+
+  /**
+   * Dieselbe Ansicht mit den Angaben zum Storno (Plan #514, E10, E11).
+   *
+   * @param rechnung die Rechnung
+   * @param storno Grund und Verweise des Stornos
+   */
+  static Rechnungsansicht ansicht(final Rechnung rechnung, final Stornoangaben storno) {
+    return ansicht(rechnung, "0", TITEL, storno);
+  }
+
+  private static Rechnungsansicht ansicht(
+      final Rechnung rechnung,
+      final String abgerechnet,
+      final @Nullable String titel,
+      final Stornoangaben storno) {
     final BigDecimal fremd = new BigDecimal(abgerechnet);
     final BigDecimal jetzt = rechnung.positionen().getFirst().menge();
     final BigDecimal offen = BigDecimal.ZERO.max(BERATUNG.menge().subtract(fremd));
@@ -255,7 +365,8 @@ final class Webdoppel {
         FIRMA,
         rechnung.empfaenger() == null ? FIRMENNAME : rechnung.empfaenger().firma(),
         titel,
-        rechnung.steuersatz() == null ? STEUERSATZ : rechnung.steuersatz(),
+        geltenderSatz(rechnung),
+        STEUERSATZ,
         List.of(
             new Abrechnungszeile(
                 BERATUNG,
@@ -264,6 +375,7 @@ final class Webdoppel {
                 fremd,
                 offen,
                 BigDecimal.ZERO.max(fremd.add(jetzt).subtract(BERATUNG.menge())),
-                jetzt)));
+                jetzt)),
+        storno);
   }
 }

@@ -20,6 +20,7 @@ import org.mwolff.fbcrm.rechnung.application.AbrechenbareAngeboteUseCase;
 import org.mwolff.fbcrm.rechnung.application.AbrechenbaresAngebot;
 import org.mwolff.fbcrm.rechnung.application.RechnungenUebersichtUseCase;
 import org.mwolff.fbcrm.rechnung.application.Rechnungslistenzeile;
+import org.mwolff.fbcrm.rechnung.application.Stornoangaben;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
@@ -65,7 +66,8 @@ class RechnungenControllerTest {
                     LocalDate.of(2026, 9, 30),
                     new BigDecimal("9520.00"),
                     Rechnungszustand.ENTWURF,
-                    false),
+                    false,
+                    Stornoangaben.KEINE),
                 new Rechnungslistenzeile(
                     false,
                     6L,
@@ -75,7 +77,8 @@ class RechnungenControllerTest {
                     LocalDate.of(2026, 9, 30),
                     new BigDecimal("10700.00"),
                     Rechnungszustand.GESTELLT,
-                    true),
+                    true,
+                    Stornoangaben.KEINE),
                 new Rechnungslistenzeile(
                     true,
                     6L,
@@ -85,7 +88,8 @@ class RechnungenControllerTest {
                     LocalDate.of(2026, 9, 1),
                     new BigDecimal("119.00"),
                     Rechnungszustand.BEZAHLT,
-                    false)));
+                    false,
+                    Stornoangaben.KEINE)));
 
     // When / Then — der Entwurf traegt keine Nummer, der Brutto kommt aus dem Anwendungsfall.
     mockMvc

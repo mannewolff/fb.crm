@@ -19,6 +19,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -34,6 +35,7 @@ import org.mwolff.fbcrm.common.Bearbeitungskonflikt;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Das Aendern eines Rechnungsentwurfs (#160, Kriterien 4, 5, 9, 10, 12).
@@ -78,7 +80,13 @@ class RechnungAendernUseCaseTest {
   }
 
   private static RechnungDaten daten(final Abrechnungsangabe... angaben) {
-    return new RechnungDaten(NEUES_DATUM, "Oktober 2026", List.of(angaben), GELESEN, MANFRED);
+    return datenMit(null, angaben);
+  }
+
+  private static RechnungDaten datenMit(
+      final @Nullable Steuerbefreiung grund, final Abrechnungsangabe... angaben) {
+    return new RechnungDaten(
+        NEUES_DATUM, "Oktober 2026", grund, List.of(angaben), GELESEN, MANFRED);
   }
 
   private static Abrechnungsangabe angabe(final long positionId, final String menge) {
@@ -307,6 +315,7 @@ class RechnungAendernUseCaseTest {
         new RechnungDaten(
             NEUES_DATUM,
             "Oktober 2026",
+            null,
             List.of(angabe(Rechnungsdoppel.BERATUNG_ID, "60.00")),
             2L,
             MANFRED);
@@ -383,5 +392,65 @@ class RechnungAendernUseCaseTest {
                 new BigDecimal("120.00"),
                 Year.of(2026),
                 null)));
+  }
+
+  @Test
+  void aendere_withASteuerbefreiung_thenTheEntwurfCarriesTheWahl() {
+    // Given — #542, Kriterium 1: die Wahl ist eine Angabe des Entwurfs wie Datum und Zeitraum.
+    gegebenerEntwurf(List.of(Rechnungsdoppel.beratung("80.00")));
+
+    // When
+    useCase()
+        .aendere(
+            ENTWURF,
+            datenMit(Steuerbefreiung.AUSSERHALB_EU, angabe(Rechnungsdoppel.BERATUNG_ID, "60.00")));
+
+    // Then — der Hinweis entsteht erst mit dem Stellen (Plan #544, E4).
+    assertThat(geschriebeneRechnung())
+        .satisfies(
+            rechnung ->
+                assertThat(rechnung.steuerbefreiung()).isEqualTo(Steuerbefreiung.AUSSERHALB_EU),
+            rechnung -> assertThat(rechnung.steuerhinweis()).isNull(),
+            rechnung -> assertThat(rechnung.geaendertVon()).isEqualTo(MANFRED));
+  }
+
+  @Test
+  void aendere_withoutASteuerbefreiung_thenTheEntwurfIsBackToMitMehrwertsteuer() {
+    // Given — der Entwurf stand auf einem Grund; null heisst „Mit Mehrwertsteuer".
+    final Rechnung mitGrund =
+        Rechnungsdoppel.entwurf(ENTWURF, List.of(Rechnungsdoppel.beratung("80.00")))
+            .geaendert(
+                NEUES_DATUM,
+                "Oktober 2026",
+                List.of(Rechnungsdoppel.beratung("80.00")),
+                Steuerbefreiung.BILDUNGSLEISTUNG,
+                JETZT);
+    when(rechnungen.findById(ENTWURF)).thenReturn(Optional.of(mitGrund));
+    when(angebote.findById(Rechnungsdoppel.ANGEBOT))
+        .thenReturn(Optional.of(Rechnungsdoppel.angebot()));
+
+    // When
+    useCase().aendere(ENTWURF, daten(angabe(Rechnungsdoppel.BERATUNG_ID, "60.00")));
+
+    // Then
+    assertThat(geschriebeneRechnung().steuerbefreiung()).isNull();
+  }
+
+  @Test
+  void aendere_aSteuerbefreiungAtAGestellteRechnung_thenItIsRejectedAndNothingIsWritten() {
+    // Given — mit dem Stellen ist die Wahl festgeschrieben (#542, Kriterium 8).
+    when(rechnungen.findById(ENTWURF))
+        .thenReturn(
+            Optional.of(
+                Rechnungsdoppel.gestellt(
+                    ENTWURF, "R26-0001", List.of(Rechnungsdoppel.beratung("80.00")))));
+    final RechnungAendernUseCase useCase = useCase();
+    final RechnungDaten daten =
+        datenMit(Steuerbefreiung.GESCHAEFTSKUNDE_EU, angabe(Rechnungsdoppel.BERATUNG_ID, "80.00"));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.aendere(ENTWURF, daten))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+    verify(rechnungen, never()).save(any());
   }
 }

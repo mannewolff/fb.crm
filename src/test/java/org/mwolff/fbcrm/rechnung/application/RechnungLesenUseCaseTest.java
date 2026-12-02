@@ -2,12 +2,15 @@ package org.mwolff.fbcrm.rechnung.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.Year;
 import java.util.ArrayList;
 import java.util.List;
@@ -32,6 +35,7 @@ import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Das Lesen eines Rechnungsentwurfs samt der Zeilen seiner Maske (Plan #169, E5, E6).
@@ -45,6 +49,12 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
 class RechnungLesenUseCaseTest {
 
   private static final long ENTWURF = 2L;
+
+  /** Die Stornorechnung zur stornierten Rechnung {@link #ENTWURF}. */
+  private static final long STORNORECHNUNG = 3L;
+
+  /** Die Ursprungsrechnung, wenn {@link #ENTWURF} selbst die Stornorechnung ist. */
+  private static final long URSPRUNG = 1L;
 
   @Mock private RechnungRepository rechnungen;
   @Mock private AngebotRepository angebote;
@@ -228,6 +238,47 @@ class RechnungLesenUseCaseTest {
   }
 
   @Test
+  void lese_forAGestellteRechnung_thenTheEinstellungssatzComesAlongBesideItsOwnSatz() {
+    // Given — Plan #544, E13: der Satz der Einstellungen gehoert zu jeder Antwort.
+    gegebeneRechnung(
+        Rechnungsdoppel.gestellt(ENTWURF, "R26-0001", List.of(Rechnungsdoppel.beratung("40.00"))),
+        List.of(),
+        Rechnungsdoppel.angebot());
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.steuersatz()).isEqualByComparingTo("7.00");
+    assertThat(ansicht.einstellungssatz()).isEqualByComparingTo("19.00");
+  }
+
+  @Test
+  void lese_forAnEntwurfWithAGrund_thenItRechnetWithZeroAndCarriesTheEinstellungssatz() {
+    // Given — Plan #544, E3: mit Grund rechnet der Entwurf mit 0; stellt die Maske ungespeichert
+    // auf „Mit Mehrwertsteuer" zurueck, rechnet sie mit dem Einstellungssatz.
+    final Rechnung entwurf =
+        Rechnungsdoppel.entwurf(ENTWURF, List.of(Rechnungsdoppel.beratung("40.00")));
+    gegebeneRechnung(
+        entwurf.geaendert(
+            entwurf.rechnungDatum(),
+            entwurf.leistungszeitraum(),
+            entwurf.positionen(),
+            Steuerbefreiung.GESCHAEFTSKUNDE_EU,
+            Rechnungsdoppel.ANGELEGT),
+        List.of(),
+        Rechnungsdoppel.angebot());
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.steuersatz()).isEqualByComparingTo("0");
+    assertThat(ansicht.einstellungssatz()).isEqualByComparingTo("19.00");
+    assertThat(ansicht.rechnung().steuerbefreiung()).isEqualTo(Steuerbefreiung.GESCHAEFTSKUNDE_EU);
+  }
+
+  @Test
   void lese_whenTheAngebotWasRepriced_thenTheZeileShowsThePriceOfTheEntwurf() {
     // Given — der Entwurf haelt 100,00 fest, das Angebot steht inzwischen auf 120,00 (Frage 15).
     gegebeneRechnung(
@@ -283,6 +334,63 @@ class RechnungLesenUseCaseTest {
     // Then — der Beleg zeigt den Namen, den der Kunde darauf gelesen hat.
     assertThat(ansicht.firmaName()).isEqualTo(Rechnungsdoppel.EMPFAENGER_KOPIE.firma());
     assertThat(ansicht.firmaId()).isEqualTo(Rechnungsdoppel.FIRMA);
+  }
+
+  @Test
+  void lese_withoutStorno_thenGrundAndBothVerweiseAreNullAndNoStornorechnungIsSought() {
+    // Given — eine gestellte Rechnung, die nicht storniert ist.
+    gegebeneRechnung(
+        Rechnungsdoppel.gestellt(ENTWURF, "R26-0001", List.of(Rechnungsdoppel.beratung("40.00"))),
+        List.of(),
+        Rechnungsdoppel.angebot());
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then — kein Zug nach der Gegenrichtung, wo es keine geben kann.
+    assertThat(ansicht.storno()).isEqualTo(new Stornoangaben(null, null, null));
+    verify(rechnungen, never()).findStornorechnungZu(anyLong());
+  }
+
+  @Test
+  void lese_aStornierteRechnung_thenItNamesItsStornorechnungAndItsGrund() {
+    // Given — Plan #514, E10: die Gegenrichtung liest das Repository ueber findStornorechnungZu.
+    final Rechnung ursprung = Rechnungsdoppel.storniert(ENTWURF, "R26-0001");
+    final Rechnung storno = Rechnungsdoppel.stornorechnung(STORNORECHNUNG, ursprung, "R26-0002");
+    gegebeneRechnung(ursprung, List.of(storno), Rechnungsdoppel.angebot());
+    when(rechnungen.findStornorechnungZu(ENTWURF)).thenReturn(Optional.of(storno));
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.storno())
+        .isEqualTo(
+            new Stornoangaben(
+                Rechnungsdoppel.RECHNUNGSSTORNOGRUND,
+                new Rechnungsverweis(STORNORECHNUNG, "R26-0002", Rechnungsdoppel.STORNODATUM),
+                null));
+  }
+
+  @Test
+  void lese_aStornorechnung_thenItNamesItsUrsprungAndTheGrundOfTheUrsprung() {
+    // Given — der Grund steht an der Ursprungsrechnung und gilt an beiden Seiten (E10, E11).
+    final Rechnung ursprung = Rechnungsdoppel.storniert(URSPRUNG, "R26-0001");
+    final Rechnung storno = Rechnungsdoppel.stornorechnung(ENTWURF, ursprung, "R26-0002");
+    gegebeneRechnung(storno, List.of(ursprung), Rechnungsdoppel.angebot());
+    when(rechnungen.findById(URSPRUNG)).thenReturn(Optional.of(ursprung));
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.storno())
+        .isEqualTo(
+            new Stornoangaben(
+                Rechnungsdoppel.RECHNUNGSSTORNOGRUND,
+                null,
+                new Rechnungsverweis(URSPRUNG, "R26-0001", LocalDate.of(2026, 9, 30))));
+    verify(rechnungen, never()).findStornorechnungZu(anyLong());
   }
 
   private void gegebenerEntwurf(

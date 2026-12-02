@@ -10,8 +10,11 @@ import { mitTausenderpunkt } from './geld';
  * nicht ueber `Intl.NumberFormat` oder eine Division in Gleitkomma.
  */
 export function prozentWort(hundertstelProzent: number): string {
-  const zehntel = Math.floor((hundertstelProzent + 5) / 10);
+  // Vorzeichensymmetrisch wie `euro`: Ein Kunde mit Minus im Jahr hat einen negativen Anteil
+  // (Plan #514, E17). Gerundet und aufgefuellt wird der Wert ohne Vorzeichen, das Minus kommt davor.
+  const vorzeichen = hundertstelProzent < 0 ? '-' : '';
+  const zehntel = Math.floor((Math.abs(hundertstelProzent) + 5) / 10);
   // Mindestens zwei Ziffern, damit „5" zu „0,5" wird und nicht zu „,5".
   const ziffern = String(zehntel).padStart(2, '0');
-  return `${mitTausenderpunkt(ziffern.slice(0, -1))},${ziffern.slice(-1)} %`;
+  return `${vorzeichen}${mitTausenderpunkt(ziffern.slice(0, -1))},${ziffern.slice(-1)} %`;
 }

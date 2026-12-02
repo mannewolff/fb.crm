@@ -49,6 +49,22 @@ describe('betrag', () => {
   ])('ergibt bei %s den Betrag null', (_fall, menge, preis) => {
     expect(betrag(menge, preis)).toBe(0);
   });
+
+  it('rechnet die negative Menge einer Stornorechnung vorzeichensymmetrisch (Plan #514, E16)', () => {
+    // -250 Hundertstel mal 100.001 Cent = -250.002,5 Cent — HALF_UP rundet vom Nullpunkt weg.
+    expect(betrag(-250, 100001)).toBe(-250003);
+  });
+
+  it.each<[number, number]>([
+    [50, 1],
+    [49, 1],
+    [150, 1],
+    [250, 100001],
+    [333, 4999],
+  ])('ergibt negiert genau den negierten Betrag: %i x %i', (menge, preis) => {
+    // Wie `RechnungTest` im Backend: Die Stornorechnung zeigt je Zeile genau das Minus der Rechnung.
+    expect(betrag(-menge, preis)).toBe(-betrag(menge, preis));
+  });
 });
 
 describe('euro', () => {
@@ -67,6 +83,12 @@ describe('euro', () => {
     // Das Vorzeichen bekommt keinen Tausenderpunkt hinter sich.
     [-12345, '-123,45 €'],
     [-123456789, '-1.234.567,89 €'],
+    // Unter einem Euro steht die Null vor dem Komma, das Minus davor (Plan #514, E16).
+    [-5, '-0,05 €'],
+    [-1, '-0,01 €'],
+    [-99, '-0,99 €'],
+    [-100, '-1,00 €'],
+    [-100000, '-1.000,00 €'],
   ])('schreibt %i Cent als %s', (cent, text) => {
     expect(euro(cent)).toBe(text);
   });
@@ -85,6 +107,12 @@ describe('dezimal', () => {
   it('setzt kleine Werte mit fuehrender Null', () => {
     expect(dezimal(5, ',')).toBe('0,05');
     expect(dezimal(0, '.')).toBe('0.00');
+  });
+
+  it('setzt negative Werte mit dem Minus vor der fuehrenden Null', () => {
+    expect(dezimal(-5, ',')).toBe('-0,05');
+    expect(dezimal(-250, ',')).toBe('-2,50');
+    expect(dezimal(-100001, '.')).toBe('-1000.01');
   });
 
   it('setzt keinen Tausenderpunkt — der Rumpf einer Anfrage vertraegt keinen', () => {

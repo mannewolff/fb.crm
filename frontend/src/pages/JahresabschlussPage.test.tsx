@@ -25,9 +25,9 @@ const ABSCHLUSS = {
     abgeschriebenNetto: 50,
   },
   steuerzeilen: [
-    { satz: 19, netto: 800, umsatzsteuer: 152 },
-    { satz: 7, netto: 100, umsatzsteuer: 7 },
-    { satz: null, netto: 100, umsatzsteuer: 11 },
+    { satz: 19, grund: null, netto: 800, umsatzsteuer: 152 },
+    { satz: 7, grund: null, netto: 100, umsatzsteuer: 7 },
+    { satz: null, grund: null, netto: 100, umsatzsteuer: 11 },
   ],
   angebotsbilanz: {
     abgegeben: 4,
@@ -179,6 +179,57 @@ describe('JahresabschlussPage — Einnahmen (#287, Kriterium 4)', () => {
   });
 });
 
+describe('JahresabschlussPage — ein Jahr mit Stornorechnung (Plan #514, E16, E17)', () => {
+  it('laedt ein Jahr mit Minus und zeigt Einnahmen, Steuer, Kunden und Erloes je Stunde mit Minus', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, {
+        ...ABSCHLUSS,
+        einnahmen: { netto: -1000, brutto: -1190, umsatzsteuer: -190 },
+        rechnungsstand: {
+          anzahl: 1,
+          offenAnzahl: 0,
+          offenNetto: 0,
+          abgeschriebenAnzahl: 0,
+          abgeschriebenNetto: 0,
+        },
+        steuerzeilen: [{ satz: 19, grund: null, netto: -1000, umsatzsteuer: -190 }],
+        kunden: [{ firmaName: 'Muster GmbH', netto: -1000, anteil: null }],
+        arbeitszeit: { kundenStunden: 10, interneStunden: 0, erloesJeStunde: -100 },
+      }),
+    });
+
+    renderSeite();
+
+    expect(await kachel('Einnahmen netto')).toHaveTextContent('-1.000,00 €');
+    expect((await datenzeilen('Umsatzsteuer je Steuersatz')).map(zellen)).toEqual([
+      ['19,0 %', '-1.000,00 €', '-190,00 €'],
+    ]);
+    const [kunde] = await datenzeilen('Umsatz je Kunde');
+    expect(zellen(kunde).slice(0, 2)).toEqual(['Muster GmbH', '-1.000,00 €']);
+    expect(kunde).toHaveTextContent('—');
+    expect((await datenzeilen('Arbeitszeit'))[2]).toHaveTextContent('-100,00 €');
+  });
+
+  it('zeigt den negativen Anteil eines Kunden bei positivem Jahr', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, {
+        ...ABSCHLUSS,
+        kunden: [
+          { firmaName: 'Muster GmbH', netto: 1100, anteil: 110 },
+          { firmaName: 'Beispiel AG', netto: -100, anteil: -10 },
+        ],
+      }),
+    });
+
+    renderSeite();
+
+    expect((await datenzeilen('Umsatz je Kunde')).map(zellen)).toEqual([
+      ['Muster GmbH', '1.100,00 €', '110,0 %'],
+      ['Beispiel AG', '-100,00 €', '-10,0 %'],
+    ]);
+  });
+});
+
 describe('JahresabschlussPage — Rechnungen (#287, Kriterium 5)', () => {
   it('nennt die gestellten und davon die offenen und abgeschriebenen je mit Anzahl und Netto', async () => {
     fetchNachPfad({ [WEG]: json(200, ABSCHLUSS) });
@@ -241,6 +292,44 @@ describe('JahresabschlussPage — Umsatzsteuer je Steuersatz (#287, Kriterium 6)
       ['19,0 %', '800,00 €', '152,00 €'],
       ['7,0 %', '100,00 €', '7,00 €'],
       ['Steuersatz nicht erfasst', '100,00 €', '11,00 €'],
+    ]);
+  });
+
+  it('beschriftet die Zeile eines Grundes mit seinem Namen und 0,00 € Umsatzsteuer (Plan #544, E12)', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, {
+        ...ABSCHLUSS,
+        steuerzeilen: [
+          { satz: 19, grund: null, netto: 800, umsatzsteuer: 152 },
+          { satz: 0, grund: null, netto: 50, umsatzsteuer: 0 },
+          { satz: 0, grund: 'AUSSERHALB_EU', netto: 300, umsatzsteuer: 0 },
+          { satz: null, grund: null, netto: 100, umsatzsteuer: 11 },
+        ],
+      }),
+    });
+
+    renderSeite();
+
+    expect((await datenzeilen('Umsatzsteuer je Steuersatz')).map(zellen)).toEqual([
+      ['19,0 %', '800,00 €', '152,00 €'],
+      ['0,0 %', '50,00 €', '0,00 €'],
+      ['Kunde außerhalb der EU', '300,00 €', '0,00 €'],
+      ['Steuersatz nicht erfasst', '100,00 €', '11,00 €'],
+    ]);
+  });
+
+  it('zeigt die Karte auch mit nur einer Zeile eines Grundes', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, {
+        ...ABSCHLUSS,
+        steuerzeilen: [{ satz: 0, grund: 'BILDUNGSLEISTUNG', netto: 200, umsatzsteuer: 0 }],
+      }),
+    });
+
+    renderSeite();
+
+    expect((await datenzeilen('Umsatzsteuer je Steuersatz')).map(zellen)).toEqual([
+      ['Steuerfreie Bildungsleistung', '200,00 €', '0,00 €'],
     ]);
   });
 

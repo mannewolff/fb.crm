@@ -550,4 +550,28 @@ class ForecastUseCaseTest {
         .extracting(Method::getName, Method::getParameterCount)
         .containsExactly(tuple("forecast", 0));
   }
+
+  @Test
+  void forecast_afterAStornoTheMengenOfTheStornierteRechnungAreOpenAgain() {
+    // Given — 20 h angeboten; eine Rechnung ueber 10 h ist storniert, eine ueber 5 h steht.
+    //         Die Auskunft zaehlt die stornierte und ihre Stornorechnung nicht (Plan #514, E3;
+    //         belegt in RechnungsauskunftTest) und nennt darum 5 h. Das Angebot ist nach dem
+    //         Storno von „Abgerechnet" auf „Erledigt" gegangen (#509, Kriterien 13 und 15).
+    gegeben(
+        List.of(angebot(1L, Angebotsstatus.ERLEDIGT, position(11L, "20.00", "100.00", J2026))),
+        Map.of(11L, geld("5.00")));
+
+    // When
+    final Forecast forecast = useCase.forecast();
+
+    // Then — genau die 10 h der stornierten Rechnung sind wieder offen, dazu die 5 h, die nie
+    //         abgerechnet waren: 15 h zu 100,00 € unter „zugesagt".
+    assertThat(forecast.jahre())
+        .singleElement()
+        .satisfies(
+            jahr -> {
+              assertThat(jahr.zugesagt()).isEqualTo(geld("1500.00"));
+              assertThat(jahr.angeboten()).isEqualTo(geld("0.00"));
+            });
+  }
 }

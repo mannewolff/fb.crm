@@ -38,7 +38,7 @@ import org.springframework.stereotype.Repository;
  * Listen lassen gekennzeichnete Zeilen aus, {@link #findById(long)} liefert sie mit.
  */
 /*
- * Acht Methoden des Ports und fuenf private Uebersetzer ergeben dreizehn. Sie weiter aufzuteilen
+ * Neun Methoden des Ports und fuenf private Uebersetzer ergeben vierzehn. Sie weiter aufzuteilen
  * verschoebe die Zahl, ohne etwas zu klaeren: Der Adapter ist die eine Stelle, an der Rechnung und
  * Zeile ineinander uebergehen, und genau darum stehen beide Richtungen hier beieinander.
  */
@@ -66,6 +66,15 @@ class JpaRechnungRepository implements RechnungRepository {
     return rechnungen
         .sperreUndLies(id)
         .map(zeile -> toDomain(zeile, positionen.findByRechnung(id)));
+  }
+
+  @Override
+  public Optional<Rechnung> findStornorechnungZu(final long ursprungId) {
+    return rechnungen
+        .findStornorechnungZu(ursprungId)
+        .map(
+            zeile ->
+                toDomain(zeile, positionen.findByRechnung(Objects.requireNonNull(zeile.getId()))));
   }
 
   @Override
@@ -195,7 +204,11 @@ class JpaRechnungRepository implements RechnungRepository {
         zeile.getVersion(),
         zeile.getGeaendertVon(),
         zeile.getGeloeschtAm(),
-        zeile.getGeloeschtVon());
+        zeile.getGeloeschtVon(),
+        zeile.getStornoZuId(),
+        zeile.getStornoGrund(),
+        zeile.getSteuerbefreiung(),
+        zeile.getSteuerhinweis());
   }
 
   private static Rechnungsposition toDomain(final RechnungPositionEntity zeile) {

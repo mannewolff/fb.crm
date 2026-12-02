@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
 /** Verhalten des Ansprechpartners: Aendern, Stilllegen und Wiederaktivieren. */
@@ -276,5 +277,58 @@ class AnsprechpartnerTest {
               assertThat(neu.version()).isEqualTo(4L);
               assertThat(neu.geaendertVon()).isEqualTo(2L);
             });
+  }
+
+  private static Ansprechpartner mitVorname(final @Nullable String vorname) {
+    return new Ansprechpartner(
+        3L, 7L, vorname, "Mustermann", null, null, null, null, true, ANGELEGT, ANGELEGT, 0L, null);
+  }
+
+  @Test
+  void anzeigename_withVorname_thenVornameAndNachname() {
+    // Given
+    final Ansprechpartner person = mitVorname("Max");
+
+    // When
+    final String name = person.anzeigename();
+
+    // Then
+    assertThat(name).isEqualTo("Max Mustermann");
+  }
+
+  @Test
+  void anzeigename_withoutVorname_thenNachnameOnly() {
+    // Given
+    final Ansprechpartner person = mitVorname(null);
+
+    // When
+    final String name = person.anzeigename();
+
+    // Then
+    assertThat(name).isEqualTo("Mustermann");
+  }
+
+  @Test
+  void anzeigename_withEmptyVorname_thenNachnameOnly() {
+    // Given
+    final Ansprechpartner person = mitVorname("");
+
+    // When
+    final String name = person.anzeigename();
+
+    // Then
+    assertThat(name).isEqualTo("Mustermann");
+  }
+
+  @Test
+  void anzeigename_withBlankVorname_thenNachnameOnly() {
+    // Given
+    final Ansprechpartner person = mitVorname("  \t ");
+
+    // When
+    final String name = person.anzeigename();
+
+    // Then
+    assertThat(name).isEqualTo("Mustermann");
   }
 }

@@ -16,6 +16,12 @@ import org.jspecify.annotations.Nullable;
  * genau dieser Entwurf aussen vor ({@link #ohne(List, long)}): Seine eigene Menge ist keine fremde
  * Abrechnung, sondern das, was gerade eingetragen wird.
  *
+ * <p><b>Die stornierte Rechnung und die Stornorechnung zaehlen nicht</b> (Plan #514, E3): Beide
+ * belegen keine Mengen ({@link Rechnungszustand#belegtMengen()}), und nach dem Storno einer
+ * Rechnung ueber 10 Tage sind genau diese 10 wieder offen (#509, Kriterium 13). Plus und Minus
+ * werden nicht gegeneinander aufgerechnet — die Maske eines Entwurfs soll keine negative Zeile
+ * sehen.
+ *
  * <p>Dieselbe Summierung speist den {@link Abrechnungsstand} — das „Offen" der Angebotsansicht —
  * und den Forecast der Startseite (#302, Kriterium 3). Zwei Abschriften liefen beim ersten
  * Nachziehen auseinander, darum steht sie nur hier.
@@ -53,7 +59,8 @@ public record AbgerechneteMengen(Map<Long, BigDecimal> jePosition) {
       final List<Rechnung> rechnungen, final @Nullable Long ausgenommen) {
     final Map<Long, BigDecimal> abgerechnet = new HashMap<>();
     for (final Rechnung rechnung : rechnungen) {
-      if (ausgenommen != null && ausgenommen == rechnung.requireId()) {
+      if (!rechnung.zustand().belegtMengen()
+          || (ausgenommen != null && ausgenommen == rechnung.requireId())) {
         continue;
       }
       for (final Rechnungsposition position : rechnung.positionen()) {

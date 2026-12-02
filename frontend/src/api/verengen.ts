@@ -87,6 +87,29 @@ export function inHundertstelnOderNull(wert: unknown): number | null {
   return wert === null ? null : inHundertsteln(wert);
 }
 
+/**
+ * Eine Dezimalzahl der Antwort, die negativ sein darf, als ganze Hundertstel (Plan #514, E16).
+ *
+ * Seit dem Storno liefert der Server Mengen und Betraege mit Minus: Die Stornorechnung hebt ihre
+ * Ursprungsrechnung mit negativen Zahlen auf, und Startseite und Jahresabschluss zaehlen sie so.
+ * Gelesen wird wie in {@link inHundertsteln} ueber die Ziffern — nur ein fuehrendes Minus kommt
+ * dazu. {@link inHundertsteln} selbst und die Eingabepruefung {@link hundertstel} der Masken
+ * bleiben ohne Minus: Nur Felder, die der Server tatsaechlich negativ schicken kann, lesen hiermit.
+ * Eine negative Null wird zur Null, sonst schriebe die Ansicht „-0,00".
+ */
+export function inHundertstelnMitVorzeichen(wert: unknown): number {
+  const gelesen = zahl(wert);
+  if (gelesen >= 0) {
+    return inHundertsteln(gelesen);
+  }
+  return -inHundertsteln(-gelesen);
+}
+
+/** Ein Betrag mit Vorzeichen, der fehlen darf — dann steht dort `null`, nie eine Null. */
+export function inHundertstelnMitVorzeichenOderNull(wert: unknown): number | null {
+  return wert === null ? null : inHundertstelnMitVorzeichen(wert);
+}
+
 /** Ein Wahrheitswert — „ja" ist keiner. */
 export function jaNein(wert: unknown): boolean {
   if (typeof wert !== 'boolean') {

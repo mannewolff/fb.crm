@@ -1,12 +1,14 @@
 package org.mwolff.fbcrm.rechnung.domain;
 
 /**
- * Wie weit eine Rechnung gediehen ist und wie die Forderung ausging (Plan #169, E3; Issue #253).
+ * Wie weit eine Rechnung gediehen ist und wie die Forderung ausging (Plan #169, E3; Issue #253;
+ * Plan #514, E2).
  *
- * <p>Vier Zustaende: Solange sie Entwurf ist, laesst sich alles an ihr aendern und sie laesst sich
+ * <p>Sechs Zustaende. Solange sie Entwurf ist, laesst sich alles an ihr aendern und sie laesst sich
  * loeschen; ab dem Stellen traegt sie ihre Nummer, ihren Steuersatz, ihr Zahlungsziel und die
  * Kopien von Absender und Empfaenger, und nichts davon aendert sich noch. Die beiden letzten sagen,
- * wie es ausgegangen ist — der Kunde hat gezahlt, oder er wird nicht mehr zahlen.
+ * wie es ausgegangen ist — der Kunde hat gezahlt, oder er wird nicht mehr zahlen. Die beiden des
+ * Stornos kommen dazu: die aufgehobene Ursprungsrechnung und die Stornorechnung, die sie aufhebt.
  *
  * <p><b>Bezahlt und Abgeschrieben sind weiterhin gestellte Rechnungen</b> ({@link #istGestellt()}).
  * Nummer, Festschreibung, Dokument und die abgerechneten Mengen bleiben unveraendert; der Zustand
@@ -19,11 +21,15 @@ package org.mwolff.fbcrm.rechnung.domain;
  * Fragen stehen nebeneinander, weil sie Verschiedenes beantworten — „ist draussen" und „ist
  * bezahlt".
  *
+ * <p><b>Mengen belegt jeder Zustand ausser den beiden des Stornos</b> ({@link #belegtMengen()},
+ * Plan #514, E3): Die stornierte Rechnung und die Stornorechnung zaehlen im Umsatz, aber ihre
+ * Positionen sind am Angebot wieder offen.
+ *
  * <p>Ein Zahlungsdatum oder ein gezahlter Betrag steht nicht dabei: Der Zahlungseingang liegt laut
  * CLAUDE.md ausserhalb des Umfangs.
  *
  * <p>Die Werte gehen als Text in die Datenbank; der CHECK {@code rechnung_zustand} in {@code
- * V21__rechnung_zustand_erledigt.sql} nennt dieselben vier.
+ * V41__rechnung_storno.sql} nennt dieselben sechs.
  */
 public enum Rechnungszustand {
 
@@ -37,15 +43,35 @@ public enum Rechnungszustand {
   BEZAHLT,
 
   /** Gestellt und abgeschrieben: die Forderung kommt nicht mehr herein, etwa bei Insolvenz. */
-  ABGESCHRIEBEN;
+  ABGESCHRIEBEN,
+
+  /**
+   * Gestellt und durch eine Stornorechnung aufgehoben (Plan #514, E2).
+   *
+   * <p>Sie bleibt mit Nummer und Dokument nachlesbar und zaehlt mit ihrem Betrag im Monat ihres
+   * Rechnungsdatums. Offen ist sie nicht mehr, ihre Mengen belegt sie nicht, und kein Wechsel des
+   * Ausgangs fuehrt zu ihr oder von ihr weg: Das Storno laesst sich nicht zuruecknehmen.
+   */
+  STORNIERT,
+
+  /**
+   * Die Rechnung, die eine stornierte aufhebt (Plan #514, E1 und E2): dieselben Positionen mit
+   * negativer Menge, eine eigene Nummer und ein eigenes Datum.
+   *
+   * <p>Sie zaehlt mit Minus im Monat ihres Datums, ist nie offen, belegt keine Mengen und laesst
+   * sich weder stornieren noch bezahlen oder abschreiben.
+   */
+  STORNORECHNUNG;
 
   /**
    * Ob die Rechnung gestellt ist — jeder Zustand ausser {@link #ENTWURF}.
    *
    * <p>Die eine Frage statt eines Vergleichs mit {@link #GESTELLT}: Was eine gestellte Rechnung
    * ausmacht — Nummer, Dokument, die abgerechnete Menge, der Eingang in die Monatsabrechnung — gilt
-   * fuer alle drei gleichermassen. Aufgezaehlt wird dabei der Entwurf und nicht die Gegenseite: So
-   * faellt ein spaeterer fuenfter Zustand von selbst unter „gestellt" und nicht durch das Raster.
+   * fuer alle gleichermassen, auch fuer die beiden des Stornos (Plan #514, E2): Sie tragen Nummer
+   * und Dokument und zaehlen im Umsatz. Aufgezaehlt wird dabei der Entwurf und nicht die
+   * Gegenseite: So faellt ein spaeterer Zustand von selbst unter „gestellt" und nicht durch das
+   * Raster.
    */
   public boolean istGestellt() {
     return this != ENTWURF;
@@ -73,6 +99,25 @@ public enum Rechnungszustand {
   }
 
   /**
+   * Ob die Positionen einer Rechnung in diesem Zustand Mengen am Angebot belegen (Plan #514, E3).
+   *
+   * <p>Wahr fuer alle ausser {@link #STORNIERT} und {@link #STORNORECHNUNG}. Der Entwurf belegt
+   * mit: Sonst zeigte ein zweiter Entwurf dieselbe Menge noch einmal als offen. Die beiden des
+   * Stornos nicht: Nach dem Storno einer Rechnung ueber 10 Tage sind genau diese 10 wieder offen
+   * (#509, Kriterium 13) — ohne Plus und Minus gegeneinander aufzurechnen, damit die Maske eines
+   * Entwurfs keine negative Zeile sieht.
+   *
+   * <p>Als switch ohne {@code default}: Ein neuer Zustand verlangt hier eine Antwort, statt still
+   * auf einer Seite zu landen.
+   */
+  public boolean belegtMengen() {
+    return switch (this) {
+      case ENTWURF, GESTELLT, BEZAHLT, ABGESCHRIEBEN -> true;
+      case STORNIERT, STORNORECHNUNG -> false;
+    };
+  }
+
+  /**
    * Ob der Wechsel des Ausgangs von {@code von} nach {@code nach} erlaubt ist (Issue #253).
    *
    * <p>Die eine Stelle fuer beide Aggregate — die Rechnung und die nachgetragene Rechnung fragen
@@ -80,17 +125,27 @@ public enum Rechnungszustand {
    * auseinander.
    *
    * <p>Drei Kanten und keine vierte: von {@code GESTELLT} zu einem der beiden Ausgaenge und von
-   * jedem Ausgang zurueck auf {@code GESTELLT}. Beide Seiten muessen gestellt sein — der Entwurf
-   * liegt davor, und ihn stellt {@code Rechnung.gestellt} mit Nummer und Kopien —, und genau eine
-   * der beiden muss {@code GESTELLT} sein. Diese zweite Bedingung schliesst zugleich den Stillstand
-   * aus und den direkten Weg zwischen den Ausgaengen: Ein Wechsel von bezahlt auf abgeschrieben
-   * fuehrt ueber „gestellt".
+   * jedem Ausgang zurueck auf {@code GESTELLT}. Beide Seiten muessen einer dieser drei Zustaende
+   * sein — der Entwurf liegt davor, und ihn stellt {@code Rechnung.gestellt} mit Nummer und Kopien;
+   * die beiden des Stornos liegen ausserhalb, damit weder {@code PUT /zustand} noch die
+   * nachgetragene Rechnung sie erreicht oder verlaesst (Plan #514, E2). Genau eine der beiden
+   * Seiten muss {@code GESTELLT} sein. Diese zweite Bedingung schliesst zugleich den Stillstand aus
+   * und den direkten Weg zwischen den Ausgaengen: Ein Wechsel von bezahlt auf abgeschrieben fuehrt
+   * ueber „gestellt".
    *
    * @param von der heutige Zustand
    * @param nach der verlangte Zustand
    */
   public static boolean ausgangswechselErlaubt(
       final Rechnungszustand von, final Rechnungszustand nach) {
-    return von.istGestellt() && nach.istGestellt() && (von == GESTELLT) != (nach == GESTELLT);
+    return vorAusgang(von) && vorAusgang(nach) && (von == GESTELLT) != (nach == GESTELLT);
+  }
+
+  /* GESTELLT und die beiden Ausgaenge — die drei Zustaende, zwischen denen der Ausgang wechselt. */
+  private static boolean vorAusgang(final Rechnungszustand zustand) {
+    return switch (zustand) {
+      case GESTELLT, BEZAHLT, ABGESCHRIEBEN -> true;
+      case ENTWURF, STORNIERT, STORNORECHNUNG -> false;
+    };
   }
 }

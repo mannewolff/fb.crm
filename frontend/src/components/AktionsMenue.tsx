@@ -49,6 +49,12 @@ export interface AktionsEintrag {
    * ohne Begruendung stellen, und kein Satz liegt unbenutzt daneben.
    */
   readonly rueckfrage?: string;
+  /**
+   * Macht den Eintrag folgenreich, wenn der Aufrufer die Rueckfrage selbst stellt — etwa weil sie
+   * mehr braucht als einen Satz, wie das Storno einer Rechnung mit seinem Grund (#525). Der Eintrag
+   * traegt dann dieselbe Rose-Schrift; das Menue fragt selbst nicht nach.
+   */
+  readonly folgenreich?: boolean;
 }
 
 export interface AktionsMenueProps {
@@ -186,7 +192,7 @@ export default function AktionsMenue({ name, objekt, eintraege }: AktionsMenuePr
                   gap: '10px',
                   // Folgenreiches traegt Rose-Schrift (CLAUDE-design.md, „Tasten").
                   color:
-                    eintrag.rueckfrage === undefined
+                    eintrag.rueckfrage === undefined && eintrag.folgenreich !== true
                       ? theme.vars.palette.kupferwolke.text
                       : theme.vars.palette.kupferwolke.toenung.rose.schrift,
                 })}

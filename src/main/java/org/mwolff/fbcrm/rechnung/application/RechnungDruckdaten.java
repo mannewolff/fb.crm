@@ -28,6 +28,16 @@ import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
  * @param steuer Steuer auf die Netto-Summe
  * @param brutto Brutto-Summe
  * @param zahlungszielTage Zahlungsziel in Tagen; 0 bedeutet sofort faellig
+ * @param stornobezug bei einer Stornorechnung Nummer und Datum der Rechnung, die sie aufhebt, sonst
+ *     {@code null} (Plan #514, E8); ist er gesetzt, traegt der Beleg den Titel „Stornorechnung" mit
+ *     der Zeile des Bezugs, keinen Einleitungssatz und keinen Satz zum Zahlungsziel
+ * @param steuerhinweis bei einer Rechnung ohne Mehrwertsteuer der festgeschriebene Hinweis ihres
+ *     Grundes, sonst {@code null} (Plan #544, E15); ist er gesetzt, traegt der Summenblock eine
+ *     einzige Zeile „Gesamtbetrag" und den Hinweis direkt darunter
+ * @param kundenUmsatzsteuerId die USt-IdNr. des Kunden, die unter seiner Anschrift steht — nur beim
+ *     Grund „Geschäftskunde im EU-Ausland", sonst {@code null}
+ * @param eigeneUmsatzsteuerIdBeimHinweis die eigene USt-IdNr., die unter dem Hinweis steht — nur
+ *     beim Grund „Geschäftskunde im EU-Ausland", sonst {@code null}
  */
 public record RechnungDruckdaten(
     Belegabsender absender,
@@ -40,11 +50,68 @@ public record RechnungDruckdaten(
     BigDecimal steuersatz,
     BigDecimal steuer,
     BigDecimal brutto,
-    int zahlungszielTage) {
+    int zahlungszielTage,
+    @Nullable Stornobezug stornobezug,
+    @Nullable String steuerhinweis,
+    @Nullable String kundenUmsatzsteuerId,
+    @Nullable String eigeneUmsatzsteuerIdBeimHinweis) {
 
   /** Nimmt die Positionen als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public RechnungDruckdaten {
     positionen = List.copyOf(positionen);
+  }
+
+  /**
+   * Ein Beleg mit Mehrwertsteuer — ohne Hinweis und ohne gedruckte USt-IdNrn. So bauen ihn alle
+   * Stellen, die keinen Grund kennen, etwa der Probedruck (Plan #544, E18).
+   *
+   * @param absender eigene Angaben
+   * @param empfaenger Firma und Anschrift
+   * @param nummer die Rechnungsnummer
+   * @param rechnungDatum Datum der Rechnung
+   * @param leistungszeitraum Zeitraum der Leistung als Text, oder {@code null}
+   * @param positionen die Positionen in ihrer Reihenfolge
+   * @param netto Netto-Summe
+   * @param steuersatz Steuersatz in Prozent
+   * @param steuer Steuer auf die Netto-Summe
+   * @param brutto Brutto-Summe
+   * @param zahlungszielTage Zahlungsziel in Tagen
+   * @param stornobezug Nummer und Datum der aufgehobenen Rechnung, oder {@code null}
+   */
+  /*
+   * Zwoelf Parameter, weil der Beleg zwoelf Angaben ohne den Grund traegt; der Konstruktor erspart
+   * jeder Stelle, die keinen Grund kennt, die drei leeren Angaben (Plan #544, E18).
+   */
+  @SuppressWarnings("PMD.ExcessiveParameterList")
+  public RechnungDruckdaten(
+      final Belegabsender absender,
+      final Belegempfaenger empfaenger,
+      final String nummer,
+      final LocalDate rechnungDatum,
+      final @Nullable String leistungszeitraum,
+      final List<Druckposition> positionen,
+      final BigDecimal netto,
+      final BigDecimal steuersatz,
+      final BigDecimal steuer,
+      final BigDecimal brutto,
+      final int zahlungszielTage,
+      final @Nullable Stornobezug stornobezug) {
+    this(
+        absender,
+        empfaenger,
+        nummer,
+        rechnungDatum,
+        leistungszeitraum,
+        positionen,
+        netto,
+        steuersatz,
+        steuer,
+        brutto,
+        zahlungszielTage,
+        stornobezug,
+        null,
+        null,
+        null);
   }
 
   /**

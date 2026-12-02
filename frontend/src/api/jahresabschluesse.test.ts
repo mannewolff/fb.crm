@@ -25,9 +25,9 @@ const ABSCHLUSS = {
     abgeschriebenNetto: 50,
   },
   steuerzeilen: [
-    { satz: 19, netto: 800, umsatzsteuer: 152 },
-    { satz: 7, netto: 100, umsatzsteuer: 7 },
-    { satz: null, netto: 100, umsatzsteuer: 11 },
+    { satz: 19, grund: null, netto: 800, umsatzsteuer: 152 },
+    { satz: 7, grund: null, netto: 100, umsatzsteuer: 7 },
+    { satz: null, grund: null, netto: 100, umsatzsteuer: 11 },
   ],
   angebotsbilanz: {
     abgegeben: 4,
@@ -64,6 +64,14 @@ describe('parseJahresuebersicht', () => {
     ]);
   });
 
+  it('liest ein Jahr mit nur einer Stornorechnung mit Minus (Plan #514, E16)', () => {
+    expect(
+      parseJahresuebersicht([
+        { jahr: '2027', laeuftNoch: true, netto: -1000, anzahl: 1, annahmequote: null },
+      ])[0].nettoInCent,
+    ).toBe(-100000);
+  });
+
   it('macht aus einer leeren Jahresliste ein leeres Feld', () => {
     expect(parseJahresuebersicht([])).toEqual([]);
   });
@@ -93,9 +101,9 @@ describe('parseJahresabschluss', () => {
         abgeschriebenNettoInCent: 5000,
       },
       steuerzeilen: [
-        { satzInHundertstelProzent: 1900, nettoInCent: 80000, umsatzsteuerInCent: 15200 },
-        { satzInHundertstelProzent: 700, nettoInCent: 10000, umsatzsteuerInCent: 700 },
-        { satzInHundertstelProzent: null, nettoInCent: 10000, umsatzsteuerInCent: 1100 },
+        { satzInHundertstelProzent: 1900, grund: null, nettoInCent: 80000, umsatzsteuerInCent: 15200 },
+        { satzInHundertstelProzent: 700, grund: null, nettoInCent: 10000, umsatzsteuerInCent: 700 },
+        { satzInHundertstelProzent: null, grund: null, nettoInCent: 10000, umsatzsteuerInCent: 1100 },
       ],
       angebotsbilanz: {
         abgegeben: 4,
@@ -117,10 +125,57 @@ describe('parseJahresabschluss', () => {
     });
   });
 
+  it('liest Einnahmen, Steuer- und Kundenzeilen, Anteil und Erloes je Stunde mit Minus (Plan #514, E16, E17)', () => {
+    const abschluss = parseJahresabschluss({
+      ...ABSCHLUSS,
+      einnahmen: { netto: -1000, brutto: -1190, umsatzsteuer: -190 },
+      steuerzeilen: [{ satz: 19, grund: null, netto: -1000, umsatzsteuer: -190 }],
+      kunden: [{ firmaName: 'Muster GmbH', netto: -1000, anteil: null }],
+      arbeitszeit: { kundenStunden: 10, interneStunden: 0, erloesJeStunde: -100 },
+    });
+    expect(abschluss.einnahmen).toEqual({
+      nettoInCent: -100000,
+      bruttoInCent: -119000,
+      umsatzsteuerInCent: -19000,
+    });
+    expect(abschluss.steuerzeilen[0]).toEqual({
+      satzInHundertstelProzent: 1900,
+      grund: null,
+      nettoInCent: -100000,
+      umsatzsteuerInCent: -19000,
+    });
+    expect(abschluss.kunden[0]).toEqual({
+      firmaName: 'Muster GmbH',
+      nettoInCent: -100000,
+      anteilInHundertstelProzent: null,
+    });
+    expect(abschluss.arbeitszeit.erloesJeStundeInCent).toBe(-10000);
+  });
+
+  it('liest einen negativen Anteil eines Kunden bei positivem Jahr (Plan #514, E17)', () => {
+    const abschluss = parseJahresabschluss({
+      ...ABSCHLUSS,
+      kunden: [
+        { firmaName: 'Muster GmbH', netto: 1100, anteil: 110 },
+        { firmaName: 'Beispiel AG', netto: -100, anteil: -10 },
+      ],
+    });
+    expect(abschluss.kunden[1].anteilInHundertstelProzent).toBe(-1000);
+  });
+
+  it('liest Stunden weiter ohne Vorzeichen', () => {
+    expect(() =>
+      parseJahresabschluss({
+        ...ABSCHLUSS,
+        arbeitszeit: { ...ABSCHLUSS.arbeitszeit, kundenStunden: -1 },
+      }),
+    ).toThrow(TypeError);
+  });
+
   it('laesst jede Kennzahl, die fehlen darf, als null durch', () => {
     const gelesen = parseJahresabschluss({
       ...ABSCHLUSS,
-      steuerzeilen: [{ satz: null, netto: 0, umsatzsteuer: 0 }],
+      steuerzeilen: [{ satz: null, grund: null, netto: 0, umsatzsteuer: 0 }],
       angebotsbilanz: { ...ABSCHLUSS.angebotsbilanz, annahmequote: null },
       kunden: [{ firmaName: 'Muster GmbH', netto: 0, anteil: null }],
       arbeitszeit: { kundenStunden: 0, interneStunden: 0, erloesJeStunde: null },
@@ -130,6 +185,17 @@ describe('parseJahresabschluss', () => {
     expect(gelesen.angebotsbilanz.annahmequoteInHundertstelProzent).toBeNull();
     expect(gelesen.kunden[0].anteilInHundertstelProzent).toBeNull();
     expect(gelesen.arbeitszeit.erloesJeStundeInCent).toBeNull();
+  });
+
+  it('liest die Zeile eines Grundes ohne Mehrwertsteuer mit ihrem Schluessel (Plan #544, E12)', () => {
+    const gelesen = parseJahresabschluss({
+      ...ABSCHLUSS,
+      steuerzeilen: [{ satz: 0, grund: 'AUSSERHALB_EU', netto: -500, umsatzsteuer: 0 }],
+    });
+
+    expect(gelesen.steuerzeilen).toEqual([
+      { satzInHundertstelProzent: 0, grund: 'AUSSERHALB_EU', nettoInCent: -50000, umsatzsteuerInCent: 0 },
+    ]);
   });
 
   it('liest leere Listen als leere Felder', () => {
@@ -146,7 +212,9 @@ describe('parseJahresabschluss', () => {
     ['eine Anzahl als Wort', { ...ABSCHLUSS, rechnungsstand: { ...ABSCHLUSS.rechnungsstand, anzahl: 'drei' } }],
     ['laeuftNoch als Wort', { ...ABSCHLUSS, laeuftNoch: 'nein' }],
     ['Steuerzeilen ohne Liste', { ...ABSCHLUSS, steuerzeilen: {} }],
-    ['einen Satz in Anfuehrungszeichen', { ...ABSCHLUSS, steuerzeilen: [{ satz: '19', netto: 1, umsatzsteuer: 0.19 }] }],
+    ['einen Satz in Anfuehrungszeichen', { ...ABSCHLUSS, steuerzeilen: [{ satz: '19', grund: null, netto: 1, umsatzsteuer: 0.19 }] }],
+    ['einen unbekannten Grund', { ...ABSCHLUSS, steuerzeilen: [{ satz: 0, grund: 'KLEINUNTERNEHMER', netto: 1, umsatzsteuer: 0 }] }],
+    ['eine Steuerzeile ohne Grund-Feld', { ...ABSCHLUSS, steuerzeilen: [{ satz: 19, netto: 1, umsatzsteuer: 0.19 }] }],
     ['einen Anteil in Anfuehrungszeichen', { ...ABSCHLUSS, kunden: [{ firmaName: 'X', netto: 1, anteil: '100.0' }] }],
     ['einen Firmennamen als Zahl', { ...ABSCHLUSS, kunden: [{ firmaName: 1, netto: 1, anteil: 100 }] }],
     ['Stunden mit drei Nachkommastellen', { ...ABSCHLUSS, arbeitszeit: { ...ABSCHLUSS.arbeitszeit, kundenStunden: 1.005 } }],

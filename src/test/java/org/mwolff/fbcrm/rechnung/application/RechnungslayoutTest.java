@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.common.Einheit;
@@ -90,7 +91,8 @@ class RechnungslayoutTest {
         new BigDecimal(steuersatz),
         new BigDecimal("334.40"),
         new BigDecimal("2094.40"),
-        zahlungszielTage);
+        zahlungszielTage,
+        null);
   }
 
   static RechnungDruckdaten vorlageDaten() {
@@ -410,7 +412,8 @@ class RechnungslayoutTest {
             new BigDecimal("19"),
             new BigDecimal("334.40"),
             new BigDecimal("2094.40"),
-            10);
+            10,
+            null);
 
     // When
     final List<Druckelement> elemente = Rechnungslayout.setze(ohneZeitraum);
@@ -732,5 +735,221 @@ class RechnungslayoutTest {
       final Druckelement.Text letzte = text(elemente, "Stunden Leistung " + zahl);
       assertThat(text(elemente, "Gesamtbetrag netto").seite()).isEqualTo(letzte.seite());
     }
+  }
+
+  /** Die Stornorechnung zur Rechnung der Vorlage: dieselben Positionen mit Minus und ihr Bezug. */
+  private static RechnungDruckdaten stornodaten() {
+    return new RechnungDruckdaten(
+        ABSENDER,
+        EMPFAENGER,
+        "0004-2026",
+        LocalDate.of(2026, 10, 30),
+        "September 2026",
+        List.of(
+            position("-3", Einheit.STUNDE, "KI Beratung am 15.09.2026", "120.00", "-360.00"),
+            position("-2.5", Einheit.PERSONENTAG, "Workshop", "480.00", "-1200.00"),
+            position("-1", Einheit.PAUSCHAL, "Reisekosten", "200.00", "-200.00")),
+        new BigDecimal("-1760.00"),
+        new BigDecimal("19"),
+        new BigDecimal("-334.40"),
+        new BigDecimal("-2094.40"),
+        10,
+        new Stornobezug("0003-2026", LocalDate.of(2026, 9, 28)));
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenTitelUndBezugszeileStehenUeberDerAnrede() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(stornodaten());
+
+    // Then — der Titel an seiner Stelle, die Bezugszeile eine Zeile darunter, die Anrede um diese
+    // Zeile tiefer als auf der Rechnung.
+    assertThat(text(elemente, "Stornorechnung 0004-2026"))
+        .extracting(Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(550, Schrift.FETT);
+    assertThat(text(elemente, "zu Rechnung 0003-2026 vom 28.09.2026"))
+        .extracting(Druckelement.Text::x, Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(71, 537, Schrift.NORMAL);
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(510);
+    assertThat(inhalte(elemente)).doesNotContain("Rechnung 0004-2026");
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenWederEinleitungssatzNochZahlungsziel() {
+    // When
+    final List<Druckelement> storno = Rechnungslayout.setze(stornodaten());
+    final List<Druckelement> rechnung = Rechnungslayout.setze(vorlageDaten());
+
+    // Then — die Tabelle steht wie auf der Rechnung, und der Gruss rueckt an die Stelle des
+    // Satzes zum Zahlungsziel; der Name folgt ihm im gewohnten Abstand.
+    assertThat(inhalte(storno))
+        .noneMatch(inhalt -> inhalt.startsWith("Für meine Leistungen"))
+        .noneMatch(inhalt -> inhalt.startsWith("Bitte überweisen"));
+    assertThat(text(storno, "Mit freundlichen Grüßen").y())
+        .isEqualTo(text(rechnung, "Bitte überweisen Sie den Betrag innerhalb von 10 Tagen").y());
+    assertThat(text(storno, "Mit freundlichen Grüßen").y() - 16)
+        .isEqualTo(
+            text(
+                    storno,
+                    gesetzt -> gesetzt.text().equals("Max Mustermann") && gesetzt.groesse() == 11)
+                .y());
+  }
+
+  @Test
+  void setze_givenAStornobezug_thenMengenUndBetraegeStehenMitBindestrichMinus() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(stornodaten());
+
+    // Then — Mengen, Gesamtpreise und Summen negativ, der Einzelpreis positiv.
+    assertThat(inhalte(elemente))
+        .contains(
+            "-3",
+            "-2,5",
+            "-1",
+            "120,00 €",
+            "-360,00 €",
+            "-1.200,00 €",
+            "-1.760,00 €",
+            "-334,40 €",
+            "-2.094,40 €");
+    assertThat(text(elemente, "-2.094,40 €").ausrichtung()).isEqualTo(Ausrichtung.RECHTS);
+  }
+
+  @Test
+  void setze_givenAStornobezugAndTheSchlussPasstNichtMehr_thenGrussUndNameGoToTheNaechsteSeite() {
+    // Given — dreizehn Positionen: Auf der Rechnung wandert der Schluss damit auf Seite zwei. Der
+    // Schluss der Stornorechnung ist um den Satz zum Zahlungsziel kuerzer und passt noch.
+    final List<Druckposition> dreizehn =
+        IntStream.rangeClosed(1, 13)
+            .mapToObj(
+                nummer -> position("-1", Einheit.STUNDE, "Leistung " + nummer, "120.00", "-120.00"))
+            .toList();
+    final RechnungDruckdaten storno = stornodaten();
+    final RechnungDruckdaten daten =
+        new RechnungDruckdaten(
+            storno.absender(),
+            storno.empfaenger(),
+            storno.nummer(),
+            storno.rechnungDatum(),
+            storno.leistungszeitraum(),
+            dreizehn,
+            storno.netto(),
+            storno.steuersatz(),
+            storno.steuer(),
+            storno.brutto(),
+            storno.zahlungszielTage(),
+            storno.stornobezug());
+
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(daten);
+
+    // Then
+    assertThat(text(elemente, "Mit freundlichen Grüßen").seite()).isEqualTo(1);
+  }
+
+  @Test
+  void setze_withoutStornobezug_thenTitelEinleitungUndZahlungszielBleiben() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(vorlageDaten());
+
+    // Then
+    assertThat(inhalte(elemente))
+        .noneMatch(inhalt -> inhalt.startsWith("Stornorechnung") || inhalt.startsWith("zu "));
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(523);
+  }
+
+  // --- Rechnung ohne Mehrwertsteuer (Plan #544, E15; #542, Kriterien 3 und 4) ---
+
+  /** Ein Kunde in Oesterreich mit seiner USt-IdNr. in der Kopie. */
+  private static final Belegempfaenger IN_OESTERREICH =
+      new Belegempfaenger(
+          "Alpen GmbH",
+          new Anschrift("Ringstrasse 1", "1010", "Wien", "Österreich"),
+          null,
+          "AT",
+          "ATU12345678");
+
+  private static final String HINWEIS_EU =
+      "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)";
+
+  /** Der Beleg der Vorlage ohne Mehrwertsteuer, mit Hinweis und den gedruckten USt-IdNrn. */
+  private static RechnungDruckdaten ohneMehrwertsteuer(
+      final String hinweis,
+      final @Nullable String kundenUmsatzsteuerId,
+      final @Nullable String eigeneUmsatzsteuerId) {
+    return new RechnungDruckdaten(
+        ABSENDER,
+        IN_OESTERREICH,
+        "0003-2026",
+        LocalDate.of(2026, 9, 28),
+        "September 2026",
+        POSITIONEN,
+        new BigDecimal("1760.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("1760.00"),
+        10,
+        null,
+        hinweis,
+        kundenUmsatzsteuerId,
+        eigeneUmsatzsteuerId);
+  }
+
+  @Test
+  void setze_givenTheUmsatzsteuerIdDesKunden_thenStehtSieUnterSeinerAnschrift() {
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(ohneMehrwertsteuer(HINWEIS_EU, "ATU12345678", "DE 01010101010"));
+
+    // Then — die naechste Zeile unter dem Land, im Schnitt der Anschrift.
+    assertThat(texte(elemente))
+        .extracting(
+            Druckelement.Text::text,
+            Druckelement.Text::x,
+            Druckelement.Text::y,
+            Druckelement.Text::groesse)
+        .containsSubsequence(
+            tuple("Alpen GmbH", 71, 639, 11),
+            tuple("Ringstrasse 1", 71, 626, 11),
+            tuple("1010 Wien", 71, 603, 11),
+            tuple("Österreich", 71, 590, 11),
+            tuple("USt-IdNr.: ATU12345678", 71, 577, 11));
+  }
+
+  @Test
+  void setze_givenAHinweisMitEigenerUmsatzsteuerId_thenStehenBeideUnterDemGesamtbetrag() {
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(ohneMehrwertsteuer(HINWEIS_EU, "ATU12345678", "DE 01010101010"));
+
+    // Then — eine Summenzeile statt drei, der Hinweis und die eigene USt-IdNr. direkt darunter:
+    // die Summenzeile unter der dritten Position bei 401, der Doppelstrich bei 383.
+    assertThat(inhalte(elemente))
+        .containsSubsequence("Gesamtbetrag", "1.760,00 €", HINWEIS_EU, "USt-IdNr.: DE 01010101010")
+        .doesNotContain("Gesamtbetrag netto", "Gesamtbetrag brutto");
+    assertThat(grundlinien(elemente, "Gesamtbetrag", HINWEIS_EU, "USt-IdNr.: DE 01010101010"))
+        .containsExactly(390, 372, 356);
+  }
+
+  @Test
+  void setze_givenAHinweisOhneUmsatzsteuerIds_thenStehtKeineZeileUStIdNr() {
+    // When — ein anderer Grund: Die Kopie des Kunden traegt ihre Nummer, gedruckt wird sie nicht.
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(
+            ohneMehrwertsteuer("Nicht im Inland steuerbare Leistung", null, null));
+
+    // Then — die Steuerzeile im Fuss bleibt, wie sie ist.
+    assertThat(inhalte(elemente))
+        .contains("Nicht im Inland steuerbare Leistung", "USt-IdNr. DE 01010101010")
+        .noneMatch(inhalt -> inhalt.startsWith("USt-IdNr.:"));
+  }
+
+  @Test
+  void setze_withoutHinweis_thenStehtKeineZeileUStIdNrUnterDerAnschrift() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(vorlageDaten());
+
+    // Then
+    assertThat(inhalte(elemente)).noneMatch(inhalt -> inhalt.startsWith("USt-IdNr.:"));
   }
 }
