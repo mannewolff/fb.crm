@@ -9,15 +9,40 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.eigeneangaben.domain.EigeneAngaben;
+import org.mwolff.fbcrm.firma.domain.Firma;
 import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Was die eigenen Angaben fuer eine Rechnung tragen muessen (Plan #461, E17) — und ebenso ihre
  * festgeschriebene Kopie, der Absender einer Stornorechnung (Plan #514, E5).
+ *
+ * <p>Beim Grund „Geschaeftskunde im EU-Ausland" kommen beide USt-IdNr. hinzu, die eigene und die
+ * des Kunden (Plan #544, E9; #542, Kriterium 4); die anderen Gruende aendern nichts.
  */
 class BelegpflichtangabenTest {
+
+  /** Die USt-IdNr. eines Kunden in Frankreich. */
+  private static final String KUNDEN_UST_ID = "FR12345678901";
+
+  /** Die Firma mit vollstaendiger Anschrift und der angegebenen USt-IdNr. */
+  private static Firma firmaMitUstId(final @Nullable String umsatzsteuerId) {
+    final Firma ohne = Rechnungsdoppel.firma();
+    return new Firma(
+        ohne.id(),
+        ohne.name(),
+        ohne.anschrift(),
+        ohne.steuernummer(),
+        umsatzsteuerId,
+        ohne.aktiv(),
+        ohne.createdAt(),
+        ohne.updatedAt(),
+        ohne.version(),
+        ohne.geaendertVon());
+  }
 
   private static EigeneAngaben mitBank(
       final @Nullable String iban,
@@ -62,7 +87,7 @@ class BelegpflichtangabenTest {
     assertThatCode(
             () ->
                 Belegpflichtangaben.pruefe(
-                    Rechnungsdoppel.eigeneAngaben(), Rechnungsdoppel.firma()))
+                    Rechnungsdoppel.eigeneAngaben(), Rechnungsdoppel.firma(), null))
         .doesNotThrowAnyException();
   }
 
@@ -75,7 +100,7 @@ class BelegpflichtangabenTest {
     final PflichtangabenFehlen fehler =
         catchThrowableOfType(
             PflichtangabenFehlen.class,
-            () -> Belegpflichtangaben.pruefe(eigene, Rechnungsdoppel.firma()));
+            () -> Belegpflichtangaben.pruefe(eigene, Rechnungsdoppel.firma(), null));
 
     // Then
     assertThat(fehler.felder()).containsOnlyKeys("iban", "kontoinhaber");
@@ -93,7 +118,7 @@ class BelegpflichtangabenTest {
     final PflichtangabenFehlen fehler =
         catchThrowableOfType(
             PflichtangabenFehlen.class,
-            () -> Belegpflichtangaben.pruefe(eigene, Rechnungsdoppel.firma()));
+            () -> Belegpflichtangaben.pruefe(eigene, Rechnungsdoppel.firma(), null));
 
     // Then
     assertThat(fehler.felder()).containsOnlyKeys("kontoinhaber");
@@ -108,7 +133,7 @@ class BelegpflichtangabenTest {
     assertThatCode(
             () ->
                 Belegpflichtangaben.pruefe(
-                    mitSteuer(steuernummer, umsatzsteuerId), Rechnungsdoppel.firma()))
+                    mitSteuer(steuernummer, umsatzsteuerId), Rechnungsdoppel.firma(), null))
         .doesNotThrowAnyException();
   }
 
@@ -118,7 +143,171 @@ class BelegpflichtangabenTest {
     final PflichtangabenFehlen fehler =
         catchThrowableOfType(
             PflichtangabenFehlen.class,
-            () -> Belegpflichtangaben.pruefe(mitSteuer(null, null), Rechnungsdoppel.firma()));
+            () -> Belegpflichtangaben.pruefe(mitSteuer(null, null), Rechnungsdoppel.firma(), null));
+
+    // Then
+    assertThat(fehler.felder())
+        .containsOnlyKeys("steuernummer")
+        .containsEntry("steuernummer", List.of(Belegpflichtangaben.STEUERANGABE_FEHLT));
+  }
+
+  @Test
+  void pruefe_givenTheEuGrundWithBothUstIds_thenNothingIsThrown() {
+    assertThatCode(
+            () ->
+                Belegpflichtangaben.pruefe(
+                    Rechnungsdoppel.eigeneAngaben(),
+                    firmaMitUstId(KUNDEN_UST_ID),
+                    Steuerbefreiung.GESCHAEFTSKUNDE_EU))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void pruefe_givenTheEuGrundWithoutBothSteuerangaben_thenOnlyTheUmsatzsteuerIdIsNamed() {
+    // When — die Oder-Meldung unter steuernummer entfaellt beim EU-Grund (E9).
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class,
+            () ->
+                Belegpflichtangaben.pruefe(
+                    mitSteuer(null, null),
+                    firmaMitUstId(KUNDEN_UST_ID),
+                    Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+
+    // Then
+    assertThat(fehler.felder())
+        .containsOnlyKeys("umsatzsteuerId")
+        .containsEntry("umsatzsteuerId", List.of(Belegpflichtangaben.ANGABE_FEHLT));
+  }
+
+  @Test
+  void pruefe_givenTheEuGrundWithOnlyTheSteuernummer_thenTheUmsatzsteuerIdIsNamed() {
+    // When — die Steuernummer allein genuegt beim EU-Grund nicht (#542, Kriterium 4).
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class,
+            () ->
+                Belegpflichtangaben.pruefe(
+                    mitSteuer("75/123/45678", " "),
+                    firmaMitUstId(KUNDEN_UST_ID),
+                    Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+
+    // Then
+    assertThat(fehler.felder())
+        .containsOnlyKeys("umsatzsteuerId")
+        .containsEntry("umsatzsteuerId", List.of(Belegpflichtangaben.ANGABE_FEHLT));
+  }
+
+  @Test
+  void pruefe_givenTheEuGrundWithOnlyTheOwnUmsatzsteuerId_thenNothingIsThrown() {
+    assertThatCode(
+            () ->
+                Belegpflichtangaben.pruefe(
+                    mitSteuer(null, "DE123456789"),
+                    firmaMitUstId(KUNDEN_UST_ID),
+                    Steuerbefreiung.GESCHAEFTSKUNDE_EU))
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      value = {"NULL", "' '"},
+      nullValues = "NULL")
+  void pruefe_givenTheEuGrundWithoutTheUstIdOfTheKunde_thenFirmaUmsatzsteuerIdIsNamed(
+      final @Nullable String kundenUstId) {
+    // When
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class,
+            () ->
+                Belegpflichtangaben.pruefe(
+                    Rechnungsdoppel.eigeneAngaben(),
+                    firmaMitUstId(kundenUstId),
+                    Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+
+    // Then
+    assertThat(fehler.felder())
+        .containsOnlyKeys("firma.umsatzsteuerId")
+        .containsEntry("firma.umsatzsteuerId", List.of(Belegpflichtangaben.ANGABE_FEHLT));
+  }
+
+  @Test
+  void pruefe_givenTheEuGrundWithoutAnything_thenBothUstIdsAreNamedInTheOrderOfTheMask() {
+    // Given
+    final EigeneAngaben leer =
+        new EigeneAngaben(
+            null,
+            null,
+            new Anschrift(null, null, null, null),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null);
+    final Firma ohneAlles =
+        new Firma(
+            Long.valueOf(Rechnungsdoppel.FIRMA),
+            " ",
+            new Anschrift(null, null, null, "FR"),
+            null,
+            null,
+            true,
+            Rechnungsdoppel.ANGELEGT,
+            Rechnungsdoppel.ANGELEGT,
+            0L,
+            null);
+
+    // When
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class,
+            () -> Belegpflichtangaben.pruefe(leer, ohneAlles, Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+
+    // Then — die eigene USt-IdNr. steht, wo sonst die Oder-Meldung stand; die des Kunden zuletzt.
+    assertThat(fehler.felder().keySet())
+        .containsExactly(
+            "name",
+            "strasse",
+            "plz",
+            "ort",
+            "iban",
+            "kontoinhaber",
+            "umsatzsteuerId",
+            "firma.name",
+            "firma.strasse",
+            "firma.plz",
+            "firma.ort",
+            "firma.umsatzsteuerId");
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Steuerbefreiung.class,
+      names = {"AUSSERHALB_EU", "BILDUNGSLEISTUNG"})
+  void pruefe_givenAnotherGrundWithOnlyTheSteuernummerAndNoKundenUstId_thenNothingIsThrown(
+      final Steuerbefreiung grund) {
+    assertThatCode(
+            () ->
+                Belegpflichtangaben.pruefe(
+                    mitSteuer("75/123/45678", null), firmaMitUstId(null), grund))
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Steuerbefreiung.class,
+      names = {"AUSSERHALB_EU", "BILDUNGSLEISTUNG"})
+  void pruefe_givenAnotherGrundWithoutBothSteuerangaben_thenTheOderMeldungStays(
+      final Steuerbefreiung grund) {
+    // When
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class,
+            () -> Belegpflichtangaben.pruefe(mitSteuer(null, null), firmaMitUstId(null), grund));
 
     // Then
     assertThat(fehler.felder())
@@ -178,7 +367,7 @@ class BelegpflichtangabenTest {
     final PflichtangabenFehlen beiDenEigenen =
         catchThrowableOfType(
             PflichtangabenFehlen.class,
-            () -> Belegpflichtangaben.pruefe(eigene, Rechnungsdoppel.firma()));
+            () -> Belegpflichtangaben.pruefe(eigene, Rechnungsdoppel.firma(), null));
 
     // Then — dieselben Felder in derselben Reihenfolge mit denselben Meldungen; die Firma zaehlt
     // bei der Kopie nicht.

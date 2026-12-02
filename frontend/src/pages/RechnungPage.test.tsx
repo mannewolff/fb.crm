@@ -775,7 +775,8 @@ describe('RechnungPage — die Rechnung stellen (Kriterien 5 und 13, Issue #186)
   it('zeigt bei 422 ausserhalb des Umfangs den Grund des Servers (Plan #461, E18)', async () => {
     const nutzer = userEvent.setup();
     const grund =
-      'Diese Rechnung kann fb.crm nicht als E-Rechnung stellen: Der Kunde sitzt nicht in Deutschland.';
+      'Diese Rechnung kann fb.crm nicht als E-Rechnung stellen: Der Kunde sitzt nicht in Deutschland. ' +
+      'Für einen Kunden außerhalb Deutschlands unter „Mehrwertsteuer“ einen Grund wählen.';
     fetchNachPfad({
       [WEG]: json(200, GESPEICHERT),
       [WEG_STELLEN]: problem(422, grund),

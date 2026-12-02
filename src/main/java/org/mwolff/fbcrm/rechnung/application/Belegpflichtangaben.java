@@ -8,6 +8,7 @@ import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.eigeneangaben.domain.EigeneAngaben;
 import org.mwolff.fbcrm.firma.domain.Firma;
 import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Was auf einem Beleg stehen muss, bevor er hinausgehen darf (#160, Kriterium 13).
@@ -23,6 +24,13 @@ import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
  * <p><b>IBAN und Kontoinhaber</b> statt der bisherigen Bankverbindung als Freitext (Plan #461,
  * E17): Die E-Rechnung braucht die Bankverbindung in fester Form, und die Bankzeile entsteht aus
  * diesen Feldern. Die BIC darf fehlen.
+ *
+ * <p><b>Beim Grund „Geschaeftskunde im EU-Ausland"</b> sind beide USt-IdNr. Pflicht (Plan #544, E9;
+ * fachliche Quelle #542, Kriterium 4): die eigene unter {@code umsatzsteuerId}, die des Kunden
+ * unter {@code firma.umsatzsteuerId}. Die Steuernummer allein genuegt dann nicht, und die
+ * Oder-Meldung unter {@code steuernummer} entfaellt — zwei Eintraege, von denen einer die
+ * Steuernummer fuer genug erklaerte, widerspraechen sich. Ohne Grund und bei den anderen Gruenden
+ * bleibt alles, wie es ist. Ob eine Nummer echt ist, prueft fb.crm nicht.
  *
  * <p>Leer zaehlt wie fehlend. Die eigenen Angaben halten eine fehlende Angabe als {@code null}
  * (E9), die Firma einen Namen als Pflichtspalte; ein Name aus Leerzeichen ist dort trotzdem
@@ -51,9 +59,13 @@ final class Belegpflichtangaben {
    *
    * @param eigene die eigenen Angaben, wie sie jetzt gelten
    * @param firma die Firma, an die die Rechnung geht
+   * @param grund der Grund, ohne Mehrwertsteuer zu stellen, oder {@code null} fuer „Mit
+   *     Mehrwertsteuer"
    * @throws PflichtangabenFehlen wenn mindestens eine Pflichtangabe fehlt; die Ausnahme nennt alle
    */
-  static void pruefe(final EigeneAngaben eigene, final Firma firma) {
+  static void pruefe(
+      final EigeneAngaben eigene, final Firma firma, final @Nullable Steuerbefreiung grund) {
+    final boolean euGrund = grund == Steuerbefreiung.GESCHAEFTSKUNDE_EU;
     final Map<String, List<String>> fehlend = new LinkedHashMap<>();
     sammleEigene(
         fehlend,
@@ -62,12 +74,16 @@ final class Belegpflichtangaben {
         eigene.iban(),
         eigene.kontoinhaber(),
         eigene.steuernummer(),
-        eigene.umsatzsteuerId());
+        eigene.umsatzsteuerId(),
+        euGrund);
     final Anschrift ihre = firma.anschrift();
     sammle(fehlend, "firma.name", firma.name());
     sammle(fehlend, "firma.strasse", ihre.strasse());
     sammle(fehlend, "firma.plz", ihre.plz());
     sammle(fehlend, "firma.ort", ihre.ort());
+    if (euGrund) {
+      sammle(fehlend, "firma.umsatzsteuerId", firma.umsatzsteuerId());
+    }
     if (!fehlend.isEmpty()) {
       throw new PflichtangabenFehlen(fehlend);
     }
@@ -78,8 +94,8 @@ final class Belegpflichtangaben {
    * (Plan #514, E5).
    *
    * <p>Es zaehlen dieselben Angaben unter denselben Feldnamen und mit denselben Meldungen wie bei
-   * den eigenen Angaben in {@link #pruefe(EigeneAngaben, Firma)}; die Firma prueft diese Pruefung
-   * nicht.
+   * den eigenen Angaben in {@link #pruefe(EigeneAngaben, Firma, Steuerbefreiung)} ohne Grund; die
+   * Firma prueft diese Pruefung nicht.
    *
    * @param absender die Kopie der eigenen Angaben, wie sie auf dem Beleg stehen soll
    * @throws PflichtangabenFehlen wenn mindestens eine Pflichtangabe fehlt; die Ausnahme nennt alle
@@ -93,13 +109,17 @@ final class Belegpflichtangaben {
         absender.iban(),
         absender.kontoinhaber(),
         absender.steuernummer(),
-        absender.umsatzsteuerId());
+        absender.umsatzsteuerId(),
+        false);
     if (!fehlend.isEmpty()) {
       throw new PflichtangabenFehlen(fehlend);
     }
   }
 
-  /* Die Pflichtangaben des Absenders — eine Stelle fuer die eigenen Angaben und ihre Kopie. */
+  /*
+   * Die Pflichtangaben des Absenders — eine Stelle fuer die eigenen Angaben und ihre Kopie. Mit
+   * Pflicht zur USt-IdNr. steht ihre Meldung dort, wo sonst die Oder-Meldung stuende (E9).
+   */
   private static void sammleEigene(
       final Map<String, List<String>> fehlend,
       final @Nullable String name,
@@ -107,14 +127,17 @@ final class Belegpflichtangaben {
       final @Nullable String iban,
       final @Nullable String kontoinhaber,
       final @Nullable String steuernummer,
-      final @Nullable String umsatzsteuerId) {
+      final @Nullable String umsatzsteuerId,
+      final boolean umsatzsteuerIdPflicht) {
     sammle(fehlend, "name", name);
     sammle(fehlend, "strasse", anschrift.strasse());
     sammle(fehlend, "plz", anschrift.plz());
     sammle(fehlend, "ort", anschrift.ort());
     sammle(fehlend, "iban", iban);
     sammle(fehlend, "kontoinhaber", kontoinhaber);
-    if (fehlt(steuernummer) && fehlt(umsatzsteuerId)) {
+    if (umsatzsteuerIdPflicht) {
+      sammle(fehlend, "umsatzsteuerId", umsatzsteuerId);
+    } else if (fehlt(steuernummer) && fehlt(umsatzsteuerId)) {
       fehlend.put("steuernummer", List.of(STEUERANGABE_FEHLT));
     }
   }

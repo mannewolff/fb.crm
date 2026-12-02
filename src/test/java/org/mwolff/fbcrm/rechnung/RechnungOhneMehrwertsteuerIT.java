@@ -1,0 +1,360 @@
+package org.mwolff.fbcrm.rechnung;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.Nullable;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.mwolff.fbcrm.AbstractIntegrationTest;
+import org.mwolff.fbcrm.Stand;
+import org.mwolff.fbcrm.angebot.web.AngebotResponse;
+import org.mwolff.fbcrm.auth.Anmeldung;
+import org.mwolff.fbcrm.auth.Konten;
+import org.mwolff.fbcrm.auth.domain.AccountRepository;
+import org.mwolff.fbcrm.auth.domain.SecretHasher;
+import org.mwolff.fbcrm.common.Geschaeftszone;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
+import org.mwolff.fbcrm.rechnung.web.RechnungResponse;
+import org.mwolff.fbcrm.rechnung.web.RechnungseinstellungenResponse;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/**
+ * Das Stellen einer Rechnung ohne Mehrwertsteuer ueber HTTP, gegen eine echte PostgreSQL- und
+ * MinIO-Instanz (fachliche Quelle #542, Kriterien 4, 5 und 12; Plan #544, E5, E6, E8, E9).
+ *
+ * <p>Je Szenario des Fachplans eine Methode. Gewaehlt wird der Grund wie in der Maske: als Feld
+ * {@code steuerbefreiung} im {@code PUT} des Entwurfs (Issue #546). Die Meldung zum unpassenden
+ * Land wird woertlich geprueft — sie bindet den Namen des Grundes aus {@link Steuerbefreiung} an
+ * den Wortlaut aus Kriterium 5 (E6).
+ */
+class RechnungOhneMehrwertsteuerIT extends AbstractIntegrationTest {
+
+  private static final String MAIL = "manne@example.org";
+  private static final Instant ANGELEGT = Instant.parse("2026-09-01T08:00:00Z");
+
+  private static final String FIRMENNAME = "Adler AG";
+  private static final String EIGENER_NAME = "Manfred Wolff";
+  private static final String STUNDENSATZ = "100.00";
+  private static final String ZEITRAUM = "September 2026";
+
+  private final TestRestTemplate rest;
+  private final AccountRepository accounts;
+  private final SecretHasher hasher;
+  private final JdbcTemplate jdbc;
+
+  /**
+   * Das Rechnungsdatum; der heutige Tag, damit die Maske den Zaehler des laufenden Jahres zeigt.
+   */
+  private final LocalDate heute = LocalDate.now(Geschaeftszone.ZONE);
+
+  private HttpHeaders sitzung = new HttpHeaders();
+
+  @Autowired
+  RechnungOhneMehrwertsteuerIT(
+      final TestRestTemplate rest,
+      final AccountRepository accounts,
+      final SecretHasher hasher,
+      final JdbcTemplate jdbc) {
+    this.rest = rest;
+    this.accounts = accounts;
+    this.hasher = hasher;
+    this.jdbc = jdbc;
+  }
+
+  @BeforeEach
+  void leereDenBestandUndMeldeAn() {
+    jdbc.execute(
+        "TRUNCATE rechnung_position, rechnung, angebot_position, angebot, ansprechpartner, firma"
+            + " RESTART IDENTITY CASCADE");
+    jdbc.execute("DELETE FROM rechnung_nummernkreis");
+    jdbc.execute("DELETE FROM rechnung_einstellungen");
+    jdbc.execute("INSERT INTO rechnung_einstellungen DEFAULT VALUES");
+    jdbc.execute("DELETE FROM briefbogen");
+    jdbc.execute("INSERT INTO briefbogen DEFAULT VALUES");
+    leereKonten(jdbc);
+    accounts.save(Konten.neu(MAIL, ANGELEGT));
+    sitzung = Anmeldung.perCode(rest, jdbc, hasher, MAIL);
+    eigeneAngabenSetzen();
+  }
+
+  @Test
+  @DisplayName("Szenario: Die USt-IdNr. des Kunden fehlt")
+  void szenario_DieUstIdNrDesKundenFehlt() {
+    // Angenommen ein Kunde mit Land Frankreich ohne USt-IdNr.
+    final long firmaId = firmaAnlegen("FR", null);
+    final long angebotId = bestelltesAngebot(firmaId, "80.00");
+
+    // Wenn ich am Entwurf „Ohne: Geschäftskunde im EU-Ausland" wähle und die Rechnung stellen will
+    final RechnungResponse entwurf =
+        entwurfUeber(angebotId, "80.00", Steuerbefreiung.GESCHAEFTSKUNDE_EU);
+    final ResponseEntity<String> antwort = stelle(entwurf.id());
+
+    // Dann nennt fb.crm die USt-IdNr. des Kunden unter „Für das Stellen fehlen noch Angaben:"
+    assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(antwort.getBody()).contains("\"fieldErrors\"").contains("\"firma.umsatzsteuerId\"");
+
+    // Und die Rechnung bleibt ein Entwurf — ohne Nummer, und der Zaehler steht.
+    final RechnungResponse danach = lese(entwurf.id());
+    assertThat(danach.zustand()).isEqualTo(Rechnungszustand.ENTWURF);
+    assertThat(danach.nummer()).isNull();
+    assertThat(naechsteNummer()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Szenario: Der Grund passt nicht zum Land")
+  void szenario_DerGrundPasstNichtZumLand() {
+    // Angenommen ein Kunde mit Land Schweiz
+    final long firmaId = firmaAnlegen("CH", "CHE-123.456.789");
+    final long angebotId = bestelltesAngebot(firmaId, "80.00");
+
+    // Wenn ich am Entwurf „Ohne: Geschäftskunde im EU-Ausland" wähle und die Rechnung stellen will
+    final RechnungResponse entwurf =
+        entwurfUeber(angebotId, "80.00", Steuerbefreiung.GESCHAEFTSKUNDE_EU);
+    final ResponseEntity<String> antwort = stelle(entwurf.id());
+
+    // Dann weist fb.crm das Stellen ab und nennt, dass der Grund nicht zum Land des Kunden passt
+    assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(antwort.getBody())
+        .contains(
+            "\"detail\":\"Der Grund „Geschäftskunde im EU-Ausland“ passt nicht zum Land des"
+                + " Kunden (Schweiz).\"");
+
+    // Und die Rechnung bleibt ein Entwurf
+    final RechnungResponse danach = lese(entwurf.id());
+    assertThat(danach.zustand()).isEqualTo(Rechnungszustand.ENTWURF);
+    assertThat(danach.nummer()).isNull();
+    assertThat(naechsteNummer()).isEqualTo(1);
+  }
+
+  @Test
+  @DisplayName("Szenario: Beratung für dieselbe Bildungseinrichtung")
+  void szenario_BeratungFuerDieselbeBildungseinrichtung() {
+    // Angenommen dieselbe Bildungseinrichtung hat schon eine Rechnung mit dem Grund „Steuerfreie
+    // Bildungsleistung" bekommen
+    final long firmaId = firmaAnlegen("DE", null);
+    final long angebotId = bestelltesAngebot(firmaId, "160.00");
+    final RechnungResponse erste =
+        gestellt(entwurfUeber(angebotId, "80.00", Steuerbefreiung.BILDUNGSLEISTUNG).id());
+    assertThat(erste.steuersatz()).isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(erste.steuerhinweis()).isEqualTo(Steuerbefreiung.BILDUNGSLEISTUNG.hinweis());
+
+    // Wenn ich eine weitere Rechnung an sie anlege, die Vorgabe „Mit Mehrwertsteuer" stehen lasse
+    // und sie stelle
+    final RechnungResponse zweite = gestellt(entwurfUeber(angebotId, "80.00", null).id());
+
+    // Dann wird sie wie bisher mit Mehrwertsteuer gestellt und trägt keinen Hinweis
+    assertThat(zweite.zustand()).isEqualTo(Rechnungszustand.GESTELLT);
+    assertThat(zweite.steuerbefreiung()).isNull();
+    assertThat(zweite.steuersatz()).isEqualByComparingTo(einstellungssatz());
+    assertThat(zweite.steuersatz()).isEqualByComparingTo("19.00");
+    assertThat(zweite.steuerhinweis()).isNull();
+  }
+
+  private <T> ResponseEntity<T> ruf(
+      final String pfad,
+      final HttpMethod methode,
+      final @Nullable Object rumpf,
+      final Class<T> typ) {
+    return rest.exchange(pfad, methode, new HttpEntity<>(rumpf, sitzung), typ);
+  }
+
+  /** Ein schreibender Weg an einer Zeile, auf ihrem aktuellen Stand (Plan #415, E2, E3). */
+  private <T> ResponseEntity<T> rufAufStand(
+      final String pfad,
+      final HttpMethod methode,
+      final @Nullable Object rumpf,
+      final Class<T> typ,
+      final String tabelle,
+      final long id) {
+    return rest.exchange(
+        pfad, methode, new HttpEntity<>(rumpf, Stand.aktuell(sitzung, jdbc, tabelle, id)), typ);
+  }
+
+  /** Vollstaendige eigene Angaben mit Steuernummer und eigener USt-IdNr. */
+  private void eigeneAngabenSetzen() {
+    final Map<String, Object> rumpf = new LinkedHashMap<>();
+    rumpf.put("name", EIGENER_NAME);
+    rumpf.put("berufsbezeichnung", "Softwarearchitekt");
+    rumpf.put("strasse", "Am Deich 2");
+    rumpf.put("plz", "28199");
+    rumpf.put("ort", "Bremen");
+    rumpf.put("land", "DE");
+    rumpf.put("email", "post@example.org");
+    rumpf.put("telefon", "0421 123456");
+    rumpf.put("webadresse", "https://example.org");
+    rumpf.put("steuernummer", "75/123/45678");
+    rumpf.put("umsatzsteuerId", "DE123456789");
+    rumpf.put("iban", "DE02120300000000202051");
+    rumpf.put("bic", "BYLADEM1001");
+    rumpf.put("kontoinhaber", EIGENER_NAME);
+    assertThat(
+            rufAufStand(
+                    "/api/eigene-angaben",
+                    HttpMethod.PUT,
+                    rumpf,
+                    String.class,
+                    "eigene_angaben",
+                    1L)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+  }
+
+  /** Die Firma mit vollstaendiger Anschrift im angegebenen Land. */
+  private long firmaAnlegen(final String land, final @Nullable String umsatzsteuerId) {
+    final Map<String, Object> rumpf = new LinkedHashMap<>();
+    rumpf.put("name", FIRMENNAME);
+    rumpf.put("strasse", "Hauptstrasse 1");
+    rumpf.put("plz", "1000");
+    rumpf.put("ort", "Hauptort");
+    rumpf.put("land", land);
+    rumpf.put("steuernummer", null);
+    rumpf.put("umsatzsteuerId", umsatzsteuerId);
+    assertThat(ruf("/api/firmen", HttpMethod.POST, rumpf, String.class).getStatusCode())
+        .isEqualTo(HttpStatus.CREATED);
+    return Objects.requireNonNull(
+            jdbc.queryForObject("SELECT id FROM firma WHERE name = ?", Long.class, FIRMENNAME))
+        .longValue();
+  }
+
+  /** Ein bestelltes Angebot mit einer Position ueber die angegebene Menge Beratung. */
+  private long bestelltesAngebot(final long firmaId, final String menge) {
+    final long angebotId =
+        Objects.requireNonNull(
+                ruf(
+                        "/api/firmen/" + firmaId + "/angebote",
+                        HttpMethod.POST,
+                        Map.of("titel", "Seminarreihe"),
+                        AngebotResponse.class)
+                    .getBody())
+            .id();
+    final Map<String, Object> position = new LinkedHashMap<>();
+    position.put("id", null);
+    position.put("bezeichnung", "Beratung");
+    position.put("abrechnungsmodus", "AUFWAND");
+    position.put("menge", menge);
+    position.put("einheit", "STUNDE");
+    position.put("einzelpreis", STUNDENSATZ);
+    final Map<String, Object> rumpf = new LinkedHashMap<>();
+    rumpf.put("angebotDatum", heute.toString());
+    rumpf.put("titel", "Seminarreihe");
+    rumpf.put("ansprechpartnerId", null);
+    rumpf.put("beschreibung", "Beratung der Bildungseinrichtung");
+    rumpf.put("positionen", List.of(position));
+    rufAufStand(
+        "/api/angebote/" + angebotId,
+        HttpMethod.PUT,
+        rumpf,
+        AngebotResponse.class,
+        "angebot",
+        angebotId);
+    for (int schritt = 0; schritt < 2; schritt++) {
+      rufAufStand(
+          "/api/angebote/" + angebotId + "/status/weiter",
+          HttpMethod.POST,
+          null,
+          String.class,
+          "angebot",
+          angebotId);
+    }
+    return angebotId;
+  }
+
+  /** Ein Entwurf zum Angebot, auf die Menge gesetzt und mit der Wahl der Mehrwertsteuer. */
+  private RechnungResponse entwurfUeber(
+      final long angebotId, final String menge, final @Nullable Steuerbefreiung grund) {
+    final RechnungResponse neu =
+        Objects.requireNonNull(
+            ruf(
+                    "/api/angebote/" + angebotId + "/rechnungen",
+                    HttpMethod.POST,
+                    null,
+                    RechnungResponse.class)
+                .getBody());
+    final Map<String, Object> position = new LinkedHashMap<>();
+    position.put("angebotPositionId", Long.valueOf(neu.zeilen().getFirst().angebotPositionId()));
+    position.put("bezeichnung", "Beratung");
+    position.put("menge", menge);
+    final Map<String, Object> rumpf = new LinkedHashMap<>();
+    rumpf.put("rechnungDatum", heute.toString());
+    rumpf.put("leistungszeitraum", ZEITRAUM);
+    rumpf.put("positionen", List.of(position));
+    rumpf.put("steuerbefreiung", grund == null ? null : grund.name());
+    final ResponseEntity<RechnungResponse> antwort =
+        rufAufStand(
+            "/api/rechnungen/" + neu.id(),
+            HttpMethod.PUT,
+            rumpf,
+            RechnungResponse.class,
+            "rechnung",
+            neu.id());
+    assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.OK);
+    final RechnungResponse entwurf = Objects.requireNonNull(antwort.getBody());
+    assertThat(entwurf.steuerbefreiung()).isEqualTo(grund);
+    return entwurf;
+  }
+
+  private ResponseEntity<String> stelle(final long rechnungId) {
+    return rufAufStand(
+        "/api/rechnungen/" + rechnungId + "/stellen",
+        HttpMethod.POST,
+        null,
+        String.class,
+        "rechnung",
+        rechnungId);
+  }
+
+  private RechnungResponse gestellt(final long rechnungId) {
+    final ResponseEntity<RechnungResponse> antwort =
+        rufAufStand(
+            "/api/rechnungen/" + rechnungId + "/stellen",
+            HttpMethod.POST,
+            null,
+            RechnungResponse.class,
+            "rechnung",
+            rechnungId);
+    assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.OK);
+    return Objects.requireNonNull(antwort.getBody());
+  }
+
+  private RechnungResponse lese(final long rechnungId) {
+    return Objects.requireNonNull(
+        ruf("/api/rechnungen/" + rechnungId, HttpMethod.GET, null, RechnungResponse.class)
+            .getBody());
+  }
+
+  private RechnungseinstellungenResponse einstellungen() {
+    return Objects.requireNonNull(
+        ruf(
+                "/api/rechnung/einstellungen",
+                HttpMethod.GET,
+                null,
+                RechnungseinstellungenResponse.class)
+            .getBody());
+  }
+
+  /** Der Satz der Rechnungseinstellungen, wie ihn deren Maske zeigt. */
+  private BigDecimal einstellungssatz() {
+    return einstellungen().steuersatz();
+  }
+
+  /** Die naechste laufende Nummer, wie die Maske der Einstellungen sie zeigt. */
+  private int naechsteNummer() {
+    return einstellungen().naechsteNummer();
+  }
+}

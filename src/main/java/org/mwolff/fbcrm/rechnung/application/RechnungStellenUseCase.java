@@ -4,6 +4,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.angebot.application.AngebotNichtGefunden;
 import org.mwolff.fbcrm.angebot.domain.Angebot;
 import org.mwolff.fbcrm.angebot.domain.AngebotRepository;
@@ -29,6 +30,7 @@ import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -52,11 +54,14 @@ import org.springframework.transaction.annotation.Transactional;
  *       und das Angebot gelten, wie sie im Augenblick des Stellens sind, und weisen nicht ab.
  *   <li><b>Abgewiesen wird vor dem Zug aus dem Nummernkreis.</b> Ein veralteter Stand, eine
  *       unbekannte Rechnung, eine schon gestellte, ein Entwurf ohne Position, eine Rechnung
- *       ausserhalb des Umfangs ({@link RechnungAusserhalbDesUmfangs}: Kunde nicht in Deutschland
- *       oder Steuersatz 0 %; Plan #461, E18) und fehlende Pflichtangaben — all das kostet keine
- *       Nummer, auch wenn ein Ruecklauf sie ohnehin wieder freigaebe. Der Umfang kommt vor den
- *       Pflichtangaben: Wer im Ausland abrechnet, soll nicht erst Angaben nachtragen und dann
- *       trotzdem abgewiesen werden.
+ *       ausserhalb des Umfangs und fehlende Pflichtangaben — all das kostet keine Nummer, auch wenn
+ *       ein Ruecklauf sie ohnehin wieder freigaebe (Plan #544, E8: Stand, Zustand, Positionen,
+ *       Umfang, Pflichtangaben). Den Umfang bestimmt die Wahl am Entwurf: Ohne Grund weist {@link
+ *       RechnungAusserhalbDesUmfangs} einen Kunden ausserhalb Deutschlands oder den Steuersatz 0 %
+ *       ab (Plan #461, E18); mit Grund weist {@link SteuergrundPasstNichtZumLand} einen Grund ab,
+ *       der nicht zum Land des Kunden passt, und der Satz der Einstellungen spielt keine Rolle. Der
+ *       Umfang kommt vor den Pflichtangaben: Wer am falschen Land scheitert, soll nicht erst
+ *       Angaben nachtragen und dann trotzdem abgewiesen werden (#542, Kriterium 5).
  *   <li><b>Erst die gestellte Rechnung, dann ihr Dokument.</b> Entstuende das Dokument vorher,
  *       muesste die Nummer danach geschrieben werden, und ein fehlgeschlagener Druck risse eine
  *       Luecke in den Nummernkreis. So liegt im schlechten Fall ein Objekt ohne Rechnung im
@@ -161,8 +166,9 @@ public class RechnungStellenUseCase {
    * @throws RechnungOhnePosition wenn der Entwurf keine Position traegt
    * @throws AngebotNichtGefunden wenn es das Angebot der Rechnung nicht gibt
    * @throws FirmaNichtGefunden wenn es die Firma des Angebots nicht gibt
-   * @throws RechnungAusserhalbDesUmfangs wenn der Kunde nicht in Deutschland sitzt oder der
-   *     Steuersatz 0 % betraegt
+   * @throws RechnungAusserhalbDesUmfangs wenn der Entwurf mit Mehrwertsteuer gestellt werden soll
+   *     und der Kunde nicht in Deutschland sitzt oder der Steuersatz 0 % betraegt
+   * @throws SteuergrundPasstNichtZumLand wenn der gewaehlte Grund nicht zum Land des Kunden passt
    * @throws PflichtangabenFehlen wenn eine Angabe fehlt, die auf einem Beleg stehen muss
    * @throws RechnungsnummerSchonVergeben wenn die gezogene Nummer schon eine Rechnung traegt, auch
    *     eine nachgetragene
@@ -182,8 +188,8 @@ public class RechnungStellenUseCase {
     final Firma firma = firmen.findById(angebot.firmaId()).orElseThrow(FirmaNichtGefunden::new);
     final Rechnungseinstellungen satz = einstellungen.lies();
     final EigeneAngaben eigene = eigeneAngaben.lies();
-    pruefeUmfang(firma, satz);
-    Belegpflichtangaben.pruefe(eigene, firma);
+    pruefeUmfang(entwurf.steuerbefreiung(), firma, satz);
+    Belegpflichtangaben.pruefe(eigene, firma, entwurf.steuerbefreiung());
 
     final Rechnung festgeschrieben = schreibeFest(entwurf, satz, eigene, firma, konto);
     final Rechnung gestellt = mitDokument(festgeschrieben);
@@ -192,11 +198,21 @@ public class RechnungStellenUseCase {
   }
 
   /*
-   * fb.crm stellt E-Rechnungen nur im Inland mit einem Steuersatz ueber 0 % (#460, Kriterium 13;
-   * Plan #461, E18). Ein gewoehnliches Dokument als Ersatz gibt es nicht.
+   * Mit Mehrwertsteuer stellt fb.crm E-Rechnungen nur im Inland mit einem Steuersatz ueber 0 %
+   * (#460, Kriterium 13; Plan #461, E18). Ein gewoehnliches Dokument als Ersatz gibt es nicht. Mit
+   * Grund zaehlt allein, ob er zum Land des Kunden passt (Plan #544, E8); den Satz schreibt dann
+   * Rechnung.gestellt mit 0,00 fest, der Satz der Einstellungen spielt keine Rolle.
    */
-  private static void pruefeUmfang(final Firma firma, final Rechnungseinstellungen satz) {
-    if (!INLAND.equals(firma.anschrift().land())) {
+  private static void pruefeUmfang(
+      final @Nullable Steuerbefreiung grund, final Firma firma, final Rechnungseinstellungen satz) {
+    final @Nullable String land = firma.anschrift().land();
+    if (grund != null) {
+      if (land == null || !grund.passtZu(land)) {
+        throw new SteuergrundPasstNichtZumLand(grund, land);
+      }
+      return;
+    }
+    if (!INLAND.equals(land)) {
       throw new RechnungAusserhalbDesUmfangs(RechnungAusserhalbDesUmfangs.AUSLAND);
     }
     if (satz.steuersatz().signum() == 0) {
@@ -289,7 +305,8 @@ public class RechnungStellenUseCase {
 
   /*
    * Die Firma fuehrt das Land als Kuerzel. Gedruckt wird der deutsche Name, die E-Rechnung braucht
-   * das Kuerzel; die Kopie haelt beides (Plan #461, E10).
+   * das Kuerzel; die Kopie haelt beides (Plan #461, E10). Die USt-IdNr. des Kunden kommt immer mit,
+   * gleich ob mit oder ohne Grund (Plan #544, E5): Was gedruckt wird, entscheidet der Beleg.
    */
   private static Belegempfaenger empfaengerAus(final Firma firma) {
     final Anschrift anschrift = firma.anschrift();
@@ -301,7 +318,8 @@ public class RechnungStellenUseCase {
             anschrift.ort(),
             Laenderliste.name(anschrift.land())),
         null,
-        anschrift.land());
+        anschrift.land(),
+        firma.umsatzsteuerId());
   }
 
   /*

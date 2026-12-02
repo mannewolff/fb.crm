@@ -26,11 +26,13 @@ import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
 import org.assertj.core.api.InstanceOfAssertFactories;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
@@ -63,6 +65,7 @@ import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
@@ -431,7 +434,8 @@ class RechnungStellenUseCaseTest {
 
   @Test
   void stelle_givenAKundeOutsideDeutschland_thenOutOfScopeWithoutANummer() {
-    // Given — #460, Kriterium 13: fb.crm stellt E-Rechnungen nur im Inland.
+    // Given — „Mit Mehrwertsteuer" stellt fb.crm nur im Inland; die Meldung verweist auf die
+    // Auswahl (#542, Kriterium 6; Plan #544, E8).
     entwurfLiegt(entwurfUeber("80.00"));
     angabenSind(firmaIn("AT"), Rechnungsdoppel.eigeneAngaben());
 
@@ -440,7 +444,8 @@ class RechnungStellenUseCaseTest {
         .isInstanceOf(RechnungAusserhalbDesUmfangs.class)
         .hasMessage(
             "Diese Rechnung kann fb.crm nicht als E-Rechnung stellen: "
-                + "Der Kunde sitzt nicht in Deutschland.");
+                + "Der Kunde sitzt nicht in Deutschland. Für einen Kunden außerhalb Deutschlands"
+                + " unter „Mehrwertsteuer“ einen Grund wählen.");
     verifyNoInteractions(nummernkreis, rechnungsnummern, drucker, dokumente, briefboegen);
     verify(rechnungen, never()).saveAndFlush(any());
     verify(rechnungen, never()).save(any());
@@ -491,6 +496,11 @@ class RechnungStellenUseCaseTest {
 
   /** Die Firma mit vollstaendiger Anschrift in einem anderen Land. */
   private static Firma firmaIn(final String land) {
+    return firmaIn(land, null);
+  }
+
+  /** Die Firma mit vollstaendiger Anschrift in einem Land und mit der angegebenen USt-IdNr. */
+  private static Firma firmaIn(final String land, final @Nullable String umsatzsteuerId) {
     final Firma inland = Rechnungsdoppel.firma();
     final Anschrift anschrift = inland.anschrift();
     return new Firma(
@@ -498,12 +508,217 @@ class RechnungStellenUseCaseTest {
         inland.name(),
         new Anschrift(anschrift.strasse(), anschrift.plz(), anschrift.ort(), land),
         null,
-        null,
+        umsatzsteuerId,
         true,
         Rechnungsdoppel.ANGELEGT,
         Rechnungsdoppel.ANGELEGT,
         0L,
         null);
+  }
+
+  /** Der Entwurf ueber 80 Stunden mit dem gewaehlten Grund (Plan #544, E1). */
+  private static Rechnung entwurfMit(final Steuerbefreiung grund) {
+    final Rechnung ohne = entwurfUeber("80.00");
+    return ohne.geaendert(
+        ohne.rechnungDatum(), ohne.leistungszeitraum(), ohne.positionen(), grund, ohne.updatedAt());
+  }
+
+  /** Der Einstellungssatz, wie ihn die Maske der Rechnungseinstellungen fuehrt. */
+  private void einstellungssatzIst(final String steuersatz) {
+    when(einstellungen.lies())
+        .thenReturn(
+            new Rechnungseinstellungen(
+                new Nummernmuster(MUSTER_MIT_JAHR), new BigDecimal(steuersatz), ZAHLUNGSZIEL));
+  }
+
+  /** Grund und Land, die nicht zueinander passen (#542, Kriterien 5 und 16). */
+  private static Stream<Arguments> unpassendeGruende() {
+    return Stream.of(
+        Arguments.of(Steuerbefreiung.GESCHAEFTSKUNDE_EU, "DE", "Deutschland"),
+        Arguments.of(Steuerbefreiung.GESCHAEFTSKUNDE_EU, "CH", "Schweiz"),
+        Arguments.of(Steuerbefreiung.AUSSERHALB_EU, "FR", "Frankreich"),
+        Arguments.of(Steuerbefreiung.AUSSERHALB_EU, "DE", "Deutschland"),
+        Arguments.of(Steuerbefreiung.BILDUNGSLEISTUNG, "AT", "Österreich"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("unpassendeGruende")
+  void stelle_givenAGrundThatDoesNotFitTheLand_thenRejectedWithoutANummer(
+      final Steuerbefreiung grund, final String land, final String landName) {
+    // Given
+    entwurfLiegt(entwurfMit(grund));
+    angabenSind(firmaIn(land, "XX123"), Rechnungsdoppel.eigeneAngaben());
+
+    // When / Then — die Meldung nennt den Grund mit Namen und das Land (Plan #544, E8).
+    assertThatThrownBy(() -> useCase.stelle(ENTWURF, GELESEN, MANFRED))
+        .isInstanceOf(SteuergrundPasstNichtZumLand.class)
+        .hasMessage(
+            "Der Grund „"
+                + grund.anzeigename()
+                + "“ passt nicht zum Land des Kunden ("
+                + landName
+                + ").");
+    verifyNoInteractions(nummernkreis, rechnungsnummern, drucker, dokumente, briefboegen);
+    verify(rechnungen, never()).saveAndFlush(any());
+    verify(rechnungen, never()).save(any());
+    verify(angebote, never()).save(any());
+  }
+
+  @Test
+  void stelle_givenAGrundAndAKundeWithoutLand_thenRejectedWithoutANummer() {
+    // Given — ohne Land passt kein Grund, auch nicht „Kunde außerhalb der EU".
+    entwurfLiegt(entwurfMit(Steuerbefreiung.AUSSERHALB_EU));
+    final Firma ohneLand = firmaIn("CH");
+    angabenSind(
+        new Firma(
+            ohneLand.id(),
+            ohneLand.name(),
+            new Anschrift("Hauptstrasse 1", "28195", "Bremen", null),
+            null,
+            null,
+            true,
+            Rechnungsdoppel.ANGELEGT,
+            Rechnungsdoppel.ANGELEGT,
+            0L,
+            null),
+        Rechnungsdoppel.eigeneAngaben());
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.stelle(ENTWURF, GELESEN, MANFRED))
+        .isInstanceOf(SteuergrundPasstNichtZumLand.class);
+    verifyNoInteractions(nummernkreis);
+  }
+
+  @Test
+  void stelle_givenAGrundThatDoesNotFitTheLandAndMissingPflichtangaben_thenTheLandComesFirst() {
+    // Given — #542, Kriterium 5: die Landmeldung kommt vor der Liste fehlender Angaben.
+    entwurfLiegt(entwurfMit(Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+    angabenSind(firmaIn("CH"), OHNE_ANGABEN);
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.stelle(ENTWURF, GELESEN, MANFRED))
+        .isInstanceOf(SteuergrundPasstNichtZumLand.class);
+    verifyNoInteractions(nummernkreis);
+  }
+
+  @Test
+  void stelle_givenTheEuGrundWithoutTheUstIdOfTheKunde_thenItIsNamedWithoutANummer() {
+    // Given — #542, Kriterium 4.
+    entwurfLiegt(entwurfMit(Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+    angabenSind(firmaIn("FR"), Rechnungsdoppel.eigeneAngaben());
+
+    // When
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class, () -> useCase.stelle(ENTWURF, GELESEN, MANFRED));
+
+    // Then
+    assertThat(fehler.felder()).containsOnlyKeys("firma.umsatzsteuerId");
+    verifyNoInteractions(nummernkreis, rechnungsnummern, drucker, dokumente, briefboegen);
+    verify(rechnungen, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void stelle_givenTheEuGrundWithOnlyTheSteuernummer_thenTheOwnUmsatzsteuerIdIsNamed() {
+    // Given — beim EU-Grund genuegt die Steuernummer allein nicht (Plan #544, E9).
+    entwurfLiegt(entwurfMit(Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+    angabenSind(firmaIn("FR", "FR12345678901"), mitSteuerangaben("75/123/45678", null));
+
+    // When
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class, () -> useCase.stelle(ENTWURF, GELESEN, MANFRED));
+
+    // Then
+    assertThat(fehler.felder()).containsOnlyKeys("umsatzsteuerId");
+    verifyNoInteractions(nummernkreis);
+  }
+
+  /** Grund, Land und Einstellungssatz, mit denen ohne Mehrwertsteuer gestellt wird. */
+  private static Stream<Arguments> passendeGruende() {
+    return Stream.of(
+        Arguments.of(Steuerbefreiung.GESCHAEFTSKUNDE_EU, "FR", "19.00"),
+        Arguments.of(Steuerbefreiung.AUSSERHALB_EU, "CH", "19.00"),
+        Arguments.of(Steuerbefreiung.BILDUNGSLEISTUNG, "DE", "19.00"),
+        Arguments.of(Steuerbefreiung.BILDUNGSLEISTUNG, "DE", "0.00"),
+        Arguments.of(Steuerbefreiung.AUSSERHALB_EU, "US", "0.00"));
+  }
+
+  @ParameterizedTest
+  @MethodSource("passendeGruende")
+  void stelle_givenAFittingGrund_thenGestelltWithSatzZeroAndTheHinweisWhateverTheEinstellungen(
+      final Steuerbefreiung grund, final String land, final String einstellungssatz) {
+    // Given — mit Grund spielt der Satz der Einstellungen keine Rolle (Plan #544, E8).
+    entwurfLiegt(entwurfMit(grund));
+    angabenSind(firmaIn(land, "XX123"), Rechnungsdoppel.eigeneAngaben());
+    einstellungssatzIst(einstellungssatz);
+    when(nummernkreis.ziehe(anyInt())).thenReturn(1);
+    schreibenUndDruckenGelingen();
+    when(rechnungen.findByAngebot(Rechnungsdoppel.ANGEBOT))
+        .thenReturn(List.of(gestelltUeber("80.00")));
+
+    // When
+    useCase.stelle(ENTWURF, GELESEN, MANFRED);
+
+    // Then — Satz 0,00 und der Hinweis des Grundes sind festgeschrieben.
+    verify(rechnungen).saveAndFlush(festgeschrieben.capture());
+    assertThat(festgeschrieben.getValue())
+        .satisfies(
+            rechnung -> assertThat(rechnung.zustand()).isEqualTo(Rechnungszustand.GESTELLT),
+            rechnung -> assertThat(rechnung.nummer()).isEqualTo(NUMMER),
+            rechnung -> assertThat(rechnung.steuersatz()).isEqualByComparingTo(BigDecimal.ZERO),
+            rechnung -> assertThat(rechnung.steuerbefreiung()).isEqualTo(grund),
+            rechnung -> assertThat(rechnung.steuerhinweis()).isEqualTo(grund.hinweis()));
+  }
+
+  @Test
+  void stelle_givenTheEuGrund_thenTheEmpfaengerCarriesTheUstIdOfTheKunde() {
+    // Given
+    entwurfLiegt(entwurfMit(Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+    angabenSind(firmaIn("FR", "FR12345678901"), Rechnungsdoppel.eigeneAngaben());
+    nummerWirdGezogen(MUSTER_MIT_JAHR, 1);
+    schreibenUndDruckenGelingen();
+    when(rechnungen.findByAngebot(Rechnungsdoppel.ANGEBOT))
+        .thenReturn(List.of(gestelltUeber("80.00")));
+
+    // When
+    useCase.stelle(ENTWURF, GELESEN, MANFRED);
+
+    // Then — die Kopie haelt Anschrift, Land und USt-IdNr. des Kunden (#542, Kriterium 8).
+    verify(rechnungen).saveAndFlush(festgeschrieben.capture());
+    assertThat(festgeschrieben.getValue().empfaenger())
+        .isEqualTo(
+            new Belegempfaenger(
+                Rechnungsdoppel.FIRMENNAME,
+                new Anschrift("Hauptstrasse 1", "28195", "Bremen", "Frankreich"),
+                null,
+                "FR",
+                "FR12345678901"));
+  }
+
+  @Test
+  void stelle_withMehrwertsteuer_thenTheEmpfaengerCarriesTheUstIdOfTheKundeAsWell() {
+    // Given — kopiert wird immer, gedruckt nur beim EU-Grund (Plan #544, E5).
+    entwurfLiegt(entwurfUeber("80.00"));
+    angabenSind(firmaIn("DE", "DE987654321"), Rechnungsdoppel.eigeneAngaben());
+    nummerWirdGezogen(MUSTER_MIT_JAHR, 1);
+    schreibenUndDruckenGelingen();
+    when(rechnungen.findByAngebot(Rechnungsdoppel.ANGEBOT))
+        .thenReturn(List.of(gestelltUeber("80.00")));
+
+    // When
+    useCase.stelle(ENTWURF, GELESEN, MANFRED);
+
+    // Then
+    verify(rechnungen).saveAndFlush(festgeschrieben.capture());
+    assertThat(festgeschrieben.getValue())
+        .satisfies(
+            rechnung -> assertThat(rechnung.steuersatz()).isEqualByComparingTo(STEUERSATZ),
+            rechnung -> assertThat(rechnung.steuerhinweis()).isNull(),
+            rechnung ->
+                assertThat(rechnung.empfaenger())
+                    .extracting(Belegempfaenger::umsatzsteuerId)
+                    .isEqualTo("DE987654321"));
   }
 
   @Test
