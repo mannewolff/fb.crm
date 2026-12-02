@@ -1904,6 +1904,34 @@ describe('RechnungPage — ohne Mehrwertsteuer (#542, Kriterien 1 bis 4, 9, 13; 
     expect(gesendet).toMatchObject({ steuerbefreiung: null });
   });
 
+  it('behaelt den Grund eines steuerfreien Entwurfs, wenn nur ein anderes Feld geaendert wird (#560)', async () => {
+    // Der Server liest ein fehlendes oder leeres Feld als „Mit Mehrwertsteuer" (E13): Schickte die
+    // Seite die geladene Wahl nicht zurueck, machte schon ein neuer Leistungszeitraum den Entwurf
+    // wieder steuerpflichtig.
+    const nutzer = userEvent.setup();
+    let gesendet: unknown;
+    fetchNachPfad({
+      [WEG]: json(200, ENTWURF_EU),
+      [WEG_AENDERN]: (rumpf) => {
+        gesendet = alsJson(rumpf);
+        return json(200, { ...ENTWURF_EU, leistungszeitraum: 'November 2026', version: 5 })();
+      },
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await nutzer.clear(screen.getByLabelText(/^Leistungszeitraum/u));
+    await nutzer.type(screen.getByLabelText(/^Leistungszeitraum/u), 'November 2026');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(await screen.findByText('Gespeichert.')).toBeInTheDocument();
+    expect(gesendet).toMatchObject({
+      leistungszeitraum: 'November 2026',
+      steuerbefreiung: 'GESCHAEFTSKUNDE_EU',
+    });
+    expect(gewaehlt()).toHaveAccessibleName('Ohne: Geschäftskunde im EU-Ausland');
+  });
+
   it('nennt in der Rueckfrage beim Stellen den Nettobetrag als Gesamtbetrag (Kriterium 2)', async () => {
     const nutzer = userEvent.setup();
     fetchNachPfad({ [WEG]: json(200, ENTWURF_EU) });
