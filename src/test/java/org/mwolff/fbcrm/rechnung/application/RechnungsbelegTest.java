@@ -218,7 +218,8 @@ class RechnungsbelegTest {
             new Kaeufer(
                 "Adler AG",
                 new Anschrift("Hauptstrasse 1", "28195", "Bremen", "Deutschland"),
-                "DE"));
+                "DE",
+                null));
   }
 
   @Test
@@ -378,10 +379,15 @@ class RechnungsbelegTest {
 
   /** Eine Rechnung, die mit diesem Grund — oder ohne, bei {@code null} — gestellt ist. */
   private static Rechnung gestelltMit(final @Nullable Steuerbefreiung grund) {
+    return gestelltMit(grund, ABSENDER);
+  }
+
+  private static Rechnung gestelltMit(
+      final @Nullable Steuerbefreiung grund, final Belegabsender absender) {
     return Rechnungsdoppel.entwurf(2L, List.of(Rechnungsdoppel.beratung("80.00")))
         .geaendert(
             RECHNUNGSDATUM, null, List.of(Rechnungsdoppel.beratung("80.00")), grund, GESTELLT_AM)
-        .gestellt("0001-2026", SIEBEN, 14, EMPFAENGER_IN_OESTERREICH, ABSENDER, GESTELLT_AM);
+        .gestellt("0001-2026", SIEBEN, 14, EMPFAENGER_IN_OESTERREICH, absender, GESTELLT_AM);
   }
 
   @Test
@@ -428,5 +434,38 @@ class RechnungsbelegTest {
             beleg -> assertThat(beleg.steuerhinweis()).isEqualTo(grund.hinweis()),
             beleg -> assertThat(beleg.kundenUmsatzsteuerId()).isNull(),
             beleg -> assertThat(beleg.eigeneUmsatzsteuerIdBeimHinweis()).isNull());
+  }
+
+  @ParameterizedTest
+  @EnumSource(Steuerbefreiung.class)
+  void erechnungsdaten_givenAGrund_thenGrundHinweisAndTheKaeuferUstIdStandInIt(
+      final Steuerbefreiung grund) {
+    // When
+    final ERechnungsdaten daten =
+        Rechnungsbeleg.erechnungsdaten(gestelltMit(grund, ABSENDER_MIT_BANK), null);
+
+    // Then (E10) — welche Kategorie daraus wird, entscheidet der Schreiber.
+    assertThat(daten)
+        .satisfies(
+            beleg -> assertThat(beleg.steuerbefreiung()).isEqualTo(grund),
+            beleg -> assertThat(beleg.steuerhinweis()).isEqualTo(grund.hinweis()),
+            beleg -> assertThat(beleg.kaeufer().umsatzsteuerId()).isEqualTo("ATU12345678"),
+            beleg -> assertThat(beleg.steuersatz()).isEqualByComparingTo("0.00"),
+            beleg -> assertThat(beleg.steuer()).isEqualByComparingTo("0.00"),
+            beleg -> assertThat(beleg.brutto()).isEqualByComparingTo("8000.00"));
+  }
+
+  @Test
+  void erechnungsdaten_withoutGrund_thenNeitherGrundNorHinweis() {
+    // When
+    final ERechnungsdaten daten =
+        Rechnungsbeleg.erechnungsdaten(gestelltMit(null, ABSENDER_MIT_BANK), null);
+
+    // Then
+    assertThat(daten)
+        .satisfies(
+            beleg -> assertThat(beleg.steuerbefreiung()).isNull(),
+            beleg -> assertThat(beleg.steuerhinweis()).isNull(),
+            beleg -> assertThat(beleg.steuersatz()).isEqualByComparingTo(SIEBEN));
   }
 }

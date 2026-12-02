@@ -46,7 +46,9 @@ import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
  *
  * <p><b>Ohne Mehrwertsteuer</b> (Plan #544, E15) traegt der Beleg den Hinweis, den das Stellen
  * festgeschrieben hat. Beide USt-IdNrn. druckt er nur beim Grund „Geschäftskunde im EU-Ausland":
- * die des Kunden aus seiner Kopie, die eigene aus den Absenderangaben (#542, Kriterium 4).
+ * die des Kunden aus seiner Kopie, die eigene aus den Absenderangaben (#542, Kriterium 4). Die
+ * E-Rechnung bekommt Grund, Hinweis und die USt-IdNr. des Kunden immer mit; welche Steuerkategorie
+ * daraus wird und wo eine USt-IdNr. stehen darf, entscheidet ihr Schreiber (E10).
  */
 final class Rechnungsbeleg {
 
@@ -127,7 +129,9 @@ final class Rechnungsbeleg {
         gestellt.brutto(satz),
         bezug == null ? gestellt.rechnungDatum().plusDays(zahlungsziel) : null,
         bezug == null ? Belegschreibweisen.zahlungssatz(zahlungsziel) : null,
-        bezug);
+        bezug,
+        gestellt.steuerbefreiung(),
+        gestellt.steuerhinweis());
   }
 
   private static Verkaeufer verkaeufer(final Belegabsender absender) {
@@ -145,7 +149,8 @@ final class Rechnungsbeleg {
     return new Kaeufer(
         empfaenger.firma(),
         empfaenger.anschrift(),
-        Objects.requireNonNull(empfaenger.landKuerzel()));
+        Objects.requireNonNull(empfaenger.landKuerzel()),
+        empfaenger.umsatzsteuerId());
   }
 
   private static Position position(final Rechnungsposition position) {

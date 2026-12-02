@@ -19,6 +19,7 @@ import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Position;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Verkaeufer;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsschreiber;
 import org.mwolff.fbcrm.rechnung.application.Stornobezug;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.springframework.stereotype.Component;
 
 /**
@@ -47,6 +48,16 @@ import org.springframework.stereotype.Component;
  * negativem Zahlbetrag nicht. Mengen, Positionsbetraege, Summen und Steuer stehen negativ, der
  * Einzelpreis positiv, wie BR-27 es verlangt — das Vorzeichen bringen die Daten mit, hier wird
  * nichts negiert.
+ *
+ * <p><b>Ohne Mehrwertsteuer</b> (Plan #544, E10) traegt die Rechnung die Steuerkategorie ihres
+ * Grundes, im Kopf und in jeder Position: {@code AE} fuer den Geschaeftskunden im EU-Ausland,
+ * {@code O} fuer den Kunden ausserhalb der EU, {@code E} fuer die Bildungsleistung; ohne Grund
+ * bleibt es bei {@code S}. Der festgeschriebene Hinweis steht als Befreiungsgrund (BT-120), bei
+ * {@code AE} und {@code O} mit seinem Code (BT-121). Bei {@code O} steht kein Satz (BR-O-05,
+ * BR-O-06) und keine USt-IdNr. als {@code VA}, weder beim Verkaeufer noch beim Kaeufer (BR-O-02);
+ * die Kennung des Verkaeufers (BT-29) ist dann die Steuernummer oder, ohne sie, die eigene
+ * USt-IdNr. ohne Schema, damit BR-CO-26 haelt. Die USt-IdNr. des Kaeufers (BT-48) steht allein bei
+ * {@code AE}, wo BR-AE-02 sie verlangt.
  */
 /*
  * PMD.TooManyMethods: Jede Methode schreibt einen Abschnitt der Norm — Kopf, Position, Partei,
@@ -82,8 +93,8 @@ class CiiSchreiber implements ERechnungsschreiber {
   /** SEPA-Ueberweisung (BT-81, E8). */
   private static final String SEPA_UEBERWEISUNG = "58";
 
-  /** Normal besteuert (BT-151, BT-118). */
-  private static final String NORMALSATZ = "S";
+  /** Das Schema der Umsatzsteuer-Identifikationsnummer (BT-31, BT-48). */
+  private static final String UST_ID = "VA";
 
   private static final String UMSATZSTEUER = "VAT";
 
@@ -98,6 +109,39 @@ class CiiSchreiber implements ERechnungsschreiber {
   private static final DateTimeFormatter DATUM = DateTimeFormatter.BASIC_ISO_DATE;
 
   private static final int CENT = 2;
+
+  /**
+   * Die Steuerkategorie (BT-151, BT-118) mit dem Code des Befreiungsgrunds (BT-121) und der Angabe,
+   * ob ein Satz steht (Plan #544, E10).
+   */
+  private enum Steuerkategorie {
+    NORMALSATZ("S", null, true),
+    REVERSE_CHARGE("AE", "VATEX-EU-AE", true),
+    NICHT_STEUERBAR("O", "VATEX-EU-O", false),
+    STEUERFREI("E", null, true);
+
+    private final String code;
+    private final @Nullable String befreiungscode;
+    private final boolean mitSatz;
+
+    Steuerkategorie(
+        final String code, final @Nullable String befreiungscode, final boolean mitSatz) {
+      this.code = code;
+      this.befreiungscode = befreiungscode;
+      this.mitSatz = mitSatz;
+    }
+
+    static Steuerkategorie zu(final @Nullable Steuerbefreiung grund) {
+      if (grund == null) {
+        return NORMALSATZ;
+      }
+      return switch (grund) {
+        case GESCHAEFTSKUNDE_EU -> REVERSE_CHARGE;
+        case AUSSERHALB_EU -> NICHT_STEUERBAR;
+        case BILDUNGSLEISTUNG -> STEUERFREI;
+      };
+    }
+  }
 
   /*
    * Ausgenommen ist allein dieser Rahmen, nicht die Arbeit darin: Der XMLStreamException-Zweig ist
@@ -131,13 +175,14 @@ class CiiSchreiber implements ERechnungsschreiber {
     xml.writeNamespace("qdt", QDT);
     kontext(xml);
     kopf(xml, daten);
+    final Steuerkategorie kategorie = Steuerkategorie.zu(daten.steuerbefreiung());
     xml.writeStartElement("rsm", "SupplyChainTradeTransaction", RSM);
     for (int i = 0; i < daten.positionen().size(); i++) {
-      position(xml, i + 1, daten.positionen().get(i), daten.steuersatz());
+      position(xml, i + 1, daten.positionen().get(i), kategorie, daten.steuersatz());
     }
-    vereinbarung(xml, daten.verkaeufer(), daten.kaeufer());
+    vereinbarung(xml, daten.verkaeufer(), daten.kaeufer(), kategorie);
     xml.writeEmptyElement("ram", "ApplicableHeaderTradeDelivery", RAM);
-    abrechnung(xml, daten);
+    abrechnung(xml, daten, kategorie);
     xml.writeEndElement();
     xml.writeEndElement();
     return text.toString().getBytes(StandardCharsets.UTF_8);
@@ -177,7 +222,11 @@ class CiiSchreiber implements ERechnungsschreiber {
   }
 
   private static void position(
-      final XMLStreamWriter xml, final int zeile, final Position position, final BigDecimal satz)
+      final XMLStreamWriter xml,
+      final int zeile,
+      final Position position,
+      final Steuerkategorie kategorie,
+      final BigDecimal satz)
       throws XMLStreamException {
     beginne(xml, "IncludedSupplyChainTradeLineItem");
     beginne(xml, "AssociatedDocumentLineDocument");
@@ -200,8 +249,8 @@ class CiiSchreiber implements ERechnungsschreiber {
     beginne(xml, "SpecifiedLineTradeSettlement");
     beginne(xml, "ApplicableTradeTax");
     element(xml, TYPE_CODE, UMSATZSTEUER);
-    element(xml, "CategoryCode", NORMALSATZ);
-    element(xml, "RateApplicablePercent", satz.toPlainString());
+    element(xml, "CategoryCode", kategorie.code);
+    satz(xml, kategorie, satz);
     xml.writeEndElement();
     beginne(xml, "SpecifiedTradeSettlementLineMonetarySummation");
     element(xml, "LineTotalAmount", betrag(position.betrag()));
@@ -219,22 +268,36 @@ class CiiSchreiber implements ERechnungsschreiber {
     };
   }
 
+  /**
+   * Verkaeufer und Kaeufer mit ihren Steuerkennungen. Steht die eigene USt-IdNr. nicht als {@code
+   * VA} — weil sie fehlt oder weil die Kategorie {@code O} sie verbietet —, traegt der Verkaeufer
+   * eine Kennung (BT-29): die Steuernummer, sonst die USt-IdNr. (BR-CO-26, E10).
+   */
   private static void vereinbarung(
-      final XMLStreamWriter xml, final Verkaeufer verkaeufer, final Kaeufer kaeufer)
+      final XMLStreamWriter xml,
+      final Verkaeufer verkaeufer,
+      final Kaeufer kaeufer,
+      final Steuerkategorie kategorie)
       throws XMLStreamException {
+    final boolean mitUstId = kategorie != Steuerkategorie.NICHT_STEUERBAR;
+    final @Nullable String eigeneUstId = mitUstId ? verkaeufer.umsatzsteuerId() : null;
     beginne(xml, "ApplicableHeaderTradeAgreement");
     beginne(xml, "SellerTradeParty");
-    if (verkaeufer.umsatzsteuerId() == null) {
-      wennVorhanden(xml, "ID", verkaeufer.steuernummer());
+    if (eigeneUstId == null) {
+      final @Nullable String steuernummer = verkaeufer.steuernummer();
+      wennVorhanden(xml, "ID", steuernummer == null ? verkaeufer.umsatzsteuerId() : steuernummer);
     }
     element(xml, "Name", verkaeufer.name());
     anschrift(xml, verkaeufer.anschrift(), DEUTSCHLAND);
-    steuerkennung(xml, "VA", verkaeufer.umsatzsteuerId());
+    steuerkennung(xml, UST_ID, eigeneUstId);
     steuerkennung(xml, "FC", verkaeufer.steuernummer());
     xml.writeEndElement();
     beginne(xml, "BuyerTradeParty");
     element(xml, "Name", kaeufer.name());
     anschrift(xml, kaeufer.anschrift(), kaeufer.landKuerzel());
+    if (kategorie == Steuerkategorie.REVERSE_CHARGE) {
+      steuerkennung(xml, UST_ID, kaeufer.umsatzsteuerId());
+    }
     xml.writeEndElement();
     xml.writeEndElement();
   }
@@ -263,7 +326,8 @@ class CiiSchreiber implements ERechnungsschreiber {
     }
   }
 
-  private static void abrechnung(final XMLStreamWriter xml, final ERechnungsdaten daten)
+  private static void abrechnung(
+      final XMLStreamWriter xml, final ERechnungsdaten daten, final Steuerkategorie kategorie)
       throws XMLStreamException {
     beginne(xml, "ApplicableHeaderTradeSettlement");
     element(xml, "InvoiceCurrencyCode", EURO);
@@ -271,9 +335,11 @@ class CiiSchreiber implements ERechnungsschreiber {
     beginne(xml, "ApplicableTradeTax");
     element(xml, "CalculatedAmount", betrag(daten.steuer()));
     element(xml, TYPE_CODE, UMSATZSTEUER);
+    wennVorhanden(xml, "ExemptionReason", daten.steuerhinweis());
     element(xml, "BasisAmount", betrag(daten.netto()));
-    element(xml, "CategoryCode", NORMALSATZ);
-    element(xml, "RateApplicablePercent", daten.steuersatz().toPlainString());
+    element(xml, "CategoryCode", kategorie.code);
+    wennVorhanden(xml, "ExemptionReasonCode", kategorie.befreiungscode);
+    satz(xml, kategorie, daten.steuersatz());
     xml.writeEndElement();
     zahlungsbedingung(xml, daten);
     summen(xml, daten);
@@ -298,6 +364,15 @@ class CiiSchreiber implements ERechnungsschreiber {
       zeitpunkt(xml, "DueDateDateTime", faelligkeit);
     }
     xml.writeEndElement();
+  }
+
+  /** Der Steuersatz, wie er ist; die Kategorie {@code O} traegt keinen (BR-O-05, BR-O-06). */
+  private static void satz(
+      final XMLStreamWriter xml, final Steuerkategorie kategorie, final BigDecimal satz)
+      throws XMLStreamException {
+    if (kategorie.mitSatz) {
+      element(xml, "RateApplicablePercent", satz.toPlainString());
+    }
   }
 
   /** Der Bezug auf die Ursprungsrechnung mit Nummer und Datum (BT-25, BT-26). */

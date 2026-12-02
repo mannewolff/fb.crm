@@ -2,6 +2,7 @@ package org.mwolff.fbcrm.rechnung;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -9,6 +10,10 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.pdmodel.common.filespecification.PDComplexFileSpecification;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -23,6 +28,7 @@ import org.mwolff.fbcrm.auth.domain.SecretHasher;
 import org.mwolff.fbcrm.common.Geschaeftszone;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
+import org.mwolff.fbcrm.rechnung.infrastructure.KositPruefung;
 import org.mwolff.fbcrm.rechnung.web.RechnungResponse;
 import org.mwolff.fbcrm.rechnung.web.RechnungseinstellungenResponse;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +48,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * {@code steuerbefreiung} im {@code PUT} des Entwurfs (Issue #546). Die Meldung zum unpassenden
  * Land wird woertlich geprueft — sie bindet den Namen des Grundes aus {@link Steuerbefreiung} an
  * den Wortlaut aus Kriterium 5 (E6).
+ *
+ * <p>Die Szenarien mit Hinweis auf dem Dokument (Plan #544, E10, E15; Kriterien 3, 4 und 7) lesen
+ * das heruntergeladene Dokument wie die Oberflaeche: den Text des PDF und die eingebettete {@code
+ * factur-x.xml}, die der Validator der KoSIT ohne Fehler bestehen muss.
  */
 class RechnungOhneMehrwertsteuerIT extends AbstractIntegrationTest {
 
@@ -164,6 +174,58 @@ class RechnungOhneMehrwertsteuerIT extends AbstractIntegrationTest {
     assertThat(zweite.steuersatz()).isEqualByComparingTo(einstellungssatz());
     assertThat(zweite.steuersatz()).isEqualByComparingTo("19.00");
     assertThat(zweite.steuerhinweis()).isNull();
+  }
+
+  @Test
+  @DisplayName("Szenario: Rechnung an einen Geschäftskunden in Österreich")
+  void szenario_RechnungAnEinenGeschaeftskundenInOesterreich() throws IOException {
+    // Angenommen ein Kunde mit Land Österreich und eingetragener USt-IdNr., und in den eigenen
+    // Angaben steht die eigene USt-IdNr.
+    final long firmaId = firmaAnlegen("AT", "ATU12345678");
+    final long angebotId = bestelltesAngebot(firmaId, "80.00");
+
+    // Wenn ich am Entwurf „Ohne: Geschäftskunde im EU-Ausland" wähle und die Rechnung stelle
+    final RechnungResponse rechnung =
+        gestellt(entwurfUeber(angebotId, "80.00", Steuerbefreiung.GESCHAEFTSKUNDE_EU).id());
+
+    // Dann bekommt die Rechnung ihre Nummer, weist keine Mehrwertsteuer aus und trägt den Hinweis
+    // „Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)"
+    assertThat(rechnung.zustand()).isEqualTo(Rechnungszustand.GESTELLT);
+    assertThat(rechnung.nummer()).isNotNull();
+    assertThat(rechnung.steuer()).isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(rechnung.brutto()).isEqualByComparingTo(rechnung.netto());
+    final byte[] pdf = heruntergeladen(rechnung.id());
+    final String text = text(pdf);
+    assertThat(text).contains("Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)");
+
+    // Und beide USt-IdNr. stehen auf dem Dokument
+    assertThat(text).contains("ATU12345678").contains("DE123456789");
+
+    // Und die E-Rechnung besteht die Prüfung der KoSIT ohne Fehler
+    assertThat(KositPruefung.fehler(facturX(pdf))).isEmpty();
+  }
+
+  @Test
+  @DisplayName("Szenario: Unterricht an einer Bildungseinrichtung")
+  void szenario_UnterrichtAnEinerBildungseinrichtung() throws IOException {
+    // Angenommen eine Bildungseinrichtung als Kunde in Deutschland
+    final long firmaId = firmaAnlegen("DE", null);
+    final long angebotId = bestelltesAngebot(firmaId, "80.00");
+
+    // Wenn ich am Entwurf „Ohne: Steuerfreie Bildungsleistung" wähle und die Rechnung stelle
+    final RechnungResponse rechnung =
+        gestellt(entwurfUeber(angebotId, "80.00", Steuerbefreiung.BILDUNGSLEISTUNG).id());
+
+    // Dann weist die Rechnung keine Mehrwertsteuer aus und trägt den Hinweis „Steuerfrei nach
+    // § 4 Nr. 21 UStG"
+    assertThat(rechnung.zustand()).isEqualTo(Rechnungszustand.GESTELLT);
+    assertThat(rechnung.steuer()).isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(rechnung.brutto()).isEqualByComparingTo(rechnung.netto());
+    final byte[] pdf = heruntergeladen(rechnung.id());
+    assertThat(text(pdf)).contains("Steuerfrei nach § 4 Nr. 21 UStG");
+
+    // Und die E-Rechnung besteht die Prüfung der KoSIT ohne Fehler
+    assertThat(KositPruefung.fehler(facturX(pdf))).isEmpty();
   }
 
   private <T> ResponseEntity<T> ruf(
@@ -356,5 +418,30 @@ class RechnungOhneMehrwertsteuerIT extends AbstractIntegrationTest {
   /** Die naechste laufende Nummer, wie die Maske der Einstellungen sie zeigt. */
   private int naechsteNummer() {
     return einstellungen().naechsteNummer();
+  }
+
+  /** Das Dokument der Rechnung, wie die Oberflaeche es herunterlaedt. */
+  private byte[] heruntergeladen(final long rechnungId) {
+    final ResponseEntity<byte[]> antwort =
+        ruf("/api/rechnungen/" + rechnungId + "/dokument", HttpMethod.GET, null, byte[].class);
+    assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.OK);
+    return Objects.requireNonNull(antwort.getBody());
+  }
+
+  /** Der Text des Dokuments, Zeilenumbrueche und Leerraum zu je einem Leerzeichen. */
+  private static String text(final byte[] pdf) throws IOException {
+    try (PDDocument dokument = Loader.loadPDF(pdf)) {
+      return new PDFTextStripper().getText(dokument).replaceAll("\\s+", " ");
+    }
+  }
+
+  /** Die eingebettete {@code factur-x.xml} des Dokuments. */
+  private static byte[] facturX(final byte[] pdf) throws IOException {
+    try (PDDocument dokument = Loader.loadPDF(pdf)) {
+      final Map<String, PDComplexFileSpecification> dateien =
+          dokument.getDocumentCatalog().getNames().getEmbeddedFiles().getNames();
+      assertThat(dateien).containsOnlyKeys("factur-x.xml");
+      return dateien.get("factur-x.xml").getEmbeddedFile().toByteArray();
+    }
   }
 }

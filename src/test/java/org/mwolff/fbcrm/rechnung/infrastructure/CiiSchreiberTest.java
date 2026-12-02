@@ -2,11 +2,15 @@ package org.mwolff.fbcrm.rechnung.infrastructure;
 
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung.AUSSERHALB_EU;
+import static org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung.BILDUNGSLEISTUNG;
+import static org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung.GESCHAEFTSKUNDE_EU;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
@@ -27,6 +31,7 @@ import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Kaeufer;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Position;
 import org.mwolff.fbcrm.rechnung.application.ERechnungsdaten.Verkaeufer;
 import org.mwolff.fbcrm.rechnung.application.Stornobezug;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.w3c.dom.Document;
 import org.xml.sax.SAXException;
 
@@ -43,6 +48,11 @@ import org.xml.sax.SAXException;
  * <p>Die Stornorechnung (Plan #514, E7, E8) erkennt der Schreiber allein am {@link Stornobezug}:
  * Sie traegt die Belegart 384, den Bezug auf die Ursprungsrechnung und keine Zahlungsbedingung,
  * ihre Mengen und Betraege stehen negativ, der Einzelpreis positiv.
+ *
+ * <p>Ohne Mehrwertsteuer (Plan #544, E10) traegt jede Rechnung die Steuerkategorie ihres Grundes:
+ * {@code AE}, {@code O} oder {@code E}. Der Validator prueft je Kategorie, bei {@code O} mit nur
+ * Steuernummer, nur USt-IdNr. und beiden, weil dort die USt-IdNr. nicht als {@code VA} stehen darf
+ * (BR-O-02) und trotzdem eine Kennung des Verkaeufers verlangt ist (BR-CO-26).
  */
 class CiiSchreiberTest {
 
@@ -55,7 +65,8 @@ class CiiSchreiberTest {
       new Kaeufer(
           "Müller & Söhne GmbH",
           new Anschrift("Hauptstraße 1", "20095", "Hamburg", "Deutschland"),
-          "DE");
+          "DE",
+          null);
 
   private static final Iban IBAN = Iban.aus("DE89 3704 0044 0532 0130 00");
 
@@ -99,6 +110,8 @@ class CiiSchreiberTest {
           new BigDecimal("3927.00"),
           DATUM.plusDays(14),
           "Bitte überweisen Sie den Betrag innerhalb von 14 Tagen",
+          null,
+          null,
           null);
 
   /** Nur mit Steuernummer, ohne BIC, ohne Leistungszeitraum, sofort faellig. */
@@ -123,6 +136,8 @@ class CiiSchreiberTest {
           new BigDecimal("1130.50"),
           DATUM,
           "Bitte überweisen Sie den Betrag sofort",
+          null,
+          null,
           null);
 
   /** Sieben Prozent und eine Menge mit Nachkommastellen; nur die USt-IdNr. */
@@ -153,6 +168,8 @@ class CiiSchreiberTest {
           new BigDecimal("642.00"),
           DATUM.plusDays(30),
           "Bitte überweisen Sie den Betrag innerhalb von 30 Tagen",
+          null,
+          null,
           null);
 
   /** Die Stornorechnung zu {@link #MIT_UST_ID}: dieselben Positionen mit Minus und ihr Bezug. */
@@ -188,7 +205,9 @@ class CiiSchreiberTest {
           new BigDecimal("-3927.00"),
           null,
           null,
-          new Stornobezug("R26-0042", DATUM));
+          new Stornobezug("R26-0042", DATUM),
+          null,
+          null);
 
   private static final String KOPF = "/rsm:CrossIndustryInvoice/rsm:ExchangedDocument/";
 
@@ -442,7 +461,8 @@ class CiiSchreiberTest {
     // Given — gedruckt steht „Österreich", in die XML gehoert das Kuerzel.
     final ERechnungsdaten nachWien =
         mitKaeufer(
-            new Kaeufer("Adler GmbH", new Anschrift("Ring 1", "1010", "Wien", "Österreich"), "AT"));
+            new Kaeufer(
+                "Adler GmbH", new Anschrift("Ring 1", "1010", "Wien", "Österreich"), "AT", null));
 
     // When
     final byte[] xml = schreiber.cii(nachWien);
@@ -459,7 +479,7 @@ class CiiSchreiberTest {
     final Anschrift leer = new Anschrift(null, null, null, null);
     final ERechnungsdaten ohneAnschrift =
         mitKaeufer(
-            new Kaeufer("Adler AG", leer, "DE"),
+            new Kaeufer("Adler AG", leer, "DE", null),
             new Verkaeufer(
                 "Manfred Wolff", leer, null, "DE123456789", IBAN, null, "Manfred Wolff"));
 
@@ -515,6 +535,8 @@ class CiiSchreiberTest {
             new BigDecimal("1190"),
             DATUM,
             "Bitte überweisen Sie den Betrag sofort",
+            null,
+            null,
             null);
 
     // When
@@ -647,6 +669,295 @@ class CiiSchreiberTest {
     assertThat(anzahl(xml, bedingung + "ram:DueDateDateTime")).isZero();
   }
 
+  // --- Rechnung ohne Mehrwertsteuer (Plan #544, E10; #542, Kriterium 7) ---
+
+  /** Die eigenen Angaben mit Steuernummer und USt-IdNr. */
+  private static final Verkaeufer MIT_BEIDEN =
+      new Verkaeufer(
+          "Manfred Wolff",
+          EIGENE_ANSCHRIFT,
+          "75/123/45678",
+          "DE123456789",
+          IBAN,
+          "COBADEFFXXX",
+          "Manfred Wolff");
+
+  /** Die eigenen Angaben nur mit Steuernummer. */
+  private static final Verkaeufer NUR_MIT_STEUERNUMMER =
+      new Verkaeufer(
+          "Manfred Wolff", EIGENE_ANSCHRIFT, "75/123/45678", null, IBAN, null, "Manfred Wolff");
+
+  /** Die eigenen Angaben nur mit USt-IdNr. */
+  private static final Verkaeufer NUR_MIT_UST_ID =
+      new Verkaeufer(
+          "Manfred Wolff", EIGENE_ANSCHRIFT, null, "DE123456789", IBAN, null, "Manfred Wolff");
+
+  /** Ein Geschaeftskunde in Oesterreich mit seiner USt-IdNr. */
+  private static final Kaeufer IN_OESTERREICH =
+      new Kaeufer(
+          "Alpen GmbH",
+          new Anschrift("Ringstraße 1", "1010", "Wien", "Österreich"),
+          "AT",
+          "ATU12345678");
+
+  /** Ein Kunde in der Schweiz; seine Nummer darf in der E-Rechnung nicht stehen (BR-O-02). */
+  private static final Kaeufer IN_DER_SCHWEIZ =
+      new Kaeufer(
+          "Berg AG",
+          new Anschrift("Bahnhofstrasse 1", "8001", "Zürich", "Schweiz"),
+          "CH",
+          "CHE-123.456.789 MWST");
+
+  /** Eine Bildungseinrichtung in Deutschland, die eine USt-IdNr. traegt. */
+  private static final Kaeufer BILDUNGSEINRICHTUNG =
+      new Kaeufer(
+          "Volkshochschule Bremen",
+          new Anschrift("Faulenstraße 69", "28195", "Bremen", "Deutschland"),
+          "DE",
+          "DE987654321");
+
+  private static final String STEUER = ABRECHNUNG + "ram:ApplicableTradeTax/";
+
+  private static final String POSITIONSSTEUER =
+      HANDEL
+          + "ram:IncludedSupplyChainTradeLineItem/ram:SpecifiedLineTradeSettlement"
+          + "/ram:ApplicableTradeTax/";
+
+  @Test
+  void cii_givenGeschaeftskundeEu_thenTheValidatorReportsNoFehler() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(GESCHAEFTSKUNDE_EU, MIT_BEIDEN, IN_OESTERREICH));
+
+    // Then
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @Test
+  void cii_givenAusserhalbEuWithOnlySteuernummer_thenTheValidatorReportsNoFehler() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(AUSSERHALB_EU, NUR_MIT_STEUERNUMMER, IN_DER_SCHWEIZ));
+
+    // Then
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @Test
+  void cii_givenAusserhalbEuWithOnlyUstId_thenTheValidatorReportsNoFehler() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(AUSSERHALB_EU, NUR_MIT_UST_ID, IN_DER_SCHWEIZ));
+
+    // Then
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @Test
+  void cii_givenAusserhalbEuWithBoth_thenTheValidatorReportsNoFehler() {
+    // When
+    final byte[] xml = schreiber.cii(ohneMehrwertsteuer(AUSSERHALB_EU, MIT_BEIDEN, IN_DER_SCHWEIZ));
+
+    // Then
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @Test
+  void cii_givenBildungsleistung_thenTheValidatorReportsNoFehler() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(BILDUNGSLEISTUNG, MIT_BEIDEN, BILDUNGSEINRICHTUNG));
+
+    // Then
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @Test
+  void cii_givenGeschaeftskundeEu_thenTheSteuerIsReverseChargeWithHinweisAndCode() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(GESCHAEFTSKUNDE_EU, MIT_BEIDEN, IN_OESTERREICH));
+
+    // Then — Kategorie AE mit Satz 0 im Kopf, Hinweis als Text und der Code dazu.
+    assertThat(steuerbloeckeImKopf(xml))
+        .containsExactly(
+            "CalculatedAmount=0.00",
+            "TypeCode=VAT",
+            "ExemptionReason=" + GESCHAEFTSKUNDE_EU.hinweis(),
+            "BasisAmount=950.00",
+            "CategoryCode=AE",
+            "ExemptionReasonCode=VATEX-EU-AE",
+            "RateApplicablePercent=0.00");
+    assertThat(position(xml, 1))
+        .containsExactly("1", "Beratung", "95.00", "10", "VAT", "AE", "0.00", "950.00");
+    assertThat(anzahl(xml, POSITIONSSTEUER + "ram:ExemptionReason")).isZero();
+    assertThat(wert(xml, SUMMEN + "ram:TaxTotalAmount")).isEqualTo("0.00");
+    assertThat(wert(xml, SUMMEN + "ram:GrandTotalAmount")).isEqualTo("950.00");
+  }
+
+  @Test
+  void cii_givenGeschaeftskundeEu_thenBothUstIdsStandAsVa() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(GESCHAEFTSKUNDE_EU, MIT_BEIDEN, IN_OESTERREICH));
+
+    // Then — BT-31 und BT-48 (BR-AE-02); die Steuernummer bleibt, eine ID entfaellt.
+    assertThat(wert(xml, VERKAEUFER + "ram:SpecifiedTaxRegistration/ram:ID[@schemeID='VA']"))
+        .isEqualTo("DE123456789");
+    assertThat(wert(xml, VERKAEUFER + "ram:SpecifiedTaxRegistration/ram:ID[@schemeID='FC']"))
+        .isEqualTo("75/123/45678");
+    assertThat(anzahl(xml, VERKAEUFER + "ram:ID")).isZero();
+    assertThat(anzahl(xml, KAEUFER + "ram:SpecifiedTaxRegistration")).isOne();
+    assertThat(wert(xml, KAEUFER + "ram:SpecifiedTaxRegistration/ram:ID[@schemeID='VA']"))
+        .isEqualTo("ATU12345678");
+    assertThat(anzahl(xml, KAEUFER + "ram:PostalTradeAddress/following-sibling::*")).isOne();
+  }
+
+  @Test
+  void cii_givenAusserhalbEu_thenTheSteuerIsNichtSteuerbarWithoutSatz() {
+    // When
+    final byte[] xml = schreiber.cii(ohneMehrwertsteuer(AUSSERHALB_EU, MIT_BEIDEN, IN_DER_SCHWEIZ));
+
+    // Then — Kategorie O ohne Satz in Kopf und Position (BR-O-05, BR-O-06).
+    assertThat(steuerbloeckeImKopf(xml))
+        .containsExactly(
+            "CalculatedAmount=0.00",
+            "TypeCode=VAT",
+            "ExemptionReason=" + AUSSERHALB_EU.hinweis(),
+            "BasisAmount=950.00",
+            "CategoryCode=O",
+            "ExemptionReasonCode=VATEX-EU-O");
+    assertThat(wert(xml, POSITIONSSTEUER + "ram:CategoryCode")).isEqualTo("O");
+    assertThat(anzahl(xml, POSITIONSSTEUER + "ram:RateApplicablePercent")).isZero();
+    assertThat(anzahl(xml, "//ram:RateApplicablePercent")).isZero();
+  }
+
+  @Test
+  void cii_givenAusserhalbEu_thenNeitherVerkaeuferNorKaeuferCarryAVa() {
+    // When — beide tragen eine USt-IdNr.
+    final byte[] xml = schreiber.cii(ohneMehrwertsteuer(AUSSERHALB_EU, MIT_BEIDEN, IN_DER_SCHWEIZ));
+
+    // Then (BR-O-02) — die Steuernummer bleibt als FC und als Kennung des Verkaeufers.
+    assertThat(anzahl(xml, "//ram:SpecifiedTaxRegistration/ram:ID[@schemeID='VA']")).isZero();
+    assertThat(anzahl(xml, KAEUFER + "ram:SpecifiedTaxRegistration")).isZero();
+    assertThat(wert(xml, VERKAEUFER + "ram:SpecifiedTaxRegistration/ram:ID[@schemeID='FC']"))
+        .isEqualTo("75/123/45678");
+    assertThat(wert(xml, VERKAEUFER + "ram:ID")).isEqualTo("75/123/45678");
+  }
+
+  @Test
+  void cii_givenAusserhalbEuWithOnlyUstId_thenItStandsAsVerkaeuferIdWithoutScheme() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(AUSSERHALB_EU, NUR_MIT_UST_ID, IN_DER_SCHWEIZ));
+
+    // Then — BR-CO-26 verlangt eine Kennung, BR-O-02 verbietet sie als VA.
+    assertThat(wert(xml, VERKAEUFER + "ram:ID")).isEqualTo("DE123456789");
+    assertThat(anzahl(xml, VERKAEUFER + "ram:ID/@schemeID")).isZero();
+    assertThat(anzahl(xml, VERKAEUFER + "ram:SpecifiedTaxRegistration")).isZero();
+  }
+
+  @Test
+  void cii_givenAusserhalbEuWithOnlySteuernummer_thenItStandsAsVerkaeuferIdAndFc() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(AUSSERHALB_EU, NUR_MIT_STEUERNUMMER, IN_DER_SCHWEIZ));
+
+    // Then
+    assertThat(wert(xml, VERKAEUFER + "ram:ID")).isEqualTo("75/123/45678");
+    assertThat(anzahl(xml, VERKAEUFER + "ram:SpecifiedTaxRegistration")).isOne();
+    assertThat(wert(xml, VERKAEUFER + "ram:SpecifiedTaxRegistration/ram:ID[@schemeID='FC']"))
+        .isEqualTo("75/123/45678");
+  }
+
+  @Test
+  void cii_givenBildungsleistung_thenTheSteuerIsSteuerfreiWithOnlyTheHinweis() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(BILDUNGSLEISTUNG, MIT_BEIDEN, BILDUNGSEINRICHTUNG));
+
+    // Then — Kategorie E mit Satz 0, der Hinweis als Text und kein Code.
+    assertThat(steuerbloeckeImKopf(xml))
+        .containsExactly(
+            "CalculatedAmount=0.00",
+            "TypeCode=VAT",
+            "ExemptionReason=" + BILDUNGSLEISTUNG.hinweis(),
+            "BasisAmount=950.00",
+            "CategoryCode=E",
+            "RateApplicablePercent=0.00");
+    assertThat(position(xml, 1))
+        .containsExactly("1", "Beratung", "95.00", "10", "VAT", "E", "0.00", "950.00");
+  }
+
+  @Test
+  void cii_givenBildungsleistung_thenOnlyTheVerkaeuferCarriesAVa() {
+    // When — auch die Bildungseinrichtung traegt eine USt-IdNr.
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(BILDUNGSLEISTUNG, MIT_BEIDEN, BILDUNGSEINRICHTUNG));
+
+    // Then
+    assertThat(wert(xml, VERKAEUFER + "ram:SpecifiedTaxRegistration/ram:ID[@schemeID='VA']"))
+        .isEqualTo("DE123456789");
+    assertThat(anzahl(xml, VERKAEUFER + "ram:ID")).isZero();
+    assertThat(anzahl(xml, KAEUFER + "ram:SpecifiedTaxRegistration")).isZero();
+  }
+
+  @Test
+  void cii_withoutGrund_thenTheKaeuferUstIdIsNotWrittenAndThereIsNoBefreiung() {
+    // Given — ein Kunde mit USt-IdNr., aber mit Mehrwertsteuer gestellt.
+    final ERechnungsdaten mitSteuer =
+        mitKaeufer(new Kaeufer("Müller & Söhne GmbH", KUNDE.anschrift(), "DE", "DE987654321"));
+
+    // When
+    final byte[] xml = schreiber.cii(mitSteuer);
+
+    // Then — die Rechnung mit Mehrwertsteuer bleibt, wie sie war.
+    assertThat(anzahl(xml, KAEUFER + "ram:SpecifiedTaxRegistration")).isZero();
+    assertThat(steuerbloeckeImKopf(xml))
+        .containsExactly(
+            "CalculatedAmount=180.50",
+            "TypeCode=VAT",
+            "BasisAmount=950.00",
+            "CategoryCode=S",
+            "RateApplicablePercent=19.00");
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  /** Eine Rechnung ueber 950,00 € mit diesem Grund, ohne Steuer und mit seinem Hinweis. */
+  private static ERechnungsdaten ohneMehrwertsteuer(
+      final Steuerbefreiung grund, final Verkaeufer verkaeufer, final Kaeufer kaeufer) {
+    final ERechnungsdaten vorlage = NUR_STEUERNUMMER;
+    return new ERechnungsdaten(
+        "R26-0060",
+        vorlage.rechnungDatum(),
+        "November 2026",
+        verkaeufer,
+        kaeufer,
+        vorlage.positionen(),
+        vorlage.netto(),
+        new BigDecimal("0.00"),
+        new BigDecimal("0.00"),
+        vorlage.netto(),
+        vorlage.faelligkeit(),
+        vorlage.zahlungsbedingung(),
+        null,
+        grund,
+        grund.hinweis());
+  }
+
+  /** Jedes Kindelement der Steuer im Kopf als „Name=Wert", in der Reihenfolge der XML. */
+  private static List<String> steuerbloeckeImKopf(final byte[] xml) {
+    final int anzahl = anzahl(xml, STEUER + "*");
+    final List<String> bloecke = new ArrayList<>();
+    for (int i = 1; i <= anzahl; i++) {
+      bloecke.add(
+          wert(xml, "local-name(" + STEUER + "*[" + i + "])")
+              + "="
+              + wert(xml, STEUER + "*[" + i + "]"));
+    }
+    return bloecke;
+  }
+
   private static ERechnungsdaten mitZahlung(
       final @Nullable LocalDate faelligkeit, final @Nullable String zahlungsbedingung) {
     final ERechnungsdaten vorlage = NUR_STEUERNUMMER;
@@ -663,6 +974,8 @@ class CiiSchreiberTest {
         vorlage.brutto(),
         faelligkeit,
         zahlungsbedingung,
+        null,
+        null,
         null);
   }
 
@@ -689,7 +1002,9 @@ class CiiSchreiberTest {
         vorlage.brutto(),
         vorlage.faelligkeit(),
         vorlage.zahlungsbedingung(),
-        vorlage.stornobezug());
+        vorlage.stornobezug(),
+        vorlage.steuerbefreiung(),
+        vorlage.steuerhinweis());
   }
 
   /** Zeilennummer, Bezeichnung, Preis, Menge, Steuerart, Kategorie, Satz und Betrag. */
