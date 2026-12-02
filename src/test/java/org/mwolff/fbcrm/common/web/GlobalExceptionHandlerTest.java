@@ -137,6 +137,26 @@ class GlobalExceptionHandlerTest {
   }
 
   @Test
+  void handleBearbeitungskonflikt_givenAFinishedEntry_thenSaysSo() {
+    // Given — Plan #568, E6: inzwischen erledigt, mit Urheber und Zeitpunkt des Erledigens.
+
+    // When
+    final ProblemDetail problem =
+        handler.handleBearbeitungskonflikt(new Erledigt(ANNA, BERND, GEAENDERT));
+
+    // Then
+    assertThat(problem.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+    assertThat(problem.getDetail())
+        .isEqualTo(GlobalExceptionHandler.ERLEDIGT_DETAIL)
+        .isEqualTo("Dieser Eintrag wurde inzwischen erledigt.");
+    assertThat(konfliktOf(problem))
+        .containsEntry("art", "erledigt")
+        .containsEntry("geaendertVon", "Anna Beispiel")
+        .containsEntry("geaendertAm", GEAENDERT.toString())
+        .containsEntry("eigenesFenster", false);
+  }
+
+  @Test
   void handleOptimisticLocking_thenAnswersConflictAndNot500() {
     // Given — zwei Transaktionen schreiben dieselbe Zeile zugleich; Hibernate merkt es erst am
     // Zaehler. Ohne diesen Zweig kaeme die Lage aus handleUnexpected als 500 zurueck.
@@ -612,6 +632,12 @@ class GlobalExceptionHandlerTest {
   private static final class Geloescht extends Bearbeitungskonflikt {
     Geloescht(final long urheberKonto, final long handelndesKonto, final Instant zeitpunkt) {
       super(Art.GELOESCHT, urheberKonto, handelndesKonto, zeitpunkt);
+    }
+  }
+
+  private static final class Erledigt extends Bearbeitungskonflikt {
+    Erledigt(final long urheberKonto, final long handelndesKonto, final Instant zeitpunkt) {
+      super(Art.ERLEDIGT, urheberKonto, handelndesKonto, zeitpunkt);
     }
   }
 

@@ -15,8 +15,8 @@ import WeicheTaste from './WeicheTaste';
  * <b>Wort und Symbol, nicht Farbe allein</b> (CLAUDE-design.md, „Zustandsformen"): Die Toenung
  * Bernstein stuetzt die Aussage, das Wort im Titel und das Warndreieck tragen sie.
  *
- * Der Weg weiter haengt an der Art: Bei einem geaenderten Eintrag holt „Neu laden" den Stand des
- * Servers, bei einem geloeschten gibt es nichts mehr zu laden, und „Zur Übersicht" fuehrt zurueck.
+ * Der Weg weiter haengt an der Art: Bei einem geaenderten oder erledigten Eintrag (Plan #568, E6)
+ * holt „Neu laden" den Stand des Servers, bei einem geloeschten gibt es nichts mehr zu laden, und „Zur Übersicht" fuehrt zurueck.
  * Fehlt die Angabe der Uebersicht, zeigt der Fall „gelöscht" keine Taste: Die Ansicht bleibt, wo
  * sie ist, und laedt selbst neu (Verlauf an der Firma, Plan #527, E16).
  * Die eigenen Eingaben zeigt daneben {@link EigeneEingaben}, nicht diese Meldung.

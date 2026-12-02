@@ -42,6 +42,20 @@ class BearbeitungskonfliktTest {
     // When / Then
     assertThat(Art.VERALTET.wert()).isEqualTo("veraltet");
     assertThat(Art.GELOESCHT.wert()).isEqualTo("gelöscht");
+    assertThat(Art.ERLEDIGT.wert()).isEqualTo("erledigt");
+  }
+
+  @Test
+  void accessors_givenAFinishedEntry_thenCarryArtAuthorAndTime() {
+    // Given — Plan #568, E6: eine inzwischen erledigte Wiedervorlage nennt, wer wann erledigt hat.
+    final Bearbeitungskonflikt konflikt = new Erledigt(7L, 9L, GEAENDERT);
+
+    // When / Then
+    assertThat(konflikt.art()).isEqualTo(Art.ERLEDIGT);
+    assertThat(konflikt.art().wert()).isEqualTo("erledigt");
+    assertThat(konflikt.urheberKonto()).hasValue(7L);
+    assertThat(konflikt.handelndesKonto()).isEqualTo(9L);
+    assertThat(konflikt.zeitpunkt()).contains(GEAENDERT);
   }
 
   @Test
@@ -83,6 +97,12 @@ class BearbeitungskonfliktTest {
         final long handelndesKonto,
         final @Nullable Instant zeitpunkt) {
       super(Art.VERALTET, urheberKonto, handelndesKonto, zeitpunkt);
+    }
+  }
+
+  private static final class Erledigt extends Bearbeitungskonflikt {
+    Erledigt(final long urheberKonto, final long handelndesKonto, final Instant zeitpunkt) {
+      super(Art.ERLEDIGT, urheberKonto, handelndesKonto, zeitpunkt);
     }
   }
 }

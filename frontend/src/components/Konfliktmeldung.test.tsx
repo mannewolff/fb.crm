@@ -55,6 +55,18 @@ describe('Konfliktmeldung', () => {
     expect(screen.queryByRole('link', { name: 'Zur Übersicht' })).not.toBeInTheDocument();
   });
 
+  it('bietet bei einem erledigten Eintrag Neu laden an', async () => {
+    const neuLaden = zeigen(abweisung('erledigt'));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Anna Muster hat diesen Eintrag inzwischen erledigt (14:05).',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Neu laden' }));
+
+    expect(neuLaden).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('link', { name: 'Zur Übersicht' })).not.toBeInTheDocument();
+  });
+
   it('fuehrt bei einem geloeschten Eintrag zur Uebersicht statt neu zu laden', () => {
     zeigen(abweisung('gelöscht'));
 

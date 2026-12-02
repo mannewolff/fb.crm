@@ -8,7 +8,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Ein Schritt beruht auf einem Stand, den es so nicht mehr gibt: Jemand hat den Eintrag inzwischen
- * geaendert oder geloescht (Plan #415, E4, E16).
+ * geaendert, geloescht oder erledigt (Plan #415, E4, E16; Plan #568, E6).
  *
  * <p>Abgebildet wird der Vertrag in {@code common.web.GlobalExceptionHandler}: Status 409 und die
  * Erweiterung {@code konflikt} mit Art, Zeitpunkt, Name des Urhebers und der Angabe, ob die fremde
@@ -31,7 +31,9 @@ public abstract class Bearbeitungskonflikt extends RuntimeException {
     /** Ein anderer Stand wurde inzwischen gespeichert. */
     VERALTET("veraltet"),
     /** Der Eintrag wurde inzwischen geloescht. */
-    GELOESCHT("gelöscht");
+    GELOESCHT("gelöscht"),
+    /** Der Eintrag wurde inzwischen erledigt, etwa eine Wiedervorlage (Plan #568, E6). */
+    ERLEDIGT("erledigt");
 
     private final String wort;
 

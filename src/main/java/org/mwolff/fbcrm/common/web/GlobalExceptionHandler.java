@@ -75,6 +75,9 @@ public class GlobalExceptionHandler {
   /** Antworttext, wenn der Eintrag inzwischen geloescht wurde (Plan #415, E16). */
   public static final String GELOESCHT_DETAIL = "Dieser Eintrag wurde inzwischen gelöscht.";
 
+  /** Antworttext, wenn der Eintrag inzwischen erledigt wurde (Plan #568, E6). */
+  public static final String ERLEDIGT_DETAIL = "Dieser Eintrag wurde inzwischen erledigt.";
+
   private static final Logger LOG = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
   private final Urheberauskunft urheberauskunft;
@@ -159,7 +162,11 @@ public class GlobalExceptionHandler {
         exception.urheberKonto().isPresent()
             && exception.urheberKonto().getAsLong() == exception.handelndesKonto());
     final String detail =
-        exception.art() == Bearbeitungskonflikt.Art.GELOESCHT ? GELOESCHT_DETAIL : VERALTET_DETAIL;
+        switch (exception.art()) {
+          case VERALTET -> VERALTET_DETAIL;
+          case GELOESCHT -> GELOESCHT_DETAIL;
+          case ERLEDIGT -> ERLEDIGT_DETAIL;
+        };
     return konfliktProblem(detail, konflikt);
   }
 

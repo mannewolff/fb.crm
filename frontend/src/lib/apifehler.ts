@@ -54,8 +54,23 @@ export function serverMeldung(ursache: unknown, ersatz: string): string {
   return ursache instanceof ApiError ? ursache.message : ersatz;
 }
 
-/** Was der Bearbeitungskonflikt meldet: ein geaenderter oder ein geloeschter Eintrag (E16). */
-export type Konfliktart = 'veraltet' | 'gelöscht';
+/**
+ * Was der Bearbeitungskonflikt meldet: ein geaenderter, ein geloeschter (E16) oder ein erledigter
+ * Eintrag (Plan #568, E6).
+ */
+export type Konfliktart = 'veraltet' | 'gelöscht' | 'erledigt';
+
+/** Das Verb, mit dem die Meldung sagt, was inzwischen geschehen ist. */
+const VERB: Readonly<Record<Konfliktart, string>> = {
+  veraltet: 'geändert',
+  gelöscht: 'gelöscht',
+  erledigt: 'erledigt',
+};
+
+/** Die Art aus der Erweiterung; jede unbekannte gilt als `veraltet`. */
+function konfliktart(wert: unknown): Konfliktart {
+  return wert === 'gelöscht' || wert === 'erledigt' ? wert : 'veraltet';
+}
 
 /** Was die Ansicht zu einem Bearbeitungskonflikt zeigt — die Art waehlt den Weg weiter. */
 export interface Konfliktangaben {
@@ -102,8 +117,8 @@ export function konfliktAngaben(ursache: unknown, jetzt: Date = new Date()): Kon
   if (erweiterung === null) {
     return null;
   }
-  const art: Konfliktart = erweiterung.art === 'gelöscht' ? 'gelöscht' : 'veraltet';
-  const verb = art === 'gelöscht' ? 'gelöscht' : 'geändert';
+  const art = konfliktart(erweiterung.art);
+  const verb = VERB[art];
   const zeit =
     typeof erweiterung.geaendertAm === 'string'
       ? ` (${zeitpunktKurz(erweiterung.geaendertAm, jetzt)})`

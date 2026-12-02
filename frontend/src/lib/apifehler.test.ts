@@ -194,6 +194,21 @@ describe('konfliktAngaben (#411, Kriterien 2 und 6)', () => {
     expect(angaben).toEqual({ art: 'gelöscht', satz });
   });
 
+  it.each([
+    [
+      { geaendertVon: 'Anna Muster', geaendertAm: '2026-09-30T12:05:00Z', eigenesFenster: false },
+      'Anna Muster hat diesen Eintrag inzwischen erledigt (14:05).',
+    ],
+    [
+      { geaendertVon: 'Manfred Wolff', geaendertAm: '2026-09-30T12:05:00Z', eigenesFenster: true },
+      'Du hast diesen Eintrag inzwischen in einem anderen Fenster erledigt (14:05).',
+    ],
+    [{ eigenesFenster: false }, 'Inzwischen hat jemand diesen Eintrag erledigt.'],
+  ])('sagt fuer einen erledigten Eintrag erledigt: %o', (felder, satz) => {
+    const angaben = konfliktAngaben(abweisung({ art: 'erledigt', ...felder }), JETZT);
+    expect(angaben).toEqual({ art: 'erledigt', satz });
+  });
+
   it('nimmt eine unbekannte Art als veraltet — der Weg ist dann Neu laden', () => {
     const angaben = konfliktAngaben(abweisung({ art: 'anders' }), JETZT);
     expect(angaben).toEqual({
