@@ -120,6 +120,13 @@
       "reviewer": 1
     }
   },
+  "pacer": {
+    "enabled": true,
+    "machine": "manne",
+    "stage2": true,
+  "dailyCostUsd": 20,
+  "intervalMinutes": 60
+  },
   "night": {
     "chain": {
       "planMin": 30,
