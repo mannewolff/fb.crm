@@ -25,9 +25,9 @@ const ABSCHLUSS = {
     abgeschriebenNetto: 50,
   },
   steuerzeilen: [
-    { satz: 19, netto: 800, umsatzsteuer: 152 },
-    { satz: 7, netto: 100, umsatzsteuer: 7 },
-    { satz: null, netto: 100, umsatzsteuer: 11 },
+    { satz: 19, grund: null, netto: 800, umsatzsteuer: 152 },
+    { satz: 7, grund: null, netto: 100, umsatzsteuer: 7 },
+    { satz: null, grund: null, netto: 100, umsatzsteuer: 11 },
   ],
   angebotsbilanz: {
     abgegeben: 4,
@@ -192,7 +192,7 @@ describe('JahresabschlussPage — ein Jahr mit Stornorechnung (Plan #514, E16, E
           abgeschriebenAnzahl: 0,
           abgeschriebenNetto: 0,
         },
-        steuerzeilen: [{ satz: 19, netto: -1000, umsatzsteuer: -190 }],
+        steuerzeilen: [{ satz: 19, grund: null, netto: -1000, umsatzsteuer: -190 }],
         kunden: [{ firmaName: 'Muster GmbH', netto: -1000, anteil: null }],
         arbeitszeit: { kundenStunden: 10, interneStunden: 0, erloesJeStunde: -100 },
       }),
@@ -292,6 +292,44 @@ describe('JahresabschlussPage — Umsatzsteuer je Steuersatz (#287, Kriterium 6)
       ['19,0 %', '800,00 €', '152,00 €'],
       ['7,0 %', '100,00 €', '7,00 €'],
       ['Steuersatz nicht erfasst', '100,00 €', '11,00 €'],
+    ]);
+  });
+
+  it('beschriftet die Zeile eines Grundes mit seinem Namen und 0,00 € Umsatzsteuer (Plan #544, E12)', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, {
+        ...ABSCHLUSS,
+        steuerzeilen: [
+          { satz: 19, grund: null, netto: 800, umsatzsteuer: 152 },
+          { satz: 0, grund: null, netto: 50, umsatzsteuer: 0 },
+          { satz: 0, grund: 'AUSSERHALB_EU', netto: 300, umsatzsteuer: 0 },
+          { satz: null, grund: null, netto: 100, umsatzsteuer: 11 },
+        ],
+      }),
+    });
+
+    renderSeite();
+
+    expect((await datenzeilen('Umsatzsteuer je Steuersatz')).map(zellen)).toEqual([
+      ['19,0 %', '800,00 €', '152,00 €'],
+      ['0,0 %', '50,00 €', '0,00 €'],
+      ['Kunde außerhalb der EU', '300,00 €', '0,00 €'],
+      ['Steuersatz nicht erfasst', '100,00 €', '11,00 €'],
+    ]);
+  });
+
+  it('zeigt die Karte auch mit nur einer Zeile eines Grundes', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, {
+        ...ABSCHLUSS,
+        steuerzeilen: [{ satz: 0, grund: 'BILDUNGSLEISTUNG', netto: 200, umsatzsteuer: 0 }],
+      }),
+    });
+
+    renderSeite();
+
+    expect((await datenzeilen('Umsatzsteuer je Steuersatz')).map(zellen)).toEqual([
+      ['Steuerfreie Bildungsleistung', '200,00 €', '0,00 €'],
     ]);
   });
 

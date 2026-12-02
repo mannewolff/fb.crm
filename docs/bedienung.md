@@ -782,15 +782,20 @@ abgegebenes Angebot oder auch nur eine Stornorechnung hat.
 1. In der Übersicht das Jahr wählen.
 2. Oben stehen „Einnahmen netto", „Einnahmen brutto" und „Enthaltene Umsatzsteuer". Gezählt wird
    nach Rechnungsdatum, nicht nach Zahlungseingang.
-3. Darunter folgen die Karten „Rechnungen", „Umsatzsteuer je Steuersatz" (nur bei mehr als einem
-   Steuersatz), „Umsatz je Kunde" mit dem Anteil am Jahresumsatz, „Angebote" mit abgegebenen,
+3. Darunter folgen die Karten „Rechnungen", „Umsatzsteuer je Steuersatz" (bei mehr als einem
+   Steuersatz oder sobald im Jahr eine Rechnung ohne Mehrwertsteuer steht), „Umsatz je Kunde" mit dem Anteil am Jahresumsatz, „Angebote" mit abgegebenen,
    angenommenen und offenen Angeboten samt Annahmequote, und „Arbeitszeit" mit Kundenarbeit,
    internen Projekten und dem Erlös je Stunde.
 
 Lässt sich eine Kennzahl nicht berechnen, steht ein Strich und daneben der Grund.
 
+In der Karte „Umsatzsteuer je Steuersatz" haben Rechnungen ohne Mehrwertsteuer je Grund eine eigene
+Zeile, beschriftet mit dem Namen des Grundes, etwa „Kunde außerhalb der EU", mit der Nettosumme
+dieser Rechnungen und 0,00 € Umsatzsteuer. Die Zahlen oben zählen sie mit, brutto gleich netto.
+
 Eine Stornorechnung zählt im Jahr ihres Datums mit Minus: in „Einnahmen netto", „Einnahmen brutto",
-„Enthaltene Umsatzsteuer", „Umsatzsteuer je Steuersatz", „Umsatz je Kunde" und im Erlös je Stunde,
+„Enthaltene Umsatzsteuer", „Umsatzsteuer je Steuersatz" (zu einer Rechnung ohne Mehrwertsteuer in
+der Zeile ihres Grundes), „Umsatz je Kunde" und im Erlös je Stunde,
 der mit denselben Einnahmen netto rechnet wie der Kopf der Seite. Sind die Einnahmen netto eines
 Jahres dadurch negativ, ist es auch der Erlös je Stunde. In der Karte „Rechnungen" zählen die
 stornierte Rechnung und die Stornorechnung je einmal in „Gestellt", im Jahr ihres jeweiligen Datums,

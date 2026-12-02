@@ -293,7 +293,7 @@ function rechnungszustand(wert: unknown): Rechnungszustand {
 }
 
 /** Der Grund der Antwort, `null` fuer „Mit Mehrwertsteuer" — ein unbekannter Schluessel scheitert. */
-function steuerbefreiung(wert: unknown): Steuerbefreiung | null {
+export function steuerbefreiung(wert: unknown): Steuerbefreiung | null {
   if (wert === null) {
     return null;
   }

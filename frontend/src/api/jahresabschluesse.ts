@@ -1,4 +1,5 @@
 import { apiJson } from './client';
+import { steuerbefreiung } from './rechnungen';
 import {
   inHundertsteln,
   inHundertstelnMitVorzeichen,
@@ -10,6 +11,7 @@ import {
   text,
   zahl,
 } from './verengen';
+import type { Steuerbefreiung } from '../lib/steuerbefreiung';
 
 /**
  * Die beiden Wege des Jahresabschlusses: die Uebersicht der Jahre und der Abschluss eines Jahres
@@ -65,6 +67,8 @@ export interface Rechnungsstand {
 export interface Steuerzeile {
   /** In Hundertstel-Prozent; `null` in der Zeile „Steuersatz nicht erfasst". */
   readonly satzInHundertstelProzent: number | null;
+  /** Der Grund ohne Mehrwertsteuer in dessen Zeile, sonst `null` (Plan #544, E12). */
+  readonly grund: Steuerbefreiung | null;
   readonly nettoInCent: number;
   readonly umsatzsteuerInCent: number;
 }
@@ -148,6 +152,7 @@ function parseSteuerzeile(wert: unknown): Steuerzeile {
   const zeile = objekt(wert);
   return {
     satzInHundertstelProzent: inHundertstelnOderNull(zeile.satz),
+    grund: steuerbefreiung(zeile.grund),
     nettoInCent: inHundertstelnMitVorzeichen(zeile.netto),
     umsatzsteuerInCent: inHundertstelnMitVorzeichen(zeile.umsatzsteuer),
   };
