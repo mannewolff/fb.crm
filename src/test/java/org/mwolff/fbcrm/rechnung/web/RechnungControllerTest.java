@@ -79,6 +79,7 @@ import org.mwolff.fbcrm.rechnung.application.Rechnungslistenzeile;
 import org.mwolff.fbcrm.rechnung.application.Rechnungsverweis;
 import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
 import org.mwolff.fbcrm.rechnung.application.Stornoangaben;
+import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.springframework.context.annotation.AnnotationConfigUtils;
@@ -1327,6 +1328,49 @@ class RechnungControllerTest {
         .andExpect(jsonPath("$.steuersatz").value(0))
         .andExpect(jsonPath("$.brutto").value(8000.00))
         .andExpect(jsonPath("$.empfaenger.umsatzsteuerId").value("ATU12345678"));
+  }
+
+  @Test
+  void lesen_aGestellteRechnungWhoseFestgeschriebenerHinweisDiffers_thenTheFestgeschriebeneWins()
+      throws Exception {
+    // Given — der beim Stellen festgeschriebene Hinweis weicht vom heutigen Text des Grundes ab
+    // (Issue #566): Die Antwort zeigt den festgeschriebenen, nicht den aus der Wahl abgeleiteten.
+    final Rechnung g =
+        Webdoppel.gestelltOhneMehrwertsteuer(
+            Steuerbefreiung.GESCHAEFTSKUNDE_EU, "0001-2026", "80.00");
+    final Rechnung festgeschrieben =
+        new Rechnung(
+            g.id(),
+            g.angebotId(),
+            g.zustand(),
+            g.rechnungDatum(),
+            g.leistungszeitraum(),
+            g.positionen(),
+            g.nummer(),
+            g.steuersatz(),
+            g.zahlungszielTage(),
+            g.gestelltAm(),
+            g.pdfSchluessel(),
+            g.empfaenger(),
+            g.absender(),
+            g.createdAt(),
+            g.updatedAt(),
+            g.version(),
+            g.geaendertVon(),
+            g.geloeschtAm(),
+            g.geloeschtVon(),
+            g.stornoZuId(),
+            g.stornoGrund(),
+            g.steuerbefreiung(),
+            "Hinweis in der Fassung beim Stellen");
+    when(lesen.lese(Webdoppel.RECHNUNG)).thenReturn(Webdoppel.ansicht(festgeschrieben, "0"));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.steuerbefreiung").value("GESCHAEFTSKUNDE_EU"))
+        .andExpect(jsonPath("$.steuerhinweis").value("Hinweis in der Fassung beim Stellen"));
   }
 
   @Test
