@@ -18,10 +18,12 @@ import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Die Zeile der Tabelle {@code rechnung} nach {@code V18__rechnung.sql}, {@code V33__version.sql},
- * {@code V34__geloescht.sql} und {@code V41__rechnung_storno.sql}.
+ * {@code V34__geloescht.sql}, {@code V41__rechnung_storno.sql} und {@code
+ * V43__rechnung_ohne_mehrwertsteuer.sql}.
  *
  * <p>Das Angebot steht als blosse Kennung und nicht als Beziehung, aus demselben Grund wie bei
  * {@code AngebotEntity}: Angebot und Rechnung sind eigene Wurzeln mit eigenem Lebenszyklus, und
@@ -47,9 +49,13 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  * <p>Der Verweis der Stornorechnung auf ihren Ursprung steht als blosse Kennung ({@code
  * storno_zu_id}) und nicht als Beziehung, aus demselben Grund wie das Angebot: Eine Beziehung luede
  * die andere Rechnung mit, ohne dass sie gebraucht wuerde (Plan #514, E10).
+ *
+ * <p>Der Grund einer Rechnung ohne Mehrwertsteuer geht wie der Zustand als Text in die Datenbank
+ * ({@link EnumType#STRING}); der CHECK {@code rechnung_steuerbefreiung_wert} nennt die Namen im
+ * Klartext (Plan #544, E1, E16).
  */
 /*
- * Fuenfunddreissig Spalten ergeben fuenfunddreissig Felder. Sechzehn davon tragen die beiden Kopien
+ * Achtunddreissig Spalten ergeben achtunddreissig Felder. Siebzehn davon tragen die beiden Kopien
  * von Empfaenger und Absender (R8) — sie stehen einzeln, weil eine Kopie aus Spalten besteht und
  * nicht aus einem Textblock. Die Zeile ist die Zeile der Tabelle; sie in Teilzeilen zu zerlegen,
  * nur um die Zahl zu druecken, braeuchte eine Kette von @AttributeOverride und klaerte nichts.
@@ -109,6 +115,9 @@ class RechnungEntity extends LoeschbareZeile {
   @Column(name = "empfaenger_land_kuerzel", length = 2)
   private @Nullable String empfaengerLandKuerzel;
 
+  @Column(name = "empfaenger_umsatzsteuer_id", length = 50)
+  private @Nullable String empfaengerUmsatzsteuerId;
+
   @Column(name = "absender_name", length = 200)
   private @Nullable String absenderName;
 
@@ -160,6 +169,13 @@ class RechnungEntity extends LoeschbareZeile {
   @Column(name = "storno_grund")
   private @Nullable String stornoGrund;
 
+  @Enumerated(EnumType.STRING)
+  @Column(name = "steuerbefreiung", length = 30)
+  private @Nullable Steuerbefreiung steuerbefreiung;
+
+  @Column(name = "steuerhinweis", length = 200)
+  private @Nullable String steuerhinweis;
+
   /*
    * JPA verlangt einen parameterlosen Konstruktor und fuellt die Felder danach selbst; NullAway
    * sieht diesen Weg nicht und meldete sonst nicht initialisierte Felder. PMD schweigt zum fehlenden
@@ -205,6 +221,8 @@ class RechnungEntity extends LoeschbareZeile {
     this.pdfSchluessel = rechnung.pdfSchluessel();
     this.stornoZuId = rechnung.stornoZuId();
     this.stornoGrund = rechnung.stornoGrund();
+    this.steuerbefreiung = rechnung.steuerbefreiung();
+    this.steuerhinweis = rechnung.steuerhinweis();
     uebernehmeEmpfaenger(rechnung.empfaenger());
     uebernehmeAbsender(rechnung.absender());
   }
@@ -220,6 +238,7 @@ class RechnungEntity extends LoeschbareZeile {
     this.empfaengerOrt = anschrift.ort();
     this.empfaengerLand = anschrift.land();
     this.empfaengerLandKuerzel = empfaenger.landKuerzel();
+    this.empfaengerUmsatzsteuerId = empfaenger.umsatzsteuerId();
   }
 
   private void uebernehmeAbsender(final @Nullable Belegabsender absender) {
@@ -292,6 +311,14 @@ class RechnungEntity extends LoeschbareZeile {
     return stornoGrund;
   }
 
+  @Nullable Steuerbefreiung getSteuerbefreiung() {
+    return steuerbefreiung;
+  }
+
+  @Nullable String getSteuerhinweis() {
+    return steuerhinweis;
+  }
+
   /** Die Kopie des Empfaengers, oder {@code null} — dann ist die Rechnung noch Entwurf. */
   @Nullable Belegempfaenger getEmpfaenger() {
     if (empfaengerFirma == null) {
@@ -301,7 +328,8 @@ class RechnungEntity extends LoeschbareZeile {
         empfaengerFirma,
         new Anschrift(empfaengerStrasse, empfaengerPlz, empfaengerOrt, empfaengerLand),
         null,
-        empfaengerLandKuerzel);
+        empfaengerLandKuerzel,
+        empfaengerUmsatzsteuerId);
   }
 
   /** Die Kopie der eigenen Angaben, oder {@code null} — dann ist die Rechnung noch Entwurf. */

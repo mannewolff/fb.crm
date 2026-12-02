@@ -41,6 +41,11 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  * Positionen und negativer Menge. Das Vorzeichen setzt allein diese Fabrik. Der Verweis steht nur
  * an der Stornorechnung, die Gegenrichtung liest der Bestand.
  *
+ * <p><b>Ohne Mehrwertsteuer wird mit einem Grund gestellt</b> (Plan #544, E1, E2, E4 und E11): Der
+ * Entwurf traegt die Wahl in {@link #steuerbefreiung()}; {@link #gestellt} schreibt dann den Satz
+ * 0,00 und den Hinweis des Grundes fest, damit jeder Rechenweg ohne eigene Regel brutto gleich
+ * netto liefert, und {@link #stornorechnungZu} uebernimmt beides vom Ursprung.
+ *
  * <p><b>Geloescht wird mit Kennzeichen</b> (Plan #415, E17): {@link #geloescht(long, Instant)}
  * haelt Zeitpunkt und Konto fest, damit ein spaeterer Zugriff beides nennen kann. Die Positionen
  * gehen dabei verloren — sie zeigen ohne {@code ON DELETE} auf die Positionen des Angebots und
@@ -72,6 +77,10 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  *     null} (Plan #514, E10)
  * @param stornoGrund an einer stornierten Rechnung der freiwillige Grund des Stornos, sonst {@code
  *     null} (Plan #514, E10)
+ * @param steuerbefreiung der Grund, ohne Mehrwertsteuer zu stellen, oder {@code null} fuer „Mit
+ *     Mehrwertsteuer" (Plan #544, E1); im Entwurf frei waehlbar, mit dem Stellen festgeschrieben
+ * @param steuerhinweis der Hinweis des Grundes, wie ihn das Stellen festgeschrieben hat, sonst
+ *     {@code null} (Plan #544, E4)
  */
 public record Rechnung(
     @Nullable Long id,
@@ -94,11 +103,16 @@ public record Rechnung(
     @Nullable Instant geloeschtAm,
     @Nullable Long geloeschtVon,
     @Nullable Long stornoZuId,
-    @Nullable String stornoGrund)
+    @Nullable String stornoGrund,
+    @Nullable Steuerbefreiung steuerbefreiung,
+    @Nullable String steuerhinweis)
     implements Identifiable {
 
   /** Der Teiler, der aus einem Satz in Prozent einen Faktor macht: zwei Stellen nach links. */
   private static final int PROZENT = 2;
+
+  /** Der Satz, den eine Rechnung mit Grund festschreibt (Plan #544, E2). */
+  private static final BigDecimal OHNE_MEHRWERTSTEUER = new BigDecimal("0.00");
 
   /** Nimmt die Positionen als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public Rechnung {
@@ -106,8 +120,8 @@ public record Rechnung(
   }
 
   /**
-   * Eine Rechnung, die nie geloescht und nie storniert wurde — so entsteht und lebt jede, bis sie
-   * geloescht oder storniert wird.
+   * Eine Rechnung, die nie geloescht und nie storniert wurde und mit Mehrwertsteuer gestellt wird —
+   * so entsteht und lebt jede, bis sie geloescht oder storniert wird oder einen Grund bekommt.
    *
    * @param id technische Kennung, oder {@code null} vor dem Speichern
    * @param angebotId Kennung des Angebots
@@ -129,7 +143,8 @@ public record Rechnung(
    */
   /*
    * Siebzehn Parameter, weil die Rechnung siebzehn lebende Angaben traegt; der Konstruktor erspart
-   * jeder Stelle, die eine bestehende Rechnung baut, die leeren Angaben zu Loeschung und Storno.
+   * jeder Stelle, die eine bestehende Rechnung baut, die leeren Angaben zu Loeschung, Storno und
+   * Steuerbefreiung (Plan #544, E18).
    */
   @SuppressWarnings("PMD.ExcessiveParameterList")
   public Rechnung(
@@ -171,6 +186,8 @@ public record Rechnung(
         null,
         null,
         null,
+        null,
+        null,
         null);
   }
 
@@ -202,7 +219,8 @@ public record Rechnung(
   }
 
   /**
-   * Die Rechnung mit neuen Angaben — nur im Entwurf (#160, Kriterium 12).
+   * Die Rechnung mit neuen Angaben — nur im Entwurf (#160, Kriterium 12). Die Wahl der
+   * Mehrwertsteuer bleibt, wie sie ist.
    *
    * @param neuesDatum Datum der Rechnung
    * @param neuerLeistungszeitraum Zeitraum der Leistung als Text, oder {@code null}
@@ -214,6 +232,30 @@ public record Rechnung(
       final LocalDate neuesDatum,
       final @Nullable String neuerLeistungszeitraum,
       final List<Rechnungsposition> neuePositionen,
+      final Instant zeitpunkt) {
+    return geaendert(
+        neuesDatum, neuerLeistungszeitraum, neuePositionen, steuerbefreiung, zeitpunkt);
+  }
+
+  /**
+   * Die Rechnung mit neuen Angaben und der Wahl der Mehrwertsteuer — nur im Entwurf (Plan #544, E1;
+   * #542, Kriterium 1).
+   *
+   * <p>Der Hinweis entsteht hier noch nicht: Ihn schreibt erst {@link #gestellt} fest (E4).
+   *
+   * @param neuesDatum Datum der Rechnung
+   * @param neuerLeistungszeitraum Zeitraum der Leistung als Text, oder {@code null}
+   * @param neuePositionen die vollstaendige Positionsliste in der gewuenschten Reihenfolge
+   * @param neueSteuerbefreiung der Grund, ohne Mehrwertsteuer zu stellen, oder {@code null} fuer
+   *     „Mit Mehrwertsteuer"
+   * @param zeitpunkt Zeitpunkt der Aenderung
+   * @throws RechnungszustandPasstNicht wenn die Rechnung schon gestellt ist
+   */
+  public Rechnung geaendert(
+      final LocalDate neuesDatum,
+      final @Nullable String neuerLeistungszeitraum,
+      final List<Rechnungsposition> neuePositionen,
+      final @Nullable Steuerbefreiung neueSteuerbefreiung,
       final Instant zeitpunkt) {
     nurEntwurf();
     return new Rechnung(
@@ -237,7 +279,9 @@ public record Rechnung(
         geloeschtAm,
         geloeschtVon,
         stornoZuId,
-        stornoGrund);
+        stornoGrund,
+        neueSteuerbefreiung,
+        steuerhinweis);
   }
 
   /**
@@ -247,8 +291,13 @@ public record Rechnung(
    * was dasteht, nicht etwas anderes. Das Dokument fehlt noch; es entsteht unmittelbar danach und
    * kommt ueber {@link #mitDokument(String)} dazu (Plan #169, E7).
    *
+   * <p><b>Mit Grund wird ohne Mehrwertsteuer gestellt</b> (Plan #544, E2 und E4): Festgeschrieben
+   * werden dann der Satz 0,00 statt des geltenden und der Hinweis des Grundes. Der Hinweis kommt
+   * allein aus {@link Steuerbefreiung#hinweis()}, kein Aufrufer kann einen anderen Text
+   * unterschieben.
+   *
    * @param neueNummer die gezogene Rechnungsnummer
-   * @param neuerSteuersatz der geltende Steuersatz in Prozent
+   * @param neuerSteuersatz der geltende Steuersatz in Prozent; mit Grund nicht festgeschrieben
    * @param neuesZahlungsziel das geltende Zahlungsziel in Tagen
    * @param neuerEmpfaenger Kopie des Empfaengers, wie er jetzt gilt
    * @param neuerAbsender Kopie der eigenen Angaben, wie sie jetzt gelten
@@ -263,6 +312,7 @@ public record Rechnung(
       final Belegabsender neuerAbsender,
       final Instant zeitpunkt) {
     nurEntwurf();
+    final boolean ohneMehrwertsteuer = steuerbefreiung != null;
     return new Rechnung(
         id,
         angebotId,
@@ -271,7 +321,7 @@ public record Rechnung(
         leistungszeitraum,
         positionen,
         neueNummer,
-        neuerSteuersatz,
+        ohneMehrwertsteuer ? OHNE_MEHRWERTSTEUER : neuerSteuersatz,
         neuesZahlungsziel,
         zeitpunkt,
         pdfSchluessel,
@@ -284,7 +334,9 @@ public record Rechnung(
         geloeschtAm,
         geloeschtVon,
         stornoZuId,
-        stornoGrund);
+        stornoGrund,
+        steuerbefreiung,
+        steuerbefreiung == null ? null : steuerbefreiung.hinweis());
   }
 
   /**
@@ -321,7 +373,9 @@ public record Rechnung(
         geloeschtAm,
         geloeschtVon,
         stornoZuId,
-        stornoGrund);
+        stornoGrund,
+        steuerbefreiung,
+        steuerhinweis);
   }
 
   /**
@@ -361,7 +415,9 @@ public record Rechnung(
         geloeschtAm,
         geloeschtVon,
         stornoZuId,
-        stornoGrund);
+        stornoGrund,
+        steuerbefreiung,
+        steuerhinweis);
   }
 
   /**
@@ -402,7 +458,9 @@ public record Rechnung(
         geloeschtAm,
         geloeschtVon,
         stornoZuId,
-        grund == null || grund.isBlank() ? null : grund.strip());
+        grund == null || grund.isBlank() ? null : grund.strip(),
+        steuerbefreiung,
+        steuerhinweis);
   }
 
   /**
@@ -412,8 +470,9 @@ public record Rechnung(
    * Menge und unveraendertem Einzelpreis — <b>das Vorzeichen setzt allein diese Fabrik</b>. Weil
    * kaufmaennisch vom Nullpunkt weg gerundet wird, sind Netto, Steuer und Brutto auf den Cent die
    * negierten Summen des Ursprungs. Steuersatz, Zahlungsziel, Leistungszeitraum und Angebot kommen
-   * vom Ursprung; Nummer, Datum, die beiden Kopien und der Zeitpunkt sind die des Stornos. Das
-   * Dokument entsteht danach und kommt ueber {@link #mitDokument(String)} dazu.
+   * vom Ursprung, ebenso Grund und Hinweis einer Rechnung ohne Mehrwertsteuer (Plan #544, E11);
+   * Nummer, Datum, die beiden Kopien und der Zeitpunkt sind die des Stornos. Das Dokument entsteht
+   * danach und kommt ueber {@link #mitDokument(String)} dazu.
    *
    * <p>Der Ursprung steht in {@code GESTELLT} oder schon in {@code STORNIERT}: Der Anwendungsfall
    * darf die Stornorechnung vor oder nach dem Umstellen des Ursprungs bauen. Jeder andere Zustand
@@ -462,7 +521,9 @@ public record Rechnung(
         null,
         null,
         ursprung.requireId(),
-        null);
+        null,
+        ursprung.steuerbefreiung(),
+        ursprung.steuerhinweis());
   }
 
   /* Die Kopie einer Position mit negierter Menge — Preis, Einheit und Zuordnung bleiben. */
@@ -506,7 +567,9 @@ public record Rechnung(
         geloeschtAm,
         geloeschtVon,
         stornoZuId,
-        stornoGrund);
+        stornoGrund,
+        steuerbefreiung,
+        steuerhinweis);
   }
 
   /**
@@ -544,7 +607,9 @@ public record Rechnung(
         zeitpunkt,
         konto,
         stornoZuId,
-        stornoGrund);
+        stornoGrund,
+        steuerbefreiung,
+        steuerhinweis);
   }
 
   /* Die Kantenregel steht im Aufzaehlungstyp; die nachgetragene Rechnung fragt dort dieselbe (E4). */

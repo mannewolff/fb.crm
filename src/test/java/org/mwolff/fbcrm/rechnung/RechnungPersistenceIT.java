@@ -19,6 +19,7 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -417,5 +418,72 @@ class RechnungPersistenceIT extends AbstractIntegrationTest {
     assertThat(zumUrsprung)
         .hasValueSatisfying(r -> assertThat(r.requireId()).isEqualTo(stornorechnung.requireId()));
     assertThat(zurStornorechnung).isEmpty();
+  }
+
+  /**
+   * Die drei Spalten aus V43 (Plan #544, E1, E4, E5, E16): Grund und Hinweis einer Rechnung ohne
+   * Mehrwertsteuer und die USt-IdNr. in der Kopie des Empfaengers gehen in die Datenbank und kommen
+   * unveraendert zurueck — im Entwurf nur der Grund, gestellt alle drei.
+   */
+  @Test
+  void save_givenARechnungWithoutVat_thenReadsBackReasonNoteAndTheVatIdOfTheRecipient() {
+    // Given — ein Entwurf mit dem Grund „Geschaeftskunde im EU-Ausland".
+    final Rechnung entwurf =
+        geschrieben(
+            entwurf(List.of(beratung("3.00")))
+                .geaendert(
+                    RECHNUNGSDATUM,
+                    ZEITRAUM,
+                    List.of(beratung("3.00")),
+                    Steuerbefreiung.GESCHAEFTSKUNDE_EU,
+                    ANGELEGT));
+    final Belegempfaenger wien =
+        new Belegempfaenger(
+            "Donau GmbH",
+            new Anschrift("Ring 1", "1010", "Wien", "Österreich"),
+            null,
+            "AT",
+            "ATU12345678");
+
+    // When
+    final Rechnung gestellt =
+        geschrieben(
+            gelesen(entwurf.requireId())
+                .orElseThrow()
+                .gestellt("R26-0004", NEUNZEHN, 10, wien, ABSENDER, GESTELLT_AM)
+                .mitDokument("rechnung/1/abc.pdf"));
+
+    // Then
+    assertThat(gelesen(gestellt.requireId()))
+        .hasValueSatisfying(
+            rechnung -> {
+              assertThat(rechnung.steuerbefreiung()).isEqualTo(Steuerbefreiung.GESCHAEFTSKUNDE_EU);
+              assertThat(rechnung.steuerhinweis())
+                  .isEqualTo("Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)");
+              assertThat(rechnung.steuersatz()).isEqualByComparingTo("0.00");
+              assertThat(rechnung.empfaenger()).isEqualTo(wien);
+              assertThat(rechnung.brutto(rechnung.steuersatz()))
+                  .isEqualByComparingTo(rechnung.netto());
+            });
+  }
+
+  @Test
+  void save_givenARechnungWithVat_thenNeitherReasonNorNoteNorVatIdOfTheRecipient() {
+    // When — Kriterium 12: mit Mehrwertsteuer bleibt alles wie bisher.
+    final Rechnung gestellt =
+        geschrieben(
+            geschrieben(entwurf(List.of(beratung("3.00"))))
+                .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM)
+                .mitDokument("rechnung/1/abc.pdf"));
+
+    // Then
+    assertThat(gelesen(gestellt.requireId()))
+        .hasValueSatisfying(
+            rechnung -> {
+              assertThat(rechnung.steuerbefreiung()).isNull();
+              assertThat(rechnung.steuerhinweis()).isNull();
+              assertThat(rechnung.empfaenger()).isEqualTo(EMPFAENGER);
+              assertThat(rechnung.steuersatz()).isEqualByComparingTo(NEUNZEHN);
+            });
   }
 }

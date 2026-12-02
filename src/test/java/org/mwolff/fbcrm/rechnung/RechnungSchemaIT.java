@@ -3,6 +3,7 @@ package org.mwolff.fbcrm.rechnung;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,8 +17,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
  * Prueft das Schema der Rechnung nach {@code V18__rechnung.sql}, {@code
- * V21__rechnung_zustand_erledigt.sql}, {@code V22__rechnung_nachgetragen.sql} und {@code
- * V41__rechnung_storno.sql} gegen eine echte PostgreSQL-Instanz.
+ * V21__rechnung_zustand_erledigt.sql}, {@code V22__rechnung_nachgetragen.sql}, {@code
+ * V41__rechnung_storno.sql} und {@code V43__rechnung_ohne_mehrwertsteuer.sql} gegen eine echte
+ * PostgreSQL-Instanz.
  *
  * <p>Gegenstand sind die Zusagen, die allein die Datenbank haelt: die beiden gegenlaeufigen CHECKs
  * um den Zustand, die Eindeutigkeit der Nummer, die Wertebereiche der Positionen und die
@@ -63,6 +65,24 @@ class RechnungSchemaIT extends AbstractIntegrationTest {
           + " VALUES (?, ?, DATE '2026-11-30', ?, CAST('19.00' AS numeric), 10, now(),"
           + " 'Adler AG', 'Manfred Wolff', ?, ?)"
           + " RETURNING id";
+
+  /**
+   * Eine Rechnung mit Grund, Hinweis und Steuersatz (V43; Plan #544, E16).
+   *
+   * <p>Zustand, Satz, Grund und Hinweis gehen als Parameter hinein: Jede der drei Zusagen zeigt
+   * sich an derselben Anweisung. Im Entwurf bleiben Nummer und Zeitpunkt leer, wie {@code
+   * rechnung_entwurf} es verlangt.
+   */
+  private static final String INSERT_STEUERBEFREIUNG =
+      "INSERT INTO rechnung"
+          + " (angebot_id, zustand, rechnung_datum, nummer, steuersatz, zahlungsziel_tage,"
+          + " gestellt_am, empfaenger_firma, absender_name, steuerbefreiung, steuerhinweis)"
+          + " VALUES (?, ?, DATE '2026-12-02', ?, CAST(? AS numeric), 10,"
+          + " CASE WHEN CAST(? AS text) = 'ENTWURF' THEN NULL ELSE now() END, 'Donau GmbH', 'Manfred Wolff',"
+          + " ?, ?)";
+
+  private static final String REVERSE_CHARGE =
+      "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)";
 
   private static final String INSERT_POSITION =
       "INSERT INTO rechnung_position"
@@ -529,5 +549,92 @@ class RechnungSchemaIT extends AbstractIntegrationTest {
     assertThat(verweis).isEqualTo("bigint YES -");
     assertThat(grund).isEqualTo("text YES -");
     assertThat(ziel).isEqualTo("rechnung.id NO ACTION");
+  }
+
+  private int mitSteuerbefreiung(
+      final String zustand,
+      final @Nullable String nummer,
+      final String satz,
+      final @Nullable String grund,
+      final @Nullable String hinweis) {
+    return jdbc.update(
+        INSERT_STEUERBEFREIUNG,
+        Long.valueOf(angebotId),
+        zustand,
+        nummer,
+        satz,
+        zustand,
+        grund,
+        hinweis);
+  }
+
+  @Test
+  void steuerbefreiung_givenAnUnknownReason_thenRejectedByTheDatabase() {
+    // When / Then — nur die drei Namen des Aufzaehlungstyps (E16).
+    assertThatThrownBy(() -> mitSteuerbefreiung("ENTWURF", null, "0.00", "KLEINUNTERNEHMER", null))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_steuerbefreiung_wert");
+  }
+
+  @Test
+  void steuerhinweis_givenANoteWithoutAReason_thenRejectedByTheDatabase() {
+    // When / Then — ein Hinweis steht nur an einer Rechnung mit Grund.
+    assertThatThrownBy(
+            () -> mitSteuerbefreiung("GESTELLT", "R26-0001", "19.00", null, REVERSE_CHARGE))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_steuerhinweis_bindung");
+  }
+
+  @Test
+  void steuerbefreiung_givenAnIssuedRechnungWithAReasonAndARateAboveZero_thenRejected() {
+    // When / Then — gestellt mit Grund heisst Satz 0,00 (E2).
+    assertThatThrownBy(
+            () ->
+                mitSteuerbefreiung(
+                    "GESTELLT", "R26-0001", "19.00", "GESCHAEFTSKUNDE_EU", REVERSE_CHARGE))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_steuerbefreiung_gestellt");
+  }
+
+  @Test
+  void steuerbefreiung_givenAnIssuedRechnungWithAReasonButNoNote_thenRejected() {
+    // When / Then — gestellt mit Grund heisst festgeschriebener Hinweis (E4).
+    assertThatThrownBy(
+            () -> mitSteuerbefreiung("BEZAHLT", "R26-0001", "0.00", "AUSSERHALB_EU", null))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_steuerbefreiung_gestellt");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"GESCHAEFTSKUNDE_EU", "AUSSERHALB_EU", "BILDUNGSLEISTUNG"})
+  void steuerbefreiung_givenEveryReasonOnAnIssuedRechnungWithRateZeroAndNote_thenAccepted(
+      final String grund) {
+    // When — dieselbe Anweisung geht mit Satz 0 und Hinweis durch; sonst belegte der Fall oben
+    // nur einen Tippfehler.
+    final int betroffen = mitSteuerbefreiung("GESTELLT", "R26-0001", "0.00", grund, "Hinweis");
+
+    // Then
+    assertThat(betroffen).isEqualTo(1);
+  }
+
+  @Test
+  void steuerbefreiung_givenADraftWithAReasonButNeitherRateZeroNorNote_thenAccepted() {
+    // When — im Entwurf steht nur die Wahl; Satz und Hinweis schreibt erst das Stellen fest.
+    final int betroffen = mitSteuerbefreiung("ENTWURF", null, "19.00", "BILDUNGSLEISTUNG", null);
+
+    // Then
+    assertThat(betroffen).isEqualTo(1);
+  }
+
+  @Test
+  void migration_thenTheThreeColumnsAreOptionalWithoutDefault() {
+    // When — V43 (Plan #544, E16): Bestehende Rechnungen stehen ohne UPDATE auf „Mit
+    // Mehrwertsteuer" (Kriterium 12), weil keine der Spalten einen Vorgabewert traegt.
+    final String grund = Schutzspalten.spalte(jdbc, "rechnung", "steuerbefreiung");
+    final String hinweis = Schutzspalten.spalte(jdbc, "rechnung", "steuerhinweis");
+    final String ustId = Schutzspalten.spalte(jdbc, "rechnung", "empfaenger_umsatzsteuer_id");
+
+    // Then
+    assertThat(List.of(grund, hinweis, ustId)).containsOnly("character varying YES -");
   }
 }

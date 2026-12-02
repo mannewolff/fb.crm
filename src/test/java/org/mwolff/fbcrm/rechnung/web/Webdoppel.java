@@ -241,7 +241,9 @@ final class Webdoppel {
         neu.geloeschtAm(),
         neu.geloeschtVon(),
         neu.stornoZuId(),
-        neu.stornoGrund());
+        neu.stornoGrund(),
+        neu.steuerbefreiung(),
+        neu.steuerhinweis());
   }
 
   /**

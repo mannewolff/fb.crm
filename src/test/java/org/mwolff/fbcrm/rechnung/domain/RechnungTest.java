@@ -774,6 +774,8 @@ class RechnungTest {
             null,
             null,
             stornorechnung.stornoZuId(),
+            null,
+            null,
             null);
 
     // When / Then
@@ -825,7 +827,9 @@ class RechnungTest {
             null,
             null,
             5L,
-            "Grund");
+            "Grund",
+            null,
+            null);
 
     // When
     final List<Rechnung> uebergaenge =
@@ -849,5 +853,174 @@ class RechnungTest {
   private static Rechnung stornorechnungZu(final Rechnung ursprung) {
     return Rechnung.stornorechnungZu(
         ursprung, "R26-0017", STORNODATUM, EMPFAENGER, ABSENDER, STORNIERT_AM);
+  }
+
+  /* Ein Entwurf, an dem der genannte Grund gewaehlt ist (Plan #544, E1). */
+  private static Rechnung entwurfOhneMehrwertsteuer(final Steuerbefreiung grund) {
+    return entwurf(List.of(BERATUNG))
+        .geaendert(RECHNUNGSDATUM, ZEITRAUM, List.of(BERATUNG), grund, ANGELEGT);
+  }
+
+  @Test
+  void konstruktor_withSeventeenValues_thenWithMehrwertsteuer() {
+    // When
+    final Rechnung rechnung = entwurf(List.of(BERATUNG));
+
+    // Then — Kriterium 12: ohne Wahl steht jede Rechnung auf „Mit Mehrwertsteuer".
+    assertThat(rechnung.steuerbefreiung()).isNull();
+    assertThat(rechnung.steuerhinweis()).isNull();
+  }
+
+  @Test
+  void geaendert_givenAReasonOnADraft_thenTheDraftCarriesTheChoiceAndNoNoteYet() {
+    // Given
+    final Instant zeitpunkt = Instant.parse("2026-10-02T11:00:00Z");
+
+    // When
+    final Rechnung geaendert =
+        entwurf(List.of(BERATUNG))
+            .geaendert(
+                RECHNUNGSDATUM,
+                ZEITRAUM,
+                List.of(BERATUNG),
+                Steuerbefreiung.AUSSERHALB_EU,
+                zeitpunkt);
+
+    // Then — der Hinweis entsteht erst beim Stellen (E4).
+    assertThat(geaendert.steuerbefreiung()).isEqualTo(Steuerbefreiung.AUSSERHALB_EU);
+    assertThat(geaendert.steuerhinweis()).isNull();
+    assertThat(geaendert.zustand()).isEqualTo(Rechnungszustand.ENTWURF);
+    assertThat(geaendert.updatedAt()).isEqualTo(zeitpunkt);
+  }
+
+  @Test
+  void geaendert_givenNoReason_thenBackToMitMehrwertsteuer() {
+    // When — die Wahl laesst sich im Entwurf auch wieder zuruecknehmen (Kriterium 1).
+    final Rechnung geaendert =
+        entwurfOhneMehrwertsteuer(Steuerbefreiung.BILDUNGSLEISTUNG)
+            .geaendert(RECHNUNGSDATUM, ZEITRAUM, List.of(BERATUNG), null, GESTELLT_AM);
+
+    // Then
+    assertThat(geaendert.steuerbefreiung()).isNull();
+  }
+
+  @Test
+  void geaendert_withoutAChoice_thenKeepsTheChosenReason() {
+    // When — der bisherige Weg ohne Wahl laesst die Wahl, wie sie ist.
+    final Rechnung geaendert =
+        entwurfOhneMehrwertsteuer(Steuerbefreiung.GESCHAEFTSKUNDE_EU)
+            .geaendert(RECHNUNGSDATUM, "Oktober 2026", List.of(BERATUNG), GESTELLT_AM);
+
+    // Then
+    assertThat(geaendert.steuerbefreiung()).isEqualTo(Steuerbefreiung.GESCHAEFTSKUNDE_EU);
+    assertThat(geaendert.leistungszeitraum()).isEqualTo("Oktober 2026");
+  }
+
+  @Test
+  void geaendert_givenAReasonOnAnIssuedRechnung_thenRejected() {
+    // Given
+    final Rechnung rechnung = gestellt();
+    final List<Rechnungsposition> positionen = List.of(BERATUNG);
+
+    // When / Then — mit dem Stellen ist die Wahl festgeschrieben (Kriterium 8).
+    assertThatThrownBy(
+            () ->
+                rechnung.geaendert(
+                    RECHNUNGSDATUM,
+                    ZEITRAUM,
+                    positionen,
+                    Steuerbefreiung.AUSSERHALB_EU,
+                    GESTELLT_AM))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @ParameterizedTest
+  @EnumSource(Steuerbefreiung.class)
+  void gestellt_givenAReason_thenFixesTheRateZeroAndTheNoteOfTheReason(
+      final Steuerbefreiung grund) {
+    // When — der Satz der Einstellungen geht hinein, festgeschrieben wird 0,00 (E2).
+    final Rechnung gestellt =
+        entwurfOhneMehrwertsteuer(grund)
+            .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM);
+
+    // Then
+    assertThat(gestellt.steuerbefreiung()).isEqualTo(grund);
+    assertThat(gestellt.steuerhinweis()).isEqualTo(grund.hinweis());
+    assertThat(gestellt.steuersatz()).isEqualByComparingTo("0.00").hasScaleOf(2);
+    assertThat(gestellt.steuer(gestellt.steuersatz())).isEqualByComparingTo("0.00");
+    assertThat(gestellt.brutto(gestellt.steuersatz())).isEqualByComparingTo(gestellt.netto());
+  }
+
+  @Test
+  void gestellt_givenNoReason_thenFixesTheRateOfTheSettingsAndNoNote() {
+    // When
+    final Rechnung gestellt = gestellt();
+
+    // Then — Kriterium 12: mit Mehrwertsteuer wie bisher.
+    assertThat(gestellt.steuerbefreiung()).isNull();
+    assertThat(gestellt.steuerhinweis()).isNull();
+    assertThat(gestellt.steuersatz()).isEqualByComparingTo(NEUNZEHN);
+  }
+
+  @Test
+  void stornorechnungZu_givenAReason_thenCarriesReasonAndNoteOfTheOrigin() {
+    // Given
+    final Rechnung ursprung =
+        entwurfOhneMehrwertsteuer(Steuerbefreiung.GESCHAEFTSKUNDE_EU)
+            .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM)
+            .storniert(null, STORNIERT_AM);
+
+    // When — E11: die Stornorechnung zaehlt in der Zeile ihres Grundes.
+    final Rechnung stornorechnung = stornorechnungZu(ursprung);
+
+    // Then
+    assertThat(stornorechnung.steuerbefreiung()).isEqualTo(Steuerbefreiung.GESCHAEFTSKUNDE_EU);
+    assertThat(stornorechnung.steuerhinweis()).isEqualTo(ursprung.steuerhinweis());
+    assertThat(stornorechnung.steuersatz()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void stornorechnungZu_givenNoReason_thenNeitherReasonNorNote() {
+    // When
+    final Rechnung stornorechnung = stornorechnungZu(gestellt());
+
+    // Then
+    assertThat(stornorechnung.steuerbefreiung()).isNull();
+    assertThat(stornorechnung.steuerhinweis()).isNull();
+  }
+
+  @Test
+  void uebergaenge_thenKeepTheReasonAndTheNote() {
+    // Given — Grund und Hinweis sind festgeschrieben; kein Uebergang hebt sie still auf.
+    final Rechnung gestellt =
+        entwurfOhneMehrwertsteuer(Steuerbefreiung.AUSSERHALB_EU)
+            .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM);
+    final String hinweis = Steuerbefreiung.AUSSERHALB_EU.hinweis();
+
+    // When
+    final List<Rechnung> uebergaenge =
+        List.of(
+            gestellt.mitDokument("rechnung/11/abc.pdf"),
+            gestellt.mitZustand(Rechnungszustand.BEZAHLT, STORNIERT_AM),
+            gestellt.storniert("Falscher Kunde", STORNIERT_AM),
+            gestellt.durch(30L));
+
+    // Then
+    assertThat(uebergaenge)
+        .allSatisfy(
+            neu -> {
+              assertThat(neu.steuerbefreiung()).isEqualTo(Steuerbefreiung.AUSSERHALB_EU);
+              assertThat(neu.steuerhinweis()).isEqualTo(hinweis);
+            });
+  }
+
+  @Test
+  void geloescht_givenADraftWithAReason_thenKeepsTheChoice() {
+    // When
+    final Rechnung geloescht =
+        entwurfOhneMehrwertsteuer(Steuerbefreiung.BILDUNGSLEISTUNG).geloescht(31L, GESTELLT_AM);
+
+    // Then
+    assertThat(geloescht.steuerbefreiung()).isEqualTo(Steuerbefreiung.BILDUNGSLEISTUNG);
   }
 }

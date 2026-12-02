@@ -7,6 +7,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.jspecify.annotations.Nullable;
@@ -35,6 +36,18 @@ public final class Laenderliste {
           .map(Laenderliste::ausDemJdk)
           .sorted(Comparator.comparing(Land::name, Collator.getInstance(DEUTSCH)))
           .toList();
+
+  /**
+   * Die 27 Mitgliedstaaten der Europaeischen Union, Deutschland eingeschlossen (Plan #544, E7).
+   *
+   * <p>Eine feste Menge und kein Kennzeichen aus dem JDK: Das JDK kennt keine Mitgliedschaft, und
+   * Gebiete mit eigenem Status sind kein Ziel (#542, Kriterium 16) — es zaehlt das Kuerzel.
+   * Griechenland steht als {@code GR} nach ISO 3166-1, nicht als {@code EL}.
+   */
+  private static final Set<String> EU_MITGLIEDSTAATEN =
+      Set.of(
+          "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU", "IE",
+          "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SE", "SI", "SK");
 
   private static final Map<String, Land> NACH_KUERZEL =
       LAENDER.stream().collect(Collectors.toUnmodifiableMap(Land::kuerzel, Function.identity()));
@@ -89,6 +102,19 @@ public final class Laenderliste {
    */
   public static boolean bekannt(final @Nullable String kuerzel) {
     return name(kuerzel) != null;
+  }
+
+  /**
+   * Ob ein Kuerzel einen Mitgliedstaat der Europaeischen Union nennt (Plan #544, E7).
+   *
+   * <p>Deutschland zaehlt dazu; „ein anderes EU-Land" ist ein Mitgliedstaat und nicht {@link
+   * #VORGABE}. Wie bei {@link #bekannt(String)} zaehlt nur das Kuerzel in Grossbuchstaben.
+   *
+   * @param kuerzel das Kuerzel nach ISO 3166-1 alpha-2
+   * @return {@code true} fuer jeden der 27 Mitgliedstaaten
+   */
+  public static boolean istEuMitgliedstaat(final String kuerzel) {
+    return EU_MITGLIEDSTAATEN.contains(kuerzel);
   }
 
   /**

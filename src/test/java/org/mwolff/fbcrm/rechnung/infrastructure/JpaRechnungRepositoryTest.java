@@ -31,6 +31,7 @@ import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Die Uebersetzung zwischen Rechnung und Zeilen — in beide Richtungen.
@@ -614,7 +615,9 @@ class JpaRechnungRepositoryTest {
         neu.geloeschtAm(),
         neu.geloeschtVon(),
         neu.stornoZuId(),
-        neu.stornoGrund());
+        neu.stornoGrund(),
+        neu.steuerbefreiung(),
+        neu.steuerhinweis());
   }
 
   @Test
@@ -765,5 +768,97 @@ class JpaRechnungRepositoryTest {
             gelesen -> assertThat(gelesen.getEinheit()).isEqualTo(BERATUNG.einheit()),
             gelesen ->
                 assertThat(gelesen.getEinzelpreis()).isEqualByComparingTo(BERATUNG.einzelpreis()));
+  }
+
+  /* Gestellt ohne Mehrwertsteuer an einen Kunden in Oesterreich, mit dessen USt-IdNr. (Plan #544). */
+  private static Rechnung gestelltOhneMehrwertsteuer() {
+    final Belegempfaenger wien =
+        new Belegempfaenger(
+            "Donau GmbH",
+            new Anschrift("Ring 1", "1010", "Wien", "Österreich"),
+            null,
+            "AT",
+            "ATU12345678");
+    return entwurf(List.of(BERATUNG))
+        .geaendert(
+            RECHNUNGSDATUM,
+            ZEITRAUM,
+            List.of(BERATUNG),
+            Steuerbefreiung.GESCHAEFTSKUNDE_EU,
+            ANGELEGT)
+        .gestellt("R26-0004", NEUNZEHN, 10, wien, ABSENDER, GEAENDERT)
+        .mitDokument("rechnung/11/abc.pdf");
+  }
+
+  @Test
+  void rechnungszeile_givenAReason_thenCarriesReasonNoteAndTheVatIdOfTheRecipient() {
+    // When — E1, E4, E5: die drei neuen Spalten aus V43.
+    final RechnungEntity zeile = RechnungEntity.aus(gestelltOhneMehrwertsteuer());
+
+    // Then
+    assertThat(zeile.getSteuerbefreiung()).isEqualTo(Steuerbefreiung.GESCHAEFTSKUNDE_EU);
+    assertThat(zeile.getSteuerhinweis())
+        .isEqualTo("Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)");
+    assertThat(zeile.getSteuersatz()).isEqualByComparingTo("0.00");
+    assertThat(zeile.getEmpfaenger())
+        .isNotNull()
+        .extracting(Belegempfaenger::umsatzsteuerId)
+        .isEqualTo("ATU12345678");
+  }
+
+  @Test
+  void rechnungszeile_givenNoReason_thenNeitherReasonNorNote() {
+    // When
+    final RechnungEntity zeile = RechnungEntity.aus(gestellt(List.of(BERATUNG)));
+
+    // Then — Kriterium 12: mit Mehrwertsteuer wie bisher, und ohne USt-IdNr. des Kunden.
+    assertThat(zeile.getSteuerbefreiung()).isNull();
+    assertThat(zeile.getSteuerhinweis()).isNull();
+    assertThat(zeile.getEmpfaenger())
+        .isNotNull()
+        .extracting(Belegempfaenger::umsatzsteuerId)
+        .isNull();
+  }
+
+  @Test
+  void findById_givenARowWithAReason_thenReadsReasonNoteAndTheVatIdBack() {
+    // Given
+    final Rechnung gestellt = gestelltOhneMehrwertsteuer();
+    when(rechnungen.findById(RECHNUNG_ID)).thenReturn(Optional.of(RechnungEntity.aus(gestellt)));
+    when(positionen.findByRechnung(RECHNUNG_ID))
+        .thenReturn(List.of(positionszeile((short) 1, BERATUNG)));
+
+    // When / Then
+    assertThat(repository.findById(RECHNUNG_ID))
+        .hasValueSatisfying(
+            rechnung -> {
+              assertThat(rechnung.steuerbefreiung()).isEqualTo(Steuerbefreiung.GESCHAEFTSKUNDE_EU);
+              assertThat(rechnung.steuerhinweis()).isEqualTo(gestellt.steuerhinweis());
+              assertThat(rechnung.empfaenger()).isEqualTo(gestellt.empfaenger());
+            });
+  }
+
+  @Test
+  void findById_givenADraftWithAReason_thenReadsTheChoiceBack() {
+    // Given — im Entwurf steht die Wahl schon, der Hinweis noch nicht.
+    final Rechnung entwurf =
+        entwurf(List.of(BERATUNG))
+            .geaendert(
+                RECHNUNGSDATUM,
+                ZEITRAUM,
+                List.of(BERATUNG),
+                Steuerbefreiung.AUSSERHALB_EU,
+                ANGELEGT);
+    when(rechnungen.findById(RECHNUNG_ID)).thenReturn(Optional.of(RechnungEntity.aus(entwurf)));
+    when(positionen.findByRechnung(RECHNUNG_ID)).thenReturn(List.of());
+
+    // When / Then
+    assertThat(repository.findById(RECHNUNG_ID))
+        .hasValueSatisfying(
+            rechnung -> {
+              assertThat(rechnung.steuerbefreiung()).isEqualTo(Steuerbefreiung.AUSSERHALB_EU);
+              assertThat(rechnung.steuerhinweis()).isNull();
+              assertThat(rechnung.empfaenger()).isNull();
+            });
   }
 }

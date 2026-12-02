@@ -319,7 +319,9 @@ class RechnungStornierenUseCaseTest {
         neu.geloeschtAm(),
         neu.geloeschtVon(),
         neu.stornoZuId(),
-        neu.stornoGrund());
+        neu.stornoGrund(),
+        neu.steuerbefreiung(),
+        neu.steuerhinweis());
   }
 
   /** Der Weg mit E-Rechnung, ohne Angebotssprung. */
