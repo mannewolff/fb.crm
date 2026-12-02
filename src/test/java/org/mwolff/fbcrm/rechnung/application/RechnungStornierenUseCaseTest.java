@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -1244,5 +1245,117 @@ class RechnungStornierenUseCaseTest {
 
     // Then
     verify(angebote, never()).save(any());
+  }
+
+  // --- Gezielte Stellen des Mutationsgates (#564) ---------------------------------------------
+
+  @Test
+  void storniere_withoutABriefpapier_thenTheElementsComeFromTheRechnungslayout() {
+    // Given
+    bisZumDokument(mitSteuersatz("0.00"), Rechnungsdoppel.eigeneAngaben());
+    gewoehnlichesPdfGelingt();
+    danachTraegtDasAngebot();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then — die Elemente des gewoehnlichen Layouts, nicht die des Briefbogens.
+    final Rechnung storno = dieStornorechnung();
+    verify(drucker)
+        .drucke(
+            eq(Rechnungslayout.setze(Rechnungsbeleg.druckdaten(storno, mitSteuersatz("0.00")))),
+            isNull());
+  }
+
+  @Test
+  void storniere_withABriefpapier_thenTheElementsComeFromTheBriefbogenlayout() {
+    // Given
+    bisZumDokument(mitSteuersatz("0.00"), Rechnungsdoppel.eigeneAngaben());
+    when(briefboegen.lies()).thenReturn(MIT_BRIEFPAPIER);
+    when(briefpapier.lies("briefpapier/kopf.pdf")).thenReturn(BRIEFPAPIER);
+    when(drucker.drucke(any(), eq(BRIEFPAPIER))).thenReturn(PDF);
+    when(dokumente.lege(STORNO, PDF)).thenReturn(SCHLUESSEL);
+    danachTraegtDasAngebot();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then — die Elemente des Briefbogens, nicht die des gewoehnlichen Layouts.
+    final Rechnung storno = dieStornorechnung();
+    verify(drucker)
+        .drucke(
+            eq(
+                Briefbogenlayout.setze(
+                    Rechnungsbeleg.druckdaten(storno, mitSteuersatz("0.00")), MIT_BRIEFPAPIER)),
+            eq(BRIEFPAPIER));
+  }
+
+  @Test
+  void storniere_givenAStorniertesAngebot_thenTheRechnungenOfTheAngebotAreNotRead() {
+    // Given — die Statuskette steht still; der Abrechnungsstand wird gar nicht erst gerechnet.
+    bisZumDokument(
+        ursprung(),
+        Rechnungsdoppel.eigeneAngaben(),
+        Rechnungsdoppel.storniert(List.of(Rechnungsdoppel.beratungUeber("10"))));
+    eRechnungGelingt();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then
+    verify(rechnungen, never()).findByAngebot(anyLong());
+  }
+
+  @Test
+  void storniere_withoutEInvoice_thenAMissingPflichtangabeIsNotAddedFromToday() {
+    // Given — ein gewoehnliches PDF: die Kopie bleibt ohne Steuerangaben, auch wenn heute welche
+    // hinterlegt sind (E5 ergaenzt nur bei faelliger E-Rechnung).
+    final Rechnung ohneSteuer =
+        Rechnungsdoppel.entwurf(URSPRUNG, List.of(Rechnungsdoppel.beratung("10.00")))
+            .gestellt(
+                URSPRUNGSNUMMER,
+                new BigDecimal("0.00"),
+                14,
+                Rechnungsdoppel.EMPFAENGER_KOPIE,
+                ohneSteuerangaben(),
+                JETZT);
+    bisZumDokument(ohneSteuer, Rechnungsdoppel.eigeneAngaben());
+    gewoehnlichesPdfGelingt();
+    danachTraegtDasAngebot();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then
+    assertThat(dieStornorechnung().absender()).isEqualTo(ohneSteuerangaben());
+  }
+
+  @Test
+  void storniere_givenANameAtTheCopy_thenTheNameOfTodayDoesNotReplaceIt() {
+    // Given — heute heisst der Absender anders; die Kopie traegt ihren Namen schon.
+    final EigeneAngaben voll = Rechnungsdoppel.eigeneAngaben();
+    bisZumDokument(
+        mitKopien(Rechnungsdoppel.EMPFAENGER_KOPIE, vollerAbsender()),
+        new EigeneAngaben(
+            "Wolff Beratung GmbH",
+            voll.berufsbezeichnung(),
+            voll.anschrift(),
+            voll.email(),
+            voll.telefon(),
+            voll.webadresse(),
+            voll.steuernummer(),
+            voll.umsatzsteuerId(),
+            voll.iban(),
+            voll.bic(),
+            voll.kontoinhaber(),
+            voll.bisherigeBankverbindung()));
+    eRechnungGelingt();
+    danachTraegtDasAngebot();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then
+    assertThat(dieStornorechnung().absender().name()).isEqualTo("Manfred Wolff");
   }
 }
