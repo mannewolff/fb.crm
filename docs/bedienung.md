@@ -552,35 +552,77 @@ abrechnen. Eine Menge über dem Offenen ist erlaubt und wird an der Zeile als Hi
 
 1. In der Karte „Angaben zur Rechnung" „Rechnungsdatum" und „Leistungszeitraum" prüfen; beide sind
    vorbelegt und Pflicht.
-2. Die Mengen in „Jetzt abrechnen" anpassen. „Betrag" je Zeile sowie die Summen für netto, Steuer
-   und brutto rechnen beim Tippen mit; der Steuersatz kommt aus den Rechnungseinstellungen.
-3. „Speichern" hält den Zwischenstand fest, danach steht „Gespeichert." in der Karte.
+2. Unter „Mehrwertsteuer" wählen, ob die Rechnung mit oder ohne Mehrwertsteuer hinausgeht; vorgewählt
+   ist „Mit Mehrwertsteuer". Die Gründe für „ohne" stehen unter „Rechnung stellen".
+3. Die Mengen in „Jetzt abrechnen" anpassen. „Betrag" je Zeile sowie die Summen rechnen beim Tippen
+   mit. Bei „Mit Mehrwertsteuer" stehen dort netto, Steuer und brutto;
+   der Steuersatz bei „Mit Mehrwertsteuer" kommt aus den Rechnungseinstellungen. Bei einem Grund
+   steht dort eine einzige Summenzeile „Gesamtbetrag" mit dem Nettobetrag.
+4. „Speichern" hält den Zwischenstand fest, danach steht „Gespeichert." in der Karte.
 
 Ein Entwurf, aus dem nichts werden soll, verschwindet über das Menü ⋯ mit „Entwurf löschen".
 
 ### Rechnung stellen
 
-1. „Rechnung stellen" wählen. Die Taste ist gesperrt, solange keine Position eine Menge über 0
+1. Unter „Mehrwertsteuer" prüfen, ob die Rechnung mit oder ohne Mehrwertsteuer hinausgehen soll.
+2. „Rechnung stellen" wählen. Die Taste ist gesperrt, solange keine Position eine Menge über 0
    hat.
-2. fb.crm speichert ungespeicherte Änderungen und fragt nach, mit dem Bruttobetrag der Rechnung.
-3. Die Rückfrage mit „Rechnung stellen" bestätigen.
+3. fb.crm speichert ungespeicherte Änderungen und fragt nach, mit dem Betrag, der unten auf der
+   Rechnung steht: bei „Mit Mehrwertsteuer" dem Bruttobetrag, bei einem Grund dem Gesamtbetrag.
+4. Die Rückfrage mit „Rechnung stellen" bestätigen.
 
-Fehlen dafür noch eigene Angaben oder Angaben der Firma, nennt fb.crm sie in einer Liste unter
-„Für das Stellen fehlen noch Angaben:", und die Rechnung bleibt Entwurf. Eine Rechnung an einen
-Kunden außerhalb Deutschlands oder mit 0 % Steuer stellt fb.crm nicht: Die Meldung nennt den Grund,
-etwa „Der Kunde sitzt nicht in Deutschland." oder „Der Steuersatz beträgt 0 %.", und die Rechnung
-bleibt ein Entwurf. Diese Meldung kommt vor der Liste fehlender Angaben. Beim Stellen bekommt die
+Die Auswahl „Mehrwertsteuer" hat vier Einträge. Jeder Grund für „ohne" passt nur zu einem Land des
+Kunden:
+
+- „Mit Mehrwertsteuer": die Vorgabe, für einen Kunden in Deutschland.
+- „Ohne: Geschäftskunde im EU-Ausland": für einen Kunden in einem anderen EU-Land. Bei diesem Grund
+  sind die USt-IdNr. des Kunden und die eigene USt-IdNr. Pflicht; die eigene Steuernummer allein
+  genügt dann nicht. Ob eine Nummer echt ist, prüft fb.crm nicht.
+- „Ohne: Kunde außerhalb der EU": für einen Kunden außerhalb der EU.
+- „Ohne: Steuerfreie Bildungsleistung": für einen Kunden in Deutschland, etwa eine
+  Bildungseinrichtung, deren Dozent steuerfreie Leistungen abrechnet.
+
+Die Wahl lässt sich ändern, solange die Rechnung ein Entwurf ist; mit dem Stellen ist sie
+festgeschrieben. Ändern kann sie, wer Rechnungen bearbeiten darf; ReadOnly sieht sie nur.
+
+Passt der Grund nicht zum Land des Kunden, stellt fb.crm die Rechnung nicht, und die Meldung nennt
+Grund und Land, etwa „Der Grund „Kunde außerhalb der EU“ passt nicht zum Land des Kunden
+(Österreich).". Eine Rechnung „Mit Mehrwertsteuer" an einen Kunden außerhalb Deutschlands stellt
+fb.crm ebenfalls nicht: Die Meldung beginnt mit „Der Kunde sitzt nicht in Deutschland." und
+verweist auf die Auswahl „Mehrwertsteuer", unter der ein Grund zu wählen ist. Steht in den
+Rechnungseinstellungen ein Steuersatz von 0 %, stellt fb.crm eine Rechnung „Mit Mehrwertsteuer"
+nicht; die Meldung nennt „Der Steuersatz beträgt 0 %.". In jedem dieser Fälle bleibt die Rechnung
+ein Entwurf.
+
+Fehlen danach noch eigene Angaben oder Angaben der Firma, nennt fb.crm sie in einer Liste unter
+„Für das Stellen fehlen noch Angaben:", beim Grund „Geschäftskunde im EU-Ausland" auch „USt-IdNr."
+(die eigene, unter „Eigene Angaben") und „USt-IdNr. der Firma", und die Rechnung bleibt Entwurf. Die
+Meldung zu Land und Steuersatz kommt vor dieser Liste. Beim Stellen bekommt die
 Rechnung die nächste Nummer aus dem Nummernkreis der Rechnungseinstellungen; keine Nummer wird
 doppelt vergeben. Nummer, Beträge, Steuersatz und Zahlungsziel sind damit festgeschrieben.
 
 ### Das Rechnungsdokument
 
 Die gestellte Rechnung zeigt ihren Beleg mit Nummer, Angaben,
-Positionen und Summen. „Herunterladen" gibt das Rechnungsdokument als PDF heraus, auf dem
-hinterlegten Briefpapier, sonst in der Gestaltung von fb.crm. In der Übersicht „Rechnungen" lädt
-das Symbol in der Spalte „Dokument" dasselbe PDF herunter. Neben „Herunterladen" stehen „Als bezahlt
-markieren" und „Abschreiben" für den Ausgang der Forderung; „Zurück auf gestellt" nimmt beides
-zurück.
+Positionen und Summen. Unter „Angaben zur Rechnung" steht bei „Mehrwertsteuer", ob sie mit oder
+ohne Mehrwertsteuer gestellt ist, und bei „ohne" der Grund. „Herunterladen" gibt das
+Rechnungsdokument als PDF heraus, auf dem hinterlegten Briefpapier, sonst in der Gestaltung von
+fb.crm. In der Übersicht „Rechnungen" lädt das Symbol in der Spalte „Dokument" dasselbe PDF
+herunter. Neben „Herunterladen" stehen „Als bezahlt markieren" und „Abschreiben" für den Ausgang der
+Forderung; „Zurück auf gestellt" nimmt beides zurück.
+
+Eine Rechnung ohne Mehrwertsteuer weist keine Steuer aus: In der Ansicht und auf dem Dokument steht
+statt netto, Steuer und brutto eine einzige Summenzeile „Gesamtbetrag". Auf dem Dokument steht
+direkt darunter der Hinweis ihres Grundes:
+
+- „Geschäftskunde im EU-Ausland": „Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)"
+- „Kunde außerhalb der EU": „Nicht im Inland steuerbare Leistung"
+- „Steuerfreie Bildungsleistung": „Steuerfrei nach § 4 Nr. 21 UStG"
+
+Beim Grund „Geschäftskunde im EU-Ausland" steht zusätzlich die USt-IdNr. des Kunden unter seiner
+Anschrift und die eigene USt-IdNr. direkt beim Hinweis, auch auf eigenem Briefpapier mit
+abgeschalteter Zeile für Steuer- und Bankangaben. Die Hinweistexte sind vorläufig, bis die
+Steuerberatung ihren Wortlaut bestätigt hat.
 
 ### Die Bankzeile
 
@@ -632,11 +674,13 @@ Storniert wird immer die ganze Rechnung.
 fb.crm schreibt dazu eine Stornorechnung mit der nächsten Nummer aus dem Nummernkreis und dem Datum
 von heute. Sie nennt Nummer und Datum der Ursprungsrechnung und trägt denselben Empfänger, dieselben
 Positionen, Steuer und Summen mit Minus. „Herunterladen" gibt sie als PDF heraus, als E-Rechnung wie
-jede gestellte Rechnung; ging die Ursprungsrechnung an einen Kunden außerhalb Deutschlands oder
-trägt sie 0 % Steuer, als gewöhnliches PDF. Die Ursprungsrechnung trägt danach den Zustand
+jede gestellte Rechnung. Zu einer Rechnung ohne Mehrwertsteuer übernimmt die Stornorechnung Grund und
+Hinweis, weist keine Steuer aus und ist ebenfalls eine E-Rechnung. Nur eine Rechnung ohne Grund, die
+an einen Kunden außerhalb Deutschlands ging oder 0 % Steuer trägt, etwa eine ältere, bekommt eine
+Stornorechnung als gewöhnliches PDF. Die Ursprungsrechnung trägt danach den Zustand
 „Storniert", die Stornorechnung steht als eigene Zeile mit dem Zustand „Stornorechnung" in der
 Übersicht „Rechnungen". Beide Seiten nennen einander mit Nummer und Datum, führen zueinander und
-zeigen den Grund. Die Mengen der stornierten Rechnung sind am Angebot wieder offen und lassen sich
+zeigen den Grund des Stornos. Die Mengen der stornierten Rechnung sind am Angebot wieder offen und lassen sich
 neu abrechnen. Das Storno lässt sich nicht zurücknehmen; „Als bezahlt markieren", „Abschreiben" und
 „Zurück auf gestellt" gibt es an beiden Rechnungen nicht mehr.
 

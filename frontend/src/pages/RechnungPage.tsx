@@ -70,6 +70,13 @@ import { betrag, dezimal, euro, hundertstel } from '../lib/geld';
 import { kennungAus } from '../lib/kennung';
 import { istGestellt } from '../lib/rechnungszustand';
 import type { Rechnungszustand } from '../lib/rechnungszustand';
+import {
+  MEHRWERTSTEUER_AUSWAHL,
+  alsSteuerbefreiung,
+  steuerbefreiungAuswahl,
+  steuerbefreiungName,
+} from '../lib/steuerbefreiung';
+import type { Steuerbefreiung } from '../lib/steuerbefreiung';
 import { KEIN_ZEITRAUM, tagWort } from '../lib/tag';
 import { ABSTAND_BUEHNE, RADIUS_RUND, TASTE_INNENABSTAND, ZAHLEN_KLASSE } from '../theme';
 
@@ -152,6 +159,13 @@ import { ABSTAND_BUEHNE, RADIUS_RUND, TASTE_INNENABSTAND, ZAHLEN_KLASSE } from '
  * offen und zeigt die Meldung selbst, mit denselben Bausteinen wie beim Stellen. Die stornierte
  * Rechnung und die Stornorechnung haben keine Zustandstasten mehr, nennen einander im Kopf mit
  * Nummer und Datum und zeigen den Grund.
+ *
+ * <b>Die Auswahl „Mehrwertsteuer" gehoert zu den Angaben des Entwurfs</b> (#542, Kriterien 1, 2, 13;
+ * Plan #544, E3, E14): Sie ist Zustand der Seite wie Datum und Zeitraum und geht mit dem Speichern
+ * hinaus. Die Maske rechnet nach der aktuellen, auch ungespeicherten Wahl — mit einem Grund mit 0,
+ * sonst mit dem Satz der Rechnungseinstellungen aus der Antwort; mit einem Grund steht statt der
+ * drei Summen eine einzige Zeile „Gesamtbetrag". Ohne Schreibrecht ist die Auswahl gesperrt, aber
+ * sichtbar; das Recht setzt der Server durch. Die gestellte Rechnung nennt die Wahl in ihren Angaben.
  */
 
 const NICHT_GEFUNDEN = 'Diese Rechnung gibt es nicht.';
@@ -238,7 +252,16 @@ const ANGABE_WORT: ReadonlyMap<string, string> = new Map([
   ['firma.strasse', 'Straße und Hausnummer der Firma'],
   ['firma.plz', 'Postleitzahl der Firma'],
   ['firma.ort', 'Ort der Firma'],
+  // Nur beim Grund „Geschäftskunde im EU-Ausland" (Plan #544, E9).
+  ['umsatzsteuerId', 'USt-IdNr.'],
+  ['firma.umsatzsteuerId', 'USt-IdNr. der Firma'],
 ]);
+
+/** Der Wert der Auswahl fuer „Mit Mehrwertsteuer" — ein `select` fuehrt nur Zeichenketten. */
+const MIT_MEHRWERTSTEUER = 'MIT';
+
+/** Die Beschriftung der Auswahl am Entwurf und des Eintrags in der Ansicht. */
+const MEHRWERTSTEUER = 'Mehrwertsteuer';
 
 /** Was die Ansicht gerade weiss. */
 type Stand =
@@ -252,9 +275,11 @@ interface Texte {
   /** Tag (`YYYY-MM-DD`), wie das `date`-Feld ihn fuehrt. */
   readonly rechnungDatum: string;
   readonly leistungszeitraum: string;
+  /** Die Wahl der Auswahl „Mehrwertsteuer": der Grund, oder `null` fuer „Mit Mehrwertsteuer". */
+  readonly steuerbefreiung: Steuerbefreiung | null;
 }
 
-const LEERE_TEXTE: Texte = { rechnungDatum: '', leistungszeitraum: '' };
+const LEERE_TEXTE: Texte = { rechnungDatum: '', leistungszeitraum: '', steuerbefreiung: null };
 
 /**
  * Eine Zeile der Maske: die festen Angaben der Position und die zwei Felder.
@@ -318,7 +343,17 @@ function alsTexte(rechnung: Rechnung): Texte {
   return {
     rechnungDatum: rechnung.rechnungDatum,
     leistungszeitraum: rechnung.leistungszeitraum ?? '',
+    steuerbefreiung: rechnung.steuerbefreiung,
   };
+}
+
+/**
+ * Der Satz, mit dem die Maske gerade rechnet (Plan #544, E3): mit einem Grund 0, sonst der Satz der
+ * Rechnungseinstellungen. Nicht der gelieferte Satz des Entwurfs — der traegt die <b>gespeicherte</b>
+ * Wahl, und nach einem ungespeicherten Zurueckstellen auf „Mit Mehrwertsteuer" stuende dort 0 %.
+ */
+function maskensatz(rechnung: Rechnung, steuerbefreiung: Steuerbefreiung | null): number {
+  return steuerbefreiung === null ? rechnung.einstellungssatzInHundertsteln : 0;
 }
 
 /** Jede Zeile mit ihrer gelesenen Menge — einmal gelesen, von Tafel, Summen und Rumpf benutzt. */
@@ -400,6 +435,7 @@ function eigeneEingabenAus(texte: Texte, zeilen: readonly Maskenzeile[]): readon
   return [
     { bezeichnung: 'Rechnungsdatum', wert: tagWort(texte.rechnungDatum) },
     { bezeichnung: 'Leistungszeitraum', wert: texte.leistungszeitraum },
+    { bezeichnung: MEHRWERTSTEUER, wert: steuerbefreiungAuswahl(texte.steuerbefreiung) },
     ...zeilen.map((zeile, stelle) => ({
       bezeichnung: `Position ${String(stelle + 1)}`,
       wert: `${zeile.bezeichnung} · ${zeile.menge} ${EINHEIT_WORT[zeile.einheit]}`,
@@ -478,14 +514,19 @@ function Summenzeile({
  *
  * Die Werte kommen als fertige Zeichenketten herein: Der Entwurf setzt an die Stelle einer
  * unlesbaren Menge einen Strich, der Beleg nie.
+ *
+ * <b>Ohne Mehrwertsteuer steht eine einzige Zeile „Gesamtbetrag"</b> mit dem Nettobetrag (#542,
+ * Kriterien 2 und 3): Eine Rechnung, die keine Steuer ausweist, zeigt auch keine Zeile dafuer.
  */
 function Summen({
   satzInHundertsteln,
+  ohneMehrwertsteuer,
   netto,
   steuer,
   brutto,
 }: {
   readonly satzInHundertsteln: number;
+  readonly ohneMehrwertsteuer: boolean;
   readonly netto: string;
   readonly steuer: string;
   readonly brutto: string;
@@ -500,13 +541,19 @@ function Summen({
         borderTop: `1px solid ${theme.vars.palette.kupferwolke.linie}`,
       })}
     >
-      <Summenzeile testid="rechnung-netto" name="Summe (netto)" wert={netto} />
-      <Summenzeile
-        testid="rechnung-steuer"
-        name={`Mehrwertsteuer ${dezimal(satzInHundertsteln, ',')} %`}
-        wert={steuer}
-      />
-      <Summenzeile testid="rechnung-brutto" name="Bruttobetrag" wert={brutto} stark />
+      {ohneMehrwertsteuer ? (
+        <Summenzeile testid="rechnung-gesamtbetrag" name="Gesamtbetrag" wert={netto} stark />
+      ) : (
+        <>
+          <Summenzeile testid="rechnung-netto" name="Summe (netto)" wert={netto} />
+          <Summenzeile
+            testid="rechnung-steuer"
+            name={`Mehrwertsteuer ${dezimal(satzInHundertsteln, ',')} %`}
+            wert={steuer}
+          />
+          <Summenzeile testid="rechnung-brutto" name="Bruttobetrag" wert={brutto} stark />
+        </>
+      )}
     </Box>
   );
 }
@@ -628,6 +675,26 @@ function Angaben({ rechnung }: { readonly rechnung: Rechnung }) {
 }
 
 /**
+ * Die Wahl der gestellten Rechnung als Eintrag (#542, Kriterium 9) und, nur mit Mehrwertsteuer, ihr
+ * Steuersatz: Ohne Mehrwertsteuer weist die Rechnung keine Steuer aus, und ein Satz „0,00 %" stuende
+ * neben dem Grund, der ihn schon erklaert.
+ */
+function steuerEintraege(rechnung: Rechnung): readonly Stammeintrag[] {
+  if (rechnung.steuerbefreiung !== null) {
+    return [
+      {
+        name: MEHRWERTSTEUER,
+        wert: `Ohne Mehrwertsteuer — ${steuerbefreiungName(rechnung.steuerbefreiung)}`,
+      },
+    ];
+  }
+  return [
+    { name: MEHRWERTSTEUER, wert: steuerbefreiungAuswahl(null) },
+    { name: 'Steuersatz', wert: `${dezimal(rechnung.steuersatzInHundertsteln, ',')} %` },
+  ];
+}
+
+/**
  * Die festgeschriebenen Angaben der gestellten Rechnung (Kriterium 14).
  *
  * Steuersatz und Zahlungsziel stehen hier und nicht am Entwurf: Beide gelten erst mit dem Stellen,
@@ -640,7 +707,7 @@ function Rechnungsangaben({ rechnung }: { readonly rechnung: Rechnung }) {
       eintraege={[
         { name: 'Rechnungsdatum', wert: tagWort(rechnung.rechnungDatum) },
         { name: 'Leistungszeitraum', wert: rechnung.leistungszeitraum ?? KEIN_ZEITRAUM },
-        { name: 'Steuersatz', wert: `${dezimal(rechnung.steuersatzInHundertsteln, ',')} %` },
+        ...steuerEintraege(rechnung),
         { name: 'Zahlungsziel', wert: zahlungszielWort(rechnung.zahlungszielTage) },
       ]}
     />
@@ -804,9 +871,18 @@ function Rueckfrage({
   );
 }
 
-/** Der Satz der Rueckfrage vor dem Stellen — er nennt den Bruttobetrag der Antwort. */
-function stellfrage(bruttoInCent: number): string {
-  return `Die Rechnung über ${euro(bruttoInCent)} geht so hinaus. Das lässt sich nicht zurücknehmen: Danach kann sie weder geändert noch gelöscht werden.`;
+/**
+ * Der Satz der Rueckfrage vor dem Stellen — er nennt den Betrag, der auf der Rechnung unten steht:
+ * den Bruttobetrag der Antwort, ohne Mehrwertsteuer den Nettobetrag als Gesamtbetrag (#542,
+ * Kriterium 2).
+ */
+function endbetrag(rechnung: Rechnung): number {
+  return rechnung.steuerbefreiung === null ? rechnung.bruttoInCent : rechnung.nettoInCent;
+}
+
+/** Der Satz der Rueckfrage vor dem Stellen. */
+function stellfrage(betragInCent: number): string {
+  return `Die Rechnung über ${euro(betragInCent)} geht so hinaus. Das lässt sich nicht zurücknehmen: Danach kann sie weder geändert noch gelöscht werden.`;
 }
 
 /**
@@ -889,7 +965,7 @@ function Rechnungsansicht() {
   const [laeuft, setzeLaeuft] = useState(false);
   // Seit dem letzten Lesen oder Speichern wurde getippt — dann geht vor dem Stellen ein PUT hinaus.
   const [ungespeichert, setzeUngespeichert] = useState(false);
-  // Der Bruttobetrag, ueber den die Rueckfrage gerade fragt; `null`, solange sie nicht offen ist.
+  // Der Endbetrag, ueber den die Rueckfrage gerade fragt; `null`, solange sie nicht offen ist.
   const [frage, setzeFrage] = useState<number | null>(null);
   // Ob die Rueckfrage vor dem Abschreiben offen ist (Issue #253).
   const [abschreibfrage, setzeAbschreibfrage] = useState(false);
@@ -971,8 +1047,7 @@ function Rechnungsansicht() {
         rechnungDatum: texte.rechnungDatum,
         leistungszeitraum: texte.leistungszeitraum.trim(),
         positionen: gerechnet.eingaben,
-        // Die Wahl bleibt, wie sie ist, bis die Seite sie selbst anbietet (Plan #544, Issue #554).
-        steuerbefreiung: rechnung.steuerbefreiung,
+        steuerbefreiung: texte.steuerbefreiung,
       });
       uebernimm(neu);
       setzeGespeichert(true);
@@ -997,7 +1072,7 @@ function Rechnungsansicht() {
    * Der Weg zur Rueckfrage: erst sichern, was noch nicht gesichert ist, dann fragen.
    *
    * Scheitert das Speichern, wird nicht gefragt — die Rechnung ginge sonst mit einem anderen Inhalt
-   * hinaus, als der Mensch gerade liest. Gefragt wird ueber den Bruttobetrag der <b>Antwort</b>.
+   * hinaus, als der Mensch gerade liest. Gefragt wird ueber den Endbetrag der <b>Antwort</b>.
    */
   const stellenFragen = async (rechnung: Rechnung, gerechnet: Gerechnetes | null) => {
     if (ungespeichert) {
@@ -1005,10 +1080,10 @@ function Rechnungsansicht() {
       if (neu === null) {
         return;
       }
-      setzeFrage(neu.bruttoInCent);
+      setzeFrage(endbetrag(neu));
       return;
     }
-    setzeFrage(rechnung.bruttoInCent);
+    setzeFrage(endbetrag(rechnung));
   };
 
   /**
@@ -1304,7 +1379,7 @@ function Rechnungsansicht() {
     );
   }
 
-  /** Die Maske des Entwurfs: Angaben, Positionstafel und die drei Summen. */
+  /** Die Maske des Entwurfs: Angaben samt Auswahl „Mehrwertsteuer", Positionstafel und Summen. */
   function entwurfZu(rechnung: Rechnung, gerechnet: Gerechnetes | null): ReactNode {
     const summen = gerechnet?.summen ?? null;
     const wert = (cent: number | undefined) => (cent === undefined ? '—' : euro(cent));
@@ -1350,6 +1425,30 @@ function Rechnungsansicht() {
               fullWidth
               slotProps={{ htmlInput: { maxLength: ZEITRAUM_LAENGE } }}
             />
+            <TextField
+              select
+              label={MEHRWERTSTEUER}
+              value={texte.steuerbefreiung ?? MIT_MEHRWERTSTEUER}
+              onChange={(ereignis) => {
+                aendereTexte({
+                  ...texte,
+                  steuerbefreiung: alsSteuerbefreiung(ereignis.target.value),
+                });
+              }}
+              // Ohne Schreibrecht sichtbar, aber gesperrt (Kriterium 13, E14).
+              disabled={!darfFachlichSchreiben}
+              fullWidth
+              slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+            >
+              {MEHRWERTSTEUER_AUSWAHL.map((eintrag) => (
+                <option
+                  key={eintrag.grund ?? MIT_MEHRWERTSTEUER}
+                  value={eintrag.grund ?? MIT_MEHRWERTSTEUER}
+                >
+                  {eintrag.wort}
+                </option>
+              ))}
+            </TextField>
           </Box>
         </Karte>
         <Karte titel="Positionen" anzahl={zeilen.length}>
@@ -1368,7 +1467,8 @@ function Rechnungsansicht() {
               ))}
             </Tafel>
             <Summen
-              satzInHundertsteln={rechnung.steuersatzInHundertsteln}
+              satzInHundertsteln={maskensatz(rechnung, texte.steuerbefreiung)}
+              ohneMehrwertsteuer={texte.steuerbefreiung !== null}
               netto={wert(summen?.nettoInCent)}
               steuer={wert(summen?.steuerInCent)}
               brutto={wert(summen?.bruttoInCent)}
@@ -1458,6 +1558,7 @@ function Rechnungsansicht() {
             </Tafel>
             <Summen
               satzInHundertsteln={rechnung.steuersatzInHundertsteln}
+              ohneMehrwertsteuer={rechnung.steuerbefreiung !== null}
               netto={euro(rechnung.nettoInCent)}
               steuer={euro(rechnung.steuerInCent)}
               brutto={euro(rechnung.bruttoInCent)}
@@ -1495,7 +1596,7 @@ function Rechnungsansicht() {
     );
   }
 
-  const gerechnet = gerechnetesAus(reihen, rechnung.steuersatzInHundertsteln);
+  const gerechnet = gerechnetesAus(reihen, maskensatz(rechnung, texte.steuerbefreiung));
   return (
     <Box sx={spalten}>
       {fehler === null ? null : <Alert severity="error">{fehler}</Alert>}

@@ -1774,3 +1774,249 @@ describe('RechnungPage — stornieren (#509; Plan #514, E11, E12)', () => {
     expect(within(kopf()).getByText('Stornorechnung')).toBeInTheDocument();
   });
 });
+
+describe('RechnungPage — ohne Mehrwertsteuer (#542, Kriterien 1 bis 4, 9, 13; Plan #544, E3, E9, E14)', () => {
+  const HINWEIS_EU = 'Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)';
+
+  /** Der gespeicherte Entwurf mit dem EU-Grund: Der Server rechnet ihn mit 0 % (E3). */
+  const ENTWURF_EU = {
+    ...GESPEICHERT,
+    steuerbefreiung: 'GESCHAEFTSKUNDE_EU',
+    steuerhinweis: HINWEIS_EU,
+    steuersatz: 0,
+    steuer: 0,
+    brutto: 9600,
+  };
+
+  /** Dieselbe Rechnung, gestellt. */
+  const GESTELLT_EU = {
+    ...ENTWURF_EU,
+    zustand: 'GESTELLT',
+    nummer: '0002-2026',
+    zahlungszielTage: 14,
+    version: 5,
+  };
+
+  /** Die Auswahl „Mehrwertsteuer" am Entwurf. */
+  function auswahl(): HTMLElement {
+    return screen.getByRole('combobox', { name: 'Mehrwertsteuer' });
+  }
+
+  /** Der gewaehlte Eintrag der Auswahl. */
+  function gewaehlt(): HTMLElement {
+    return within(auswahl()).getByRole('option', { selected: true });
+  }
+
+  it('bietet genau die vier Eintraege, „Mit Mehrwertsteuer" vorgewaehlt (Kriterium 1)', async () => {
+    fetchNachPfad({ [WEG]: json(200, ENTWURF) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(
+      within(auswahl())
+        .getAllByRole('option')
+        .map((eintrag) => eintrag.textContent),
+    ).toEqual([
+      'Mit Mehrwertsteuer',
+      'Ohne: Geschäftskunde im EU-Ausland',
+      'Ohne: Kunde außerhalb der EU',
+      'Ohne: Steuerfreie Bildungsleistung',
+    ]);
+    expect(gewaehlt()).toHaveAccessibleName('Mit Mehrwertsteuer');
+    expect(auswahl()).toBeEnabled();
+  });
+
+  it('zeigt ReadOnly die gespeicherte Wahl, laesst sie aber nicht aendern (Kriterium 13, E14)', async () => {
+    alsRolle('READ_ONLY');
+    fetchNachPfad({ [WEG]: json(200, ENTWURF_EU) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(auswahl()).toBeDisabled();
+    expect(gewaehlt()).toHaveAccessibleName('Ohne: Geschäftskunde im EU-Ausland');
+  });
+
+  it('laesst einen Employee waehlen (Kriterium 13)', async () => {
+    alsRolle('EMPLOYEE');
+    fetchNachPfad({ [WEG]: json(200, ENTWURF) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(auswahl()).toBeEnabled();
+  });
+
+  it('zeigt bei einem Grund eine einzige Summenzeile „Gesamtbetrag" mit dem Nettobetrag (Kriterium 2)', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({ [WEG]: json(200, GESPEICHERT) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await nutzer.selectOptions(auswahl(), 'Ohne: Kunde außerhalb der EU');
+
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('Gesamtbetrag');
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('9.600,00 €');
+    expect(screen.queryByTestId('rechnung-netto')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('rechnung-steuer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('rechnung-brutto')).not.toBeInTheDocument();
+  });
+
+  it('schickt die Wahl beim Speichern mit', async () => {
+    const nutzer = userEvent.setup();
+    let gesendet: unknown;
+    fetchNachPfad({
+      [WEG]: json(200, GESPEICHERT),
+      [WEG_AENDERN]: (rumpf) => {
+        gesendet = alsJson(rumpf);
+        return json(200, { ...ENTWURF_EU, version: 5 })();
+      },
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await nutzer.selectOptions(auswahl(), 'Ohne: Geschäftskunde im EU-Ausland');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(await screen.findByText('Gespeichert.')).toBeInTheDocument();
+    expect(gesendet).toMatchObject({ steuerbefreiung: 'GESCHAEFTSKUNDE_EU' });
+    expect(gewaehlt()).toHaveAccessibleName('Ohne: Geschäftskunde im EU-Ausland');
+  });
+
+  it('schickt nach dem Zurueckstellen auf „Mit Mehrwertsteuer" keinen Grund mehr', async () => {
+    const nutzer = userEvent.setup();
+    let gesendet: unknown;
+    fetchNachPfad({
+      [WEG]: json(200, ENTWURF_EU),
+      [WEG_AENDERN]: (rumpf) => {
+        gesendet = alsJson(rumpf);
+        return json(200, { ...GESPEICHERT, version: 5 })();
+      },
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await nutzer.selectOptions(auswahl(), 'Mit Mehrwertsteuer');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(await screen.findByText('Gespeichert.')).toBeInTheDocument();
+    expect(gesendet).toMatchObject({ steuerbefreiung: null });
+  });
+
+  it('nennt in der Rueckfrage beim Stellen den Nettobetrag als Gesamtbetrag (Kriterium 2)', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({ [WEG]: json(200, ENTWURF_EU) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    const frage = await frageOeffnen(nutzer);
+
+    expect(frage).toHaveTextContent('9.600,00 €');
+    expect(frage).not.toHaveTextContent('11.424,00 €');
+  });
+
+  it('sichert eine ungespeicherte Wahl vor der Rueckfrage und nennt den Betrag der Antwort', async () => {
+    const nutzer = userEvent.setup();
+    let gesendet: unknown;
+    fetchNachPfad({
+      [WEG]: json(200, GESPEICHERT),
+      [WEG_AENDERN]: (rumpf) => {
+        gesendet = alsJson(rumpf);
+        return json(200, { ...ENTWURF_EU, version: 5 })();
+      },
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await nutzer.selectOptions(auswahl(), 'Ohne: Geschäftskunde im EU-Ausland');
+    const frage = await frageOeffnen(nutzer);
+
+    expect(gesendet).toMatchObject({ steuerbefreiung: 'GESCHAEFTSKUNDE_EU' });
+    expect(frage).toHaveTextContent('9.600,00 €');
+  });
+
+  it('rechnet nach dem ungespeicherten Zurueckstellen mit dem Satz der Einstellungen (E3)', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({ [WEG]: json(200, ENTWURF_EU) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('9.600,00 €');
+
+    await nutzer.selectOptions(auswahl(), 'Mit Mehrwertsteuer');
+
+    expect(screen.queryByTestId('rechnung-gesamtbetrag')).not.toBeInTheDocument();
+    expect(screen.getByTestId('rechnung-netto')).toHaveTextContent('9.600,00 €');
+    expect(screen.getByTestId('rechnung-steuer')).toHaveTextContent('19,00 %');
+    expect(screen.getByTestId('rechnung-steuer')).toHaveTextContent('1.824,00 €');
+    expect(screen.getByTestId('rechnung-brutto')).toHaveTextContent('11.424,00 €');
+  });
+
+  it('nennt die Wahl unter den eigenen Eingaben nach einer Abweisung als geloescht', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      [WEG]: json(200, GESPEICHERT),
+      [WEG_AENDERN]: geloescht('Anna'),
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await nutzer.selectOptions(auswahl(), 'Ohne: Steuerfreie Bildungsleistung');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    const eigene = await screen.findByRole('region', { name: 'Deine Eingaben' });
+    expect(eigene).toHaveTextContent('Mehrwertsteuer');
+    expect(eigene).toHaveTextContent('Ohne: Steuerfreie Bildungsleistung');
+  });
+
+  it('nennt in der Ansicht der gestellten Rechnung die Wahl mit dem Grund (Kriterien 3 und 9)', async () => {
+    fetchNachPfad({ [WEG]: json(200, GESTELLT_EU) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    const stammdaten = screen.getByTestId('rechnung-stammdaten');
+    expect(within(stammdaten).getByText('Mehrwertsteuer')).toBeInTheDocument();
+    expect(stammdaten).toHaveTextContent('Ohne Mehrwertsteuer — Geschäftskunde im EU-Ausland');
+    expect(within(stammdaten).queryByText('Steuersatz')).not.toBeInTheDocument();
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('9.600,00 €');
+    expect(screen.queryByTestId('rechnung-netto')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('rechnung-steuer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('rechnung-brutto')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Mehrwertsteuer' })).not.toBeInTheDocument();
+  });
+
+  it('nennt in der Ansicht einer Rechnung ohne Grund „Mit Mehrwertsteuer" und den Steuersatz (Kriterium 9)', async () => {
+    fetchNachPfad({ [WEG]: json(200, GESTELLT) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    const stammdaten = screen.getByTestId('rechnung-stammdaten');
+    expect(stammdaten).toHaveTextContent('Mit Mehrwertsteuer');
+    expect(within(stammdaten).getByText('Steuersatz')).toBeInTheDocument();
+    expect(screen.getByTestId('rechnung-brutto')).toHaveTextContent('11.424,00 €');
+    expect(screen.queryByTestId('rechnung-gesamtbetrag')).not.toBeInTheDocument();
+  });
+
+  it('nennt fehlende USt-IdNr. mit ihrem Wort in der Liste fehlender Angaben (Kriterium 4, E9)', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      [WEG]: json(200, ENTWURF_EU),
+      [WEG_STELLEN]: problem(422, 'Fuer das Stellen fehlen Pflichtangaben.', {
+        umsatzsteuerId: ['Diese Angabe ist fuer eine Rechnung noetig.'],
+        'firma.umsatzsteuerId': ['Diese Angabe ist fuer eine Rechnung noetig.'],
+      }),
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await stelle(nutzer);
+    const hinweis = await screen.findByTestId('rechnung-pflichtangaben');
+
+    expect(hinweis).toHaveTextContent('Für das Stellen fehlen noch Angaben:');
+    expect(within(hinweis).getByText(/^USt-IdNr\. —/u)).toBeInTheDocument();
+    expect(within(hinweis).getByText(/^USt-IdNr\. der Firma —/u)).toBeInTheDocument();
+  });
+});
