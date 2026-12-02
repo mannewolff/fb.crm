@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
@@ -26,6 +27,7 @@ import org.mwolff.fbcrm.auth.Konten;
 import org.mwolff.fbcrm.auth.domain.AccountRepository;
 import org.mwolff.fbcrm.auth.domain.SecretHasher;
 import org.mwolff.fbcrm.common.Geschaeftszone;
+import org.mwolff.fbcrm.jahresabschluss.web.JahresabschlussResponse;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.mwolff.fbcrm.rechnung.infrastructure.KositPruefung;
@@ -52,6 +54,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * <p>Die Szenarien mit Hinweis auf dem Dokument (Plan #544, E10, E15; Kriterien 3, 4 und 7) lesen
  * das heruntergeladene Dokument wie die Oberflaeche: den Text des PDF und die eingebettete {@code
  * factur-x.xml}, die der Validator der KoSIT ohne Fehler bestehen muss.
+ *
+ * <p>Das Szenario „Storno und Jahresabschluss" (Kriterien 10 und 11; E11, E12) liest zusaetzlich
+ * den Abschluss des laufenden Jahres, wie ihn die Seite „Jahresabschlüsse" bekommt.
  */
 class RechnungOhneMehrwertsteuerIT extends AbstractIntegrationTest {
 
@@ -228,6 +233,66 @@ class RechnungOhneMehrwertsteuerIT extends AbstractIntegrationTest {
     assertThat(KositPruefung.fehler(facturX(pdf))).isEmpty();
   }
 
+  @Test
+  @DisplayName("Szenario: Storno und Jahresabschluss")
+  void szenario_StornoUndJahresabschluss() throws IOException {
+    // Angenommen eine Rechnung über 1.000,00 € mit dem Grund „Kunde außerhalb der EU", datiert auf
+    // den 1. Januar des laufenden Jahres, die einzige Rechnung ohne Mehrwertsteuer im Jahr — das
+    // Storno datiert die Anwendung auf heute, darum steht das Jahr fest (Plan #544, Fund 3).
+    final int jahr = heute.getYear();
+    final long firmaId = firmaAnlegen("CH", null);
+    final long angebotId = bestelltesAngebot(firmaId, "10.00");
+    final RechnungResponse rechnung =
+        gestellt(
+            entwurfUeber(
+                    angebotId, "10.00", Steuerbefreiung.AUSSERHALB_EU, LocalDate.of(jahr, 1, 1))
+                .id());
+    assertThat(rechnung.netto()).isEqualByComparingTo("1000.00");
+
+    // Wenn ich sie storniere
+    final ResponseEntity<RechnungResponse> antwort =
+        rufAufStand(
+            "/api/rechnungen/" + rechnung.id() + "/storno",
+            HttpMethod.POST,
+            null,
+            RechnungResponse.class,
+            "rechnung",
+            rechnung.id());
+    assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.OK);
+    final RechnungResponse storniert = Objects.requireNonNull(antwort.getBody());
+    final RechnungResponse storno = lese(Objects.requireNonNull(storniert.stornorechnung()).id());
+
+    // Dann trägt die Stornorechnung denselben Hinweis und keine Mehrwertsteuer
+    assertThat(storno.zustand()).isEqualTo(Rechnungszustand.STORNORECHNUNG);
+    assertThat(storno.steuerbefreiung()).isEqualTo(Steuerbefreiung.AUSSERHALB_EU);
+    assertThat(storno.steuer()).isEqualByComparingTo(BigDecimal.ZERO);
+    assertThat(storno.brutto()).isEqualByComparingTo("-1000.00");
+    final byte[] pdf = heruntergeladen(storno.id());
+    assertThat(text(pdf)).contains(Steuerbefreiung.AUSSERHALB_EU.hinweis());
+
+    // Und sie ist eine E-Rechnung (Stornorechnung, 384) ohne Fehler in der Prüfung der KoSIT
+    final byte[] xml = facturX(pdf);
+    assertThat(new String(xml, StandardCharsets.UTF_8)).contains("TypeCode>384</");
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+
+    // Und der Jahresabschluss des Jahres zeigt die Karte „Umsatzsteuer je Steuersatz" mit der Zeile
+    // „Kunde außerhalb der EU", 0,00 € netto und 0,00 € Umsatzsteuer
+    final JahresabschlussResponse abschluss =
+        Objects.requireNonNull(
+            ruf(
+                    "/api/jahresabschluesse/" + jahr,
+                    HttpMethod.GET,
+                    null,
+                    JahresabschlussResponse.class)
+                .getBody());
+    assertThat(abschluss.steuerzeilen())
+        .singleElement()
+        .satisfies(
+            zeile -> assertThat(zeile.grund()).isEqualTo(Steuerbefreiung.AUSSERHALB_EU),
+            zeile -> assertThat(zeile.netto()).isEqualByComparingTo("0.00"),
+            zeile -> assertThat(zeile.umsatzsteuer()).isEqualByComparingTo("0.00"));
+  }
+
   private <T> ResponseEntity<T> ruf(
       final String pfad,
       final HttpMethod methode,
@@ -340,6 +405,15 @@ class RechnungOhneMehrwertsteuerIT extends AbstractIntegrationTest {
   /** Ein Entwurf zum Angebot, auf die Menge gesetzt und mit der Wahl der Mehrwertsteuer. */
   private RechnungResponse entwurfUeber(
       final long angebotId, final String menge, final @Nullable Steuerbefreiung grund) {
+    return entwurfUeber(angebotId, menge, grund, heute);
+  }
+
+  /** Derselbe Entwurf mit frei gewaehltem Rechnungsdatum. */
+  private RechnungResponse entwurfUeber(
+      final long angebotId,
+      final String menge,
+      final @Nullable Steuerbefreiung grund,
+      final LocalDate rechnungDatum) {
     final RechnungResponse neu =
         Objects.requireNonNull(
             ruf(
@@ -353,7 +427,7 @@ class RechnungOhneMehrwertsteuerIT extends AbstractIntegrationTest {
     position.put("bezeichnung", "Beratung");
     position.put("menge", menge);
     final Map<String, Object> rumpf = new LinkedHashMap<>();
-    rumpf.put("rechnungDatum", heute.toString());
+    rumpf.put("rechnungDatum", rechnungDatum.toString());
     rumpf.put("leistungszeitraum", ZEITRAUM);
     rumpf.put("positionen", List.of(position));
     rumpf.put("steuerbefreiung", grund == null ? null : grund.name());

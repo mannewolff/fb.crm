@@ -186,7 +186,8 @@ public class Rechnungsauskunft {
    * mit denselben Betraegen (E5) — bei der geschriebenen Rechnung Brutto ueber {@link
    * GeltenderSteuersatz}, beim Nachtrag Netto und Brutto wie erfasst. Darum ergibt die Summe ueber
    * die Zeilen eines Zeitraums denselben Cent wie die Abrechnung seiner Monate. Ein Nachtrag traegt
-   * keinen Steuersatz, und keiner wird aus seinen Betraegen abgeleitet.
+   * keinen Steuersatz, und keiner wird aus seinen Betraegen abgeleitet. Eine Rechnung ohne
+   * Mehrwertsteuer nennt ihren Grund (Plan #544, E12); ihr Brutto ist ihr Netto (E2).
    *
    * <p>Die Reihenfolge ist keine Zusage: Wer die Zeilen liest, gruppiert und summiert sie.
    *
@@ -222,7 +223,10 @@ public class Rechnungsauskunft {
     return AbgerechneteMengen.aus(bestand.findAlle()).jePosition();
   }
 
-  /* Die Zeile einer geschriebenen Rechnung — ihr Satz ist der geltende, ihre Firma die des Angebots. */
+  /*
+   * Die Zeile einer geschriebenen Rechnung — ihr Satz ist der geltende, ihre Firma die des Angebots,
+   * ihr Grund der festgeschriebene (Plan #544, E12).
+   */
   private static GestellteRechnung zeile(
       final Rechnung rechnung, final BigDecimal aktuellerSatz, final Firmenblick blick) {
     final BigDecimal satz = GeltenderSteuersatz.fuer(rechnung, aktuellerSatz);
@@ -234,7 +238,8 @@ public class Rechnungsauskunft {
         satz,
         rechnung.zustand(),
         firmaId,
-        blick.nameVon(firmaId));
+        blick.nameVon(firmaId),
+        rechnung.steuerbefreiung());
   }
 
   /* Die Zeile eines Nachtrags — Betraege wie erfasst, kein Satz, die Firma an ihm selbst. */

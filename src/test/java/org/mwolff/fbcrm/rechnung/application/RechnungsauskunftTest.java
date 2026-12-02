@@ -2,6 +2,7 @@ package org.mwolff.fbcrm.rechnung.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -36,6 +37,7 @@ import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Was die Rechnung anderen Modulen ueber ihre gestellten Rechnungen sagt (Plan #208, E5).
@@ -1424,5 +1426,112 @@ class RechnungsauskunftTest {
                 Rechnungszustand.STORNORECHNUNG,
                 Rechnungsdoppel.FIRMA,
                 Rechnungsdoppel.FIRMENNAME));
+  }
+
+  /* Eine gestellte Rechnung mit Grund (Plan #544, E2): Das Stellen schreibt den Satz 0,00 fest. */
+  private static Rechnung mitGrund(
+      final long id, final String nummer, final Steuerbefreiung grund) {
+    final Rechnung entwurf =
+        Rechnungsdoppel.entwurf(id, List.of(Rechnungsdoppel.beratung("10.00")));
+    return entwurf
+        .geaendert(
+            ERSTER_OKTOBER,
+            entwurf.leistungszeitraum(),
+            entwurf.positionen(),
+            grund,
+            Rechnungsdoppel.ANGELEGT)
+        .gestellt(
+            nummer,
+            new BigDecimal("19.00"),
+            10,
+            Rechnungsdoppel.EMPFAENGER_KOPIE,
+            Rechnungsdoppel.ABSENDER_KOPIE,
+            Rechnungsdoppel.ANGELEGT);
+  }
+
+  @Test
+  void gestellteRechnungen_withAGrund_thenTheLineCarriesItAndBruttoEqualsNetto() {
+    // Given — eine Rechnung „Kunde ausserhalb der EU" neben einer mit Mehrwertsteuer (#542,
+    //         Kriterium 11; Plan #544, E2, E12).
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                mitGrund(1L, "R26-0001", Steuerbefreiung.AUSSERHALB_EU),
+                Rechnungsdoppel.gestellt(
+                    2L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0002",
+                    List.of(Rechnungsdoppel.beratung("10.00")),
+                    ERSTER_OKTOBER)));
+
+    // When
+    final List<GestellteRechnung> zeilen = auskunft.gestellteRechnungen();
+
+    // Then — die Zeile mit Grund traegt ihn, den Satz 0,00 und brutto gleich netto; die andere
+    //        keinen Grund.
+    assertThat(zeilen)
+        .containsExactlyInAnyOrder(
+            new GestellteRechnung(
+                ERSTER_OKTOBER,
+                new BigDecimal("1000.00"),
+                new BigDecimal("1000.00"),
+                new BigDecimal("0.00"),
+                Rechnungszustand.GESTELLT,
+                Rechnungsdoppel.FIRMA,
+                Rechnungsdoppel.FIRMENNAME,
+                Steuerbefreiung.AUSSERHALB_EU),
+            new GestellteRechnung(
+                ERSTER_OKTOBER,
+                new BigDecimal("1000.00"),
+                new BigDecimal("1070.00"),
+                new BigDecimal("7.00"),
+                Rechnungszustand.GESTELLT,
+                Rechnungsdoppel.FIRMA,
+                Rechnungsdoppel.FIRMENNAME));
+  }
+
+  @Test
+  void gestellteRechnungen_withTheStornoOfARechnungWithGrund_thenBothLinesCarryTheGrund() {
+    // Given — die Stornorechnung uebernimmt den Grund ihres Ursprungs (#542, Kriterium 10).
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    final Rechnung storniert =
+        mitGrund(1L, "R26-0001", Steuerbefreiung.AUSSERHALB_EU)
+            .storniert("Falscher Kunde", Rechnungsdoppel.ANGELEGT);
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                storniert,
+                Rechnung.stornorechnungZu(
+                    storniert,
+                    "R26-0002",
+                    ERSTER_OKTOBER.plusDays(5),
+                    Rechnungsdoppel.EMPFAENGER_KOPIE,
+                    Rechnungsdoppel.ABSENDER_KOPIE,
+                    Rechnungsdoppel.ANGELEGT)));
+
+    // When
+    final List<GestellteRechnung> zeilen = auskunft.gestellteRechnungen();
+
+    // Then — beide mit Grund, die Stornorechnung mit Minus und ohne Steuer.
+    assertThat(zeilen)
+        .extracting(
+            GestellteRechnung::netto,
+            GestellteRechnung::brutto,
+            GestellteRechnung::zustand,
+            GestellteRechnung::grund)
+        .containsExactlyInAnyOrder(
+            tuple(
+                new BigDecimal("1000.00"),
+                new BigDecimal("1000.00"),
+                Rechnungszustand.STORNIERT,
+                Steuerbefreiung.AUSSERHALB_EU),
+            tuple(
+                new BigDecimal("-1000.00"),
+                new BigDecimal("-1000.00"),
+                Rechnungszustand.STORNORECHNUNG,
+                Steuerbefreiung.AUSSERHALB_EU));
   }
 }

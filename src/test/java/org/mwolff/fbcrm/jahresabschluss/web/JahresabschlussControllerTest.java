@@ -27,6 +27,7 @@ import org.mwolff.fbcrm.jahresabschluss.application.Jahreszeile;
 import org.mwolff.fbcrm.jahresabschluss.application.Kundenzeile;
 import org.mwolff.fbcrm.jahresabschluss.application.Rechnungsstand;
 import org.mwolff.fbcrm.jahresabschluss.application.Steuerzeile;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
@@ -73,8 +74,13 @@ class JahresabschlussControllerTest {
         new Rechnungsstand(3, 1, new BigDecimal("200.00"), 1, new BigDecimal("100.00")),
         List.of(
             new Steuerzeile(
-                new BigDecimal("19.00"), new BigDecimal("1000.00"), new BigDecimal("190.00")),
-            new Steuerzeile(null, new BigDecimal("500.00"), new BigDecimal("75.00"))),
+                new BigDecimal("19.00"), null, new BigDecimal("1000.00"), new BigDecimal("190.00")),
+            new Steuerzeile(
+                new BigDecimal("0.00"),
+                Steuerbefreiung.AUSSERHALB_EU,
+                new BigDecimal("250.00"),
+                new BigDecimal("0.00")),
+            new Steuerzeile(null, null, new BigDecimal("500.00"), new BigDecimal("75.00"))),
         new Angebotsbilanz(
             4, 3, 1, new BigDecimal("75.0"), new BigDecimal("4000.00"), new BigDecimal("3000.00")),
         List.of(
@@ -179,14 +185,34 @@ class JahresabschlussControllerTest {
     mockMvc
         .perform(get(PFAD + "/2025"))
         .andExpect(status().isOk())
-        .andExpect(jsonPath("$.steuerzeilen.length()").value(2))
+        .andExpect(jsonPath("$.steuerzeilen.length()").value(3))
         .andExpect(jsonPath("$.steuerzeilen[0].satz").value(19.00))
         .andExpect(jsonPath("$.steuerzeilen[0].netto").value(1000.00))
         .andExpect(jsonPath("$.steuerzeilen[0].umsatzsteuer").value(190.00))
-        .andExpect(jsonPath("$.steuerzeilen[1].satz").hasJsonPath())
-        .andExpect(jsonPath("$.steuerzeilen[1].satz").value(nullValue()))
-        .andExpect(jsonPath("$.steuerzeilen[1].netto").value(500.00))
-        .andExpect(jsonPath("$.steuerzeilen[1].umsatzsteuer").value(75.00));
+        .andExpect(jsonPath("$.steuerzeilen[2].satz").hasJsonPath())
+        .andExpect(jsonPath("$.steuerzeilen[2].satz").value(nullValue()))
+        .andExpect(jsonPath("$.steuerzeilen[2].netto").value(500.00))
+        .andExpect(jsonPath("$.steuerzeilen[2].umsatzsteuer").value(75.00));
+  }
+
+  @Test
+  void abschluss_thenEachTaxLineCarriesItsGrundAsKeyOrNull() throws Exception {
+    // Given — #542, Kriterium 11; Plan #544, E12: die Zeile je Grund nennt seinen Schluessel, jede
+    //         andere Zeile traegt grund null.
+    when(useCase.abschluss(JAHR_2025)).thenReturn(abschluss());
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD + "/2025"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.steuerzeilen[0].grund").hasJsonPath())
+        .andExpect(jsonPath("$.steuerzeilen[0].grund").value(nullValue()))
+        .andExpect(jsonPath("$.steuerzeilen[1].grund").value("AUSSERHALB_EU"))
+        .andExpect(jsonPath("$.steuerzeilen[1].satz").value(0.00))
+        .andExpect(jsonPath("$.steuerzeilen[1].netto").value(250.00))
+        .andExpect(jsonPath("$.steuerzeilen[1].umsatzsteuer").value(0.00))
+        .andExpect(jsonPath("$.steuerzeilen[2].grund").hasJsonPath())
+        .andExpect(jsonPath("$.steuerzeilen[2].grund").value(nullValue()));
   }
 
   @Test

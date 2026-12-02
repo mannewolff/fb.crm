@@ -43,6 +43,7 @@ import org.mwolff.fbcrm.rechnung.application.GestellteRechnung;
 import org.mwolff.fbcrm.rechnung.application.Monatsabrechnung;
 import org.mwolff.fbcrm.rechnung.application.Rechnungsauskunft;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Die Uebersicht aller Jahre des Jahresabschlusses (#287, Kriterien 1 und 3; Plan #288, E7, E8,
@@ -1077,5 +1078,149 @@ class JahresabschlussUseCaseTest {
     assertThat(abschluss.kunden())
         .containsExactly(new Kundenzeile(ADLER, new BigDecimal("-1000.00"), null));
     assertThat(abschluss.arbeitszeit().erloesJeStunde()).isEqualTo(new BigDecimal("-125.00"));
+  }
+
+  /* Eine Rechnung ohne Mehrwertsteuer: Satz 0,00, brutto gleich netto (Plan #544, E2). */
+  private static GestellteRechnung mitGrund(
+      final LocalDate datum,
+      final String netto,
+      final Rechnungszustand zustand,
+      final Steuerbefreiung grund) {
+    return new GestellteRechnung(
+        datum,
+        new BigDecimal(netto),
+        new BigDecimal(netto),
+        new BigDecimal("0.00"),
+        zustand,
+        FIRMA,
+        ADLER,
+        grund);
+  }
+
+  @Test
+  void abschluss_withGruenden_thenOneZeileEachAfterTheSaetzeInEnumOrderAndTheNachtragLast() {
+    // Given — eine alte Rechnung zu 0 % ohne Grund, eine zu 19 %, je Grund eine, dazu ein
+    //         Nachtrag (#542, Kriterium 11; Plan #544, E12).
+    gegeben(
+        List.of(
+            mitGrund(LocalDate.of(2025, 1, 1), "300.00", BEZAHLT, Steuerbefreiung.BILDUNGSLEISTUNG),
+            rechnung(LocalDate.of(2025, 2, 1), "1000.00", "1190.00", "19.00", GESTELLT),
+            mitGrund(LocalDate.of(2025, 3, 1), "200.00", GESTELLT, Steuerbefreiung.AUSSERHALB_EU),
+            rechnung(LocalDate.of(2025, 4, 1), "50.00", "50.00", "0.00", GESTELLT),
+            rechnung(LocalDate.of(2025, 5, 1), "80.00", "95.20", null, GESTELLT),
+            mitGrund(
+                LocalDate.of(2025, 6, 1), "400.00", GESTELLT, Steuerbefreiung.GESCHAEFTSKUNDE_EU),
+            mitGrund(LocalDate.of(2025, 7, 1), "25.00", BEZAHLT, Steuerbefreiung.AUSSERHALB_EU)),
+        List.of());
+
+    // When / Then — Saetze aufsteigend, die alte Rechnung zu 0 % in ihrer Satzzeile, dann die
+    //               Gruende in Enum-Reihenfolge mit dem Satz 0,00, zuletzt „Steuersatz nicht
+    //               erfasst".
+    final BigDecimal nullKommaNull = new BigDecimal("0.00");
+    assertThat(useCase.abschluss(Year.of(2025)).steuerzeilen())
+        .extracting(
+            Steuerzeile::satz, Steuerzeile::grund, Steuerzeile::netto, Steuerzeile::umsatzsteuer)
+        .containsExactly(
+            tuple(nullKommaNull, null, new BigDecimal("50.00"), nullKommaNull),
+            tuple(
+                new BigDecimal("19.00"), null, new BigDecimal("1000.00"), new BigDecimal("190.00")),
+            tuple(
+                nullKommaNull,
+                Steuerbefreiung.GESCHAEFTSKUNDE_EU,
+                new BigDecimal("400.00"),
+                nullKommaNull),
+            tuple(
+                nullKommaNull,
+                Steuerbefreiung.AUSSERHALB_EU,
+                new BigDecimal("225.00"),
+                nullKommaNull),
+            tuple(
+                nullKommaNull,
+                Steuerbefreiung.BILDUNGSLEISTUNG,
+                new BigDecimal("300.00"),
+                nullKommaNull),
+            tuple(null, null, new BigDecimal("80.00"), new BigDecimal("15.20")));
+  }
+
+  @Test
+  void abschluss_whenTheOnlyZeileIsAGrundZeile_thenTheAufteilungStaysVisible() {
+    // Given — nur Rechnungen „Kunde ausserhalb der EU": eine einzige Zeile, und doch steht die
+    //         Karte (#542, Kriterium 11; E12).
+    gegeben(
+        List.of(
+            mitGrund(LocalDate.of(2025, 3, 1), "1000.00", GESTELLT, Steuerbefreiung.AUSSERHALB_EU)),
+        List.of());
+
+    // When / Then
+    assertThat(useCase.abschluss(Year.of(2025)).steuerzeilen())
+        .containsExactly(
+            new Steuerzeile(
+                new BigDecimal("0.00"),
+                Steuerbefreiung.AUSSERHALB_EU,
+                new BigDecimal("1000.00"),
+                new BigDecimal("0.00")));
+  }
+
+  @Test
+  void abschluss_whenOnlyAnOldRechnungAt0PercentWithoutGrund_thenTheAufteilungIsLeftOut() {
+    // Given — eine alte Rechnung zu 0 % ohne Grund ist eine Satzzeile und keine Grund-Zeile.
+    gegeben(
+        List.of(rechnung(LocalDate.of(2025, 4, 1), "50.00", "50.00", "0.00", GESTELLT)), List.of());
+
+    // When / Then
+    assertThat(useCase.abschluss(Year.of(2025)).steuerzeilen()).isEmpty();
+  }
+
+  @Test
+  void abschluss_whenTheStornorechnungOfARechnungWithGrundFallsInTheYear_thenMinusInItsZeile() {
+    // Given — das Szenario „Storno und Jahresabschluss": Rechnung im Maerz, Storno im Mai, beide
+    //         mit dem Grund „Kunde ausserhalb der EU", dazu eine Rechnung zu 19 %.
+    gegeben(
+        List.of(
+            rechnung(LocalDate.of(2026, 2, 1), "500.00", "595.00", "19.00", GESTELLT),
+            mitGrund(LocalDate.of(2026, 3, 2), "1000.00", STORNIERT, Steuerbefreiung.AUSSERHALB_EU),
+            mitGrund(
+                LocalDate.of(2026, 5, 4),
+                "-1000.00",
+                STORNORECHNUNG,
+                Steuerbefreiung.AUSSERHALB_EU)),
+        List.of());
+
+    // When
+    final Jahresabschluss abschluss = useCase.abschluss(Year.of(2026));
+
+    // Then — die Grund-Zeile traegt 1.000 − 1.000, die Einnahmen zaehlen beide mit (brutto gleich
+    //        netto), und oben kommt keine Zahl hinzu.
+    assertThat(abschluss.einnahmen())
+        .isEqualTo(
+            new Einnahmen(
+                new BigDecimal("500.00"), new BigDecimal("595.00"), new BigDecimal("95.00")));
+    assertThat(abschluss.steuerzeilen())
+        .extracting(
+            Steuerzeile::satz, Steuerzeile::grund, Steuerzeile::netto, Steuerzeile::umsatzsteuer)
+        .containsExactly(
+            tuple(new BigDecimal("19.00"), null, new BigDecimal("500.00"), new BigDecimal("95.00")),
+            tuple(
+                new BigDecimal("0.00"),
+                Steuerbefreiung.AUSSERHALB_EU,
+                new BigDecimal("0.00"),
+                new BigDecimal("0.00")));
+  }
+
+  @Test
+  void abschluss_withAGrund_thenEinnahmenCountItWithBruttoEqualToNetto() {
+    // Given — eine Rechnung zu 19 % und eine mit Grund (#542, Kriterium 11; E2).
+    gegeben(
+        List.of(
+            rechnung(LocalDate.of(2025, 2, 1), "1000.00", "1190.00", "19.00", GESTELLT),
+            mitGrund(
+                LocalDate.of(2025, 3, 1), "400.00", BEZAHLT, Steuerbefreiung.GESCHAEFTSKUNDE_EU)),
+        List.of());
+
+    // When / Then
+    assertThat(useCase.abschluss(Year.of(2025)).einnahmen())
+        .isEqualTo(
+            new Einnahmen(
+                new BigDecimal("1400.00"), new BigDecimal("1590.00"), new BigDecimal("190.00")));
   }
 }
