@@ -67,6 +67,9 @@ const ENTWURF = {
   stornoGrund: null,
   stornorechnung: null,
   ursprung: null,
+  steuerbefreiung: null,
+  steuerhinweis: null,
+  einstellungssatzInHundertsteln: 1900,
 };
 
 const ENTWURF_VERENGT = {
@@ -91,6 +94,9 @@ const ENTWURF_VERENGT = {
   stornoGrund: null,
   stornorechnung: null,
   ursprung: null,
+  steuerbefreiung: null,
+  steuerhinweis: null,
+  einstellungssatzInHundertsteln: 1900,
 };
 
 /** Der Empfaenger, wie das Stellen ihn festschreibt. */
@@ -100,6 +106,7 @@ const EMPFAENGER = {
   plz: '28195',
   ort: 'Bremen',
   land: 'Deutschland',
+  umsatzsteuerId: null,
 };
 
 /** Die eigenen Angaben, wie das Stellen sie festschreibt. */
@@ -256,6 +263,17 @@ const EINGABE = {
   rechnungDatum: '2026-10-01',
   leistungszeitraum: 'Oktober 2026',
   positionen: [{ angebotPositionId: 3, bezeichnung: 'Konzeption', menge: '80.00' }],
+  steuerbefreiung: null,
+} as const;
+
+/** Ein Entwurf ohne Mehrwertsteuer (Plan #544, E3, E13): Satz 0, brutto gleich netto. */
+const ENTWURF_OHNE = {
+  ...ENTWURF,
+  steuersatz: 0,
+  steuer: 0,
+  brutto: 9600,
+  steuerbefreiung: 'AUSSERHALB_EU',
+  steuerhinweis: 'Nicht im Inland steuerbare Leistung',
 };
 
 afterEach(() => {
@@ -301,12 +319,36 @@ describe('parseRechnung', () => {
     expect(parseRechnung({ ...ENTWURF, angebotTitel: null }).angebotTitel).toBeNull();
   });
 
+  it('liest Grund, Hinweis und Einstellungssatz eines Entwurfs ohne Mehrwertsteuer (Plan #544, E13)', () => {
+    expect(parseRechnung(ENTWURF_OHNE)).toEqual({
+      ...ENTWURF_VERENGT,
+      steuersatzInHundertsteln: 0,
+      steuerInCent: 0,
+      bruttoInCent: 960000,
+      steuerbefreiung: 'AUSSERHALB_EU',
+      steuerhinweis: 'Nicht im Inland steuerbare Leistung',
+      einstellungssatzInHundertsteln: 1900,
+    });
+  });
+
+  it('liest die USt-IdNr. des Empfaengers aus der Kopie (Plan #544, E13)', () => {
+    const empfaenger = { ...EMPFAENGER, umsatzsteuerId: 'ATU12345678' };
+    expect(parseRechnung({ ...GESTELLT, empfaenger }).empfaenger).toEqual(empfaenger);
+  });
+
   it('nimmt eine Rechnung ohne Leistungszeitraum an', () => {
     expect(parseRechnung({ ...ENTWURF, leistungszeitraum: null }).leistungszeitraum).toBeNull();
   });
 
   it('nimmt eine Kopie mit lauter leeren Anschriftsfeldern an', () => {
-    const karg = { firma: 'Adler AG', strasse: null, plz: null, ort: null, land: null };
+    const karg = {
+      firma: 'Adler AG',
+      strasse: null,
+      plz: null,
+      ort: null,
+      land: null,
+      umsatzsteuerId: null,
+    };
 
     expect(parseRechnung({ ...GESTELLT, empfaenger: karg }).empfaenger).toEqual(karg);
   });
@@ -339,6 +381,14 @@ describe('parseRechnung', () => {
     ['Zahlungsziel als Text', { ...GESTELLT, zahlungszielTage: '14' }],
     ['Empfaenger ohne Firma', { ...GESTELLT, empfaenger: { ...EMPFAENGER, firma: null } }],
     ['Empfaenger mit Ort als Zahl', { ...GESTELLT, empfaenger: { ...EMPFAENGER, ort: 28195 } }],
+    ['unbekannter Grund', { ...ENTWURF, steuerbefreiung: 'KLEINUNTERNEHMER' }],
+    ['Grund fehlt', { ...ENTWURF, steuerbefreiung: undefined }],
+    ['Hinweis als Zahl', { ...ENTWURF, steuerhinweis: 1 }],
+    ['Einstellungssatz fehlt', { ...ENTWURF, einstellungssatzInHundertsteln: undefined }],
+    ['Einstellungssatz als Text', { ...ENTWURF, einstellungssatzInHundertsteln: '1900' }],
+    ['Einstellungssatz negativ', { ...ENTWURF, einstellungssatzInHundertsteln: -1 }],
+    ['Einstellungssatz gebrochen', { ...ENTWURF, einstellungssatzInHundertsteln: 19.5 }],
+    ['USt-IdNr. als Zahl', { ...GESTELLT, empfaenger: { ...EMPFAENGER, umsatzsteuerId: 1 } }],
     ['Absender ohne Name', { ...GESTELLT, absender: { ...ABSENDER, name: null } }],
     ['Absender mit Telefon als Zahl', { ...GESTELLT, absender: { ...ABSENDER, telefon: 421 } }],
     ['Zeilen als Objekt', { ...ENTWURF, zeilen: {} }],
@@ -647,6 +697,17 @@ describe('die Wege', () => {
         body: JSON.stringify(EINGABE),
         headers: expect.objectContaining({ 'If-Match': '"3"' }) as unknown,
       }),
+    );
+  });
+
+  it('schickt den gewaehlten Grund als `steuerbefreiung` mit (Plan #544, E13)', async () => {
+    const fetchMock = fetchNachPfad({ 'PUT /api/rechnungen/4': json(200, ENTWURF_OHNE) });
+    const eingabe = { ...EINGABE, steuerbefreiung: 'AUSSERHALB_EU' } as const;
+
+    expect((await rechnungAendern(4, 3, eingabe)).steuerbefreiung).toBe('AUSSERHALB_EU');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/rechnungen/4',
+      expect.objectContaining({ method: 'PUT', body: JSON.stringify(eingabe) }),
     );
   });
 

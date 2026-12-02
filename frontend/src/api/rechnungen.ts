@@ -15,6 +15,8 @@ import {
 } from './verengen';
 import { alsRechnungszustand } from '../lib/rechnungszustand';
 import type { Rechnungszustand } from '../lib/rechnungszustand';
+import { alsSteuerbefreiung } from '../lib/steuerbefreiung';
+import type { Steuerbefreiung } from '../lib/steuerbefreiung';
 
 /**
  * Alle Wege der Rechnung: die Liste, die Wahl „Neue Rechnung", der Entwurf und die gestellte
@@ -123,6 +125,8 @@ export interface Belegempfaenger {
   readonly plz: string | null;
   readonly ort: string | null;
   readonly land: string | null;
+  /** Die USt-IdNr. des Kunden aus der Kopie, oder `null` (Plan #544, E13). */
+  readonly umsatzsteuerId: string | null;
 }
 
 /** Die eigenen Angaben, wie sie beim Stellen galten (Kriterium 14) — eine Kopie, kein Verweis. */
@@ -196,6 +200,15 @@ export interface Rechnung {
   readonly stornorechnung: Rechnungsverweis | null;
   /** An der Stornorechnung der Verweis auf die Rechnung, die sie aufhebt, sonst `null`. */
   readonly ursprung: Rechnungsverweis | null;
+  /** Der Grund, ohne Mehrwertsteuer zu stellen, oder `null` fuer „Mit Mehrwertsteuer" (Plan #544, E13). */
+  readonly steuerbefreiung: Steuerbefreiung | null;
+  /** Der Hinweis des Grundes, wie der Server ihn fuehrt, oder `null` ohne Grund. */
+  readonly steuerhinweis: string | null;
+  /**
+   * Der Satz der Rechnungseinstellungen in Hundertstel-Prozent: Mit ihm rechnet die Maske, wenn sie
+   * ungespeichert auf „Mit Mehrwertsteuer" zurueckstellt (Plan #544, E3).
+   */
+  readonly einstellungssatzInHundertsteln: number;
 }
 
 /**
@@ -267,6 +280,8 @@ export interface RechnungEingabe {
   readonly rechnungDatum: string;
   readonly leistungszeitraum: string;
   readonly positionen: readonly AbrechnungsangabeEingabe[];
+  /** Der gewaehlte Grund, oder `null` fuer „Mit Mehrwertsteuer" (Plan #544, E13). */
+  readonly steuerbefreiung: Steuerbefreiung | null;
 }
 
 function rechnungszustand(wert: unknown): Rechnungszustand {
@@ -275,6 +290,27 @@ function rechnungszustand(wert: unknown): Rechnungszustand {
     throw new TypeError(FORMFEHLER);
   }
   return zustand;
+}
+
+/** Der Grund der Antwort, `null` fuer „Mit Mehrwertsteuer" — ein unbekannter Schluessel scheitert. */
+function steuerbefreiung(wert: unknown): Steuerbefreiung | null {
+  if (wert === null) {
+    return null;
+  }
+  const grund = alsSteuerbefreiung(wert);
+  if (grund === null) {
+    throw new TypeError(FORMFEHLER);
+  }
+  return grund;
+}
+
+/** Ein Satz, der schon in ganzen Hundertstel-Prozent kommt — eine ganze, nicht negative Zahl. */
+function ganzeHundertstel(wert: unknown): number {
+  const satz = zahl(wert);
+  if (!Number.isInteger(satz) || satz < 0) {
+    throw new TypeError(FORMFEHLER);
+  }
+  return satz;
 }
 
 function parseEmpfaenger(wert: unknown): Belegempfaenger | null {
@@ -288,6 +324,7 @@ function parseEmpfaenger(wert: unknown): Belegempfaenger | null {
     plz: textOderNull(empfaenger.plz),
     ort: textOderNull(empfaenger.ort),
     land: textOderNull(empfaenger.land),
+    umsatzsteuerId: textOderNull(empfaenger.umsatzsteuerId),
   };
 }
 
@@ -360,6 +397,9 @@ export function parseRechnung(wert: unknown): Rechnung {
     stornoGrund: textOderNull(rechnung.stornoGrund),
     stornorechnung: parseVerweis(rechnung.stornorechnung),
     ursprung: parseVerweis(rechnung.ursprung),
+    steuerbefreiung: steuerbefreiung(rechnung.steuerbefreiung),
+    steuerhinweis: textOderNull(rechnung.steuerhinweis),
+    einstellungssatzInHundertsteln: ganzeHundertstel(rechnung.einstellungssatzInHundertsteln),
   };
 }
 

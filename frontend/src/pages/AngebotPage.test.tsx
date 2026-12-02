@@ -1091,6 +1091,9 @@ describe('AngebotPage — „Rechnung schreiben" (Issue #187, Kriterium 3)', () 
     stornoGrund: null,
     stornorechnung: null,
     ursprung: null,
+    steuerbefreiung: null,
+    steuerhinweis: null,
+    einstellungssatzInHundertsteln: 1900,
   };
 
   /** Die Wege eines bestellten Angebots mit einer Teilabrechnung. */

@@ -971,6 +971,8 @@ function Rechnungsansicht() {
         rechnungDatum: texte.rechnungDatum,
         leistungszeitraum: texte.leistungszeitraum.trim(),
         positionen: gerechnet.eingaben,
+        // Die Wahl bleibt, wie sie ist, bis die Seite sie selbst anbietet (Plan #544, Issue #554).
+        steuerbefreiung: rechnung.steuerbefreiung,
       });
       uebernimm(neu);
       setzeGespeichert(true);

@@ -51,6 +51,9 @@ const RECHNUNG = {
   version: 2,  stornoGrund: null,
   stornorechnung: null,
   ursprung: null,
+  steuerbefreiung: null,
+  steuerhinweis: null,
+  einstellungssatzInHundertsteln: 1900,
 };
 
 /** Eine nachgetragene Rechnung, wie das Backend sie schreibt (Issue #270). */

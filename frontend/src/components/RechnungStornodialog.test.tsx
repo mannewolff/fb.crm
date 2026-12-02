@@ -39,6 +39,9 @@ const GESTELLT = {
   stornoGrund: null,
   stornorechnung: null,
   ursprung: null,
+  steuerbefreiung: null,
+  steuerhinweis: null,
+  einstellungssatzInHundertsteln: 1900,
 };
 
 const STORNIERT = {

@@ -129,6 +129,9 @@ const NEUER_ENTWURF = {
   stornoGrund: null,
   stornorechnung: null,
   ursprung: null,
+  steuerbefreiung: null,
+  steuerhinweis: null,
+  einstellungssatzInHundertsteln: 1900,
 };
 
 /** Die Adresse — daran haengt, ob die Wahl auf die neue Rechnung gefuehrt hat. */

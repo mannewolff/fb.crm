@@ -77,6 +77,9 @@ const ENTWURF = {
   version: 3,  stornoGrund: null,
   stornorechnung: null,
   ursprung: null,
+  steuerbefreiung: null,
+  steuerhinweis: null,
+  einstellungssatzInHundertsteln: 1900,
 };
 
 /** Derselbe Entwurf, nachdem 80 Stunden eingetragen und gespeichert wurden. */
@@ -475,6 +478,7 @@ describe('RechnungPage — speichern (Kriterium 4)', () => {
         { angebotPositionId: 11, bezeichnung: 'Entwicklung', menge: '80.00' },
         { angebotPositionId: 12, bezeichnung: 'Konzept', menge: '0.00' },
       ],
+      steuerbefreiung: null,
     });
   });
 
@@ -698,6 +702,7 @@ describe('RechnungPage — die Rechnung stellen (Kriterien 5 und 13, Issue #186)
         { angebotPositionId: 11, bezeichnung: 'Entwicklung', menge: '80.00' },
         { angebotPositionId: 12, bezeichnung: 'Konzept', menge: '0.00' },
       ],
+      steuerbefreiung: null,
     });
   });
 

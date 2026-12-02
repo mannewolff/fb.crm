@@ -78,6 +78,19 @@ describe('rechnungssummen — Netto, Steuer und Brutto der Maske (Kriterium 4)',
     });
   });
 
+  it('rechnet ohne Mehrwertsteuer mit Satz 0: Steuer 0, brutto gleich netto (Plan #544, E3)', () => {
+    const zeilen = [
+      { mengeInHundertsteln: 8000, einzelpreisInCent: 12000 },
+      { mengeInHundertsteln: 250, einzelpreisInCent: 9999 },
+    ];
+
+    expect(rechnungssummen(zeilen, 0)).toEqual({
+      nettoInCent: 984998,
+      steuerInCent: 0,
+      bruttoInCent: 984998,
+    });
+  });
+
   it('ergibt ohne Zeile dreimal 0', () => {
     expect(rechnungssummen([], 1900)).toEqual({
       nettoInCent: 0,
