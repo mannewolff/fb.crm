@@ -121,13 +121,13 @@ public abstract class AbstractIntegrationTest {
    * … CASCADE} leerte damit Firmen, Angebote, Rechnungen und die einzeiligen Tabellen der
    * Einstellungen gleich mit, die die Anwendung als vorhanden voraussetzt. Darum leert dieser Weg
    * wie bisher die Tabellen, die ein Konto als Pflicht tragen — Kommentare, Zeiteintraege und seit
-   * {@code V42} der Verlauf an der Firma —, nimmt jeden Urheberverweis zurueck und loescht erst
-   * danach die Konten zeilenweise. Die Zaehlung der Kontonummern beginnt wie nach {@code RESTART
-   * IDENTITY} wieder bei 1.
+   * {@code V42} der Verlauf an der Firma, seit {@code V44} die Wiedervorlage —, nimmt jeden
+   * Urheberverweis zurueck und loescht erst danach die Konten zeilenweise. Die Zaehlung der
+   * Kontonummern beginnt wie nach {@code RESTART IDENTITY} wieder bei 1.
    */
   protected static void leereKonten(final JdbcTemplate jdbc) {
     jdbc.execute(
-        "TRUNCATE outbox_message, angebot_kommentar, arbeitszeit, firma_verlauf"
+        "TRUNCATE outbox_message, angebot_kommentar, arbeitszeit, firma_verlauf, wiedervorlage"
             + " RESTART IDENTITY CASCADE");
     for (final String tabelle : MIT_URHEBER) {
       jdbc.execute(
