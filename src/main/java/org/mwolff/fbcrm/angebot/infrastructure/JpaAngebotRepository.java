@@ -3,6 +3,7 @@ package org.mwolff.fbcrm.angebot.infrastructure;
 import java.time.Month;
 import java.time.Year;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -40,8 +41,14 @@ import org.springframework.stereotype.Repository;
  *
  * <p>Jede Liste holt ihre Positionen in <b>einer</b> zweiten Abfrage und ordnet sie danach den
  * Angeboten zu; je Zeile einzeln nachzuladen waere die bekannte Abfrage-Lawine. Die Angebotsliste
- * einer Firma und die Uebersicht aller Angebote gehen diesen Weg.
+ * einer Firma, die Uebersicht aller Angebote und das Lesen mehrerer Kennungen gehen diesen Weg.
  */
+/*
+ * PMD.TooManyMethods: Jede oeffentliche Methode setzt eine Methode des Ports um, jede private ist
+ * ein Schritt der Uebersetzung zwischen Angebot und Zeilen. Sie auf zwei Klassen zu verteilen,
+ * trennte das Lesen vom Schreiben derselben Einheit, und beide muessten dieselbe Abbildung kennen.
+ */
+@SuppressWarnings("PMD.TooManyMethods")
 @Repository
 class JpaAngebotRepository implements AngebotRepository {
 
@@ -73,6 +80,15 @@ class JpaAngebotRepository implements AngebotRepository {
   @Override
   public List<Angebot> findAlle(final Optional<Angebotsstatus> status) {
     return mitPositionen(status.map(angebote::findByStatus).orElseGet(angebote::findAll));
+  }
+
+  @Override
+  public List<Angebot> findAllById(final Collection<Long> ids) {
+    if (ids.isEmpty()) {
+      // Ohne diesen Zweig liefe eine Abfrage mit leerer IN-Liste los — kein gueltiges SQL.
+      return List.of();
+    }
+    return mitPositionen(angebote.findAllById(ids));
   }
 
   /*

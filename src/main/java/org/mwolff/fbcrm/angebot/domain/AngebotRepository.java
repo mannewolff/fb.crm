@@ -1,5 +1,6 @@
 package org.mwolff.fbcrm.angebot.domain;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -51,6 +52,17 @@ public interface AngebotRepository {
    * @param status der gesuchte Status, oder leer fuer alle
    */
   List<Angebot> findAlle(Optional<Angebotsstatus> status);
+
+  /**
+   * Die Angebote zu mehreren Kennungen, jedes mit seinen Positionen, ohne zugesagte Reihenfolge;
+   * unbekannte Kennungen fehlen einfach. Eine leere Menge fragt nichts.
+   *
+   * <p>Fuer Ansichten, die viele Angebote nur benennen, etwa die faelligen Wiedervorlagen der
+   * Startseite (Plan #568, E15): ein Zug statt einer Anfrage je Zeile.
+   *
+   * @param ids die Kennungen
+   */
+  List<Angebot> findAllById(Collection<Long> ids);
 
   /**
    * Legt das Angebot an oder schreibt es fort und liefert es mit gesetzter Id zurueck.

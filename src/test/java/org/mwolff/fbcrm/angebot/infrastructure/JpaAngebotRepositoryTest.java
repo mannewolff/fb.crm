@@ -758,6 +758,51 @@ class JpaAngebotRepositoryTest {
     verify(angebote, never()).findAll();
   }
 
+  @Test
+  void findAllById_thenReadsEveryRowWithItsPositionsInOneQuery() {
+    // Given — Plan #568, E15: die Namen der Startseite in einem Zug, keine Anfrage je Zeile.
+    when(angebote.findAllById(List.of(11L, 12L))).thenReturn(List.of(zeile(11L), zeile(12L)));
+    when(positionen.findByAngebote(List.of(11L, 12L)))
+        .thenReturn(
+            List.of(
+                positionszeile(11L, (short) 1, KONZEPTION),
+                positionszeile(12L, (short) 1, SCHULUNG)));
+
+    // When
+    final List<Angebot> gefunden = repository.findAllById(List.of(11L, 12L));
+
+    // Then
+    assertThat(gefunden)
+        .extracting(Angebot::id, Angebot::positionen)
+        .containsExactly(tuple(11L, List.of(KONZEPTION)), tuple(12L, List.of(SCHULUNG)));
+    verify(angebote, never()).findById(anyLong());
+    verify(positionen, never()).findByAngebot(anyLong());
+  }
+
+  @Test
+  void findAllById_givenAnUnknownId_thenItIsMissing() {
+    // Given — eine unbekannte Kennung fehlt einfach, statt zu werfen.
+    when(angebote.findAllById(List.of(11L, 99L))).thenReturn(List.of(zeile(11L)));
+    when(positionen.findByAngebote(List.of(11L))).thenReturn(List.of());
+
+    // When
+    final List<Angebot> gefunden = repository.findAllById(List.of(11L, 99L));
+
+    // Then
+    assertThat(gefunden).extracting(Angebot::id).containsExactly(11L);
+  }
+
+  @Test
+  void findAllById_givenNoIds_thenAsksNothing() {
+    // When — eine Abfrage mit leerer IN-Liste waere kein gueltiges SQL.
+    final List<Angebot> gefunden = repository.findAllById(List.of());
+
+    // Then
+    assertThat(gefunden).isEmpty();
+    verify(angebote, never()).findAllById(any());
+    verify(positionen, never()).findByAngebote(any());
+  }
+
   /**
    * Jedes Feld des Angebots kommt ueber {@link AngebotEntity#aus} an seiner Spalte an (Issue #241).
    *

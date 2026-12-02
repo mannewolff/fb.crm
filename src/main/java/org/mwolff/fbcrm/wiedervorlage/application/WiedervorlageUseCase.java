@@ -3,10 +3,12 @@ package org.mwolff.fbcrm.wiedervorlage.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
+import org.mwolff.fbcrm.angebot.domain.Angebot;
 import org.mwolff.fbcrm.angebot.domain.AngebotRepository;
 import org.mwolff.fbcrm.auth.domain.AccountRepository;
 import org.mwolff.fbcrm.common.Bearbeitungskonflikt;
@@ -46,6 +48,11 @@ import org.springframework.transaction.annotation.Transactional;
  * <p><b>Der Name</b> (E10, Kriterien 4 und 16): Wer setzt oder aendert, steht als Konto der Sitzung
  * an der Zeile; den aktuellen Namen holt der Anwendungsfall beim Lesen ueber {@link
  * AccountRepository#displayNamesByIds}.
+ *
+ * <p><b>Die faelligen Wiedervorlagen</b> (E8, E9, E15, Kriterien 6 bis 8): alle nicht erledigten
+ * bis zu einem Stichtag, den die Oberflaeche als Kalendertag der Person schickt, aus Angeboten und
+ * Firmen gemeinsam, in der {@link Wiedervorlagenreihenfolge}. Die Namen der Angebote, Firmen und
+ * Konten entstehen in je einem Zug, gleich wie viele Zeilen faellig sind.
  *
  * <p>Der Zeitpunkt kommt aus der injizierten {@link Clock} (CLAUDE-java.md §6.2).
  */
@@ -162,6 +169,30 @@ public class WiedervorlageUseCase {
    */
   public void erledigen(final Traeger traeger, final long version, final long konto) {
     wiedervorlagen.save(offen(traeger, version, konto).erledigt(konto, clock.instant()));
+  }
+
+  /**
+   * Alle nicht erledigten Wiedervorlagen mit Datum bis einschliesslich {@code bis}, die aelteste
+   * zuerst, jede mit dem aktuellen Namen der Person, die sie zuletzt gespeichert hat, und der
+   * Benennung ihres Traegers (Kriterien 6, 7, 8 und 16).
+   *
+   * <p>Ob das Angebot storniert oder die Firma stillgelegt ist, spielt keine Rolle (Kriterium 12).
+   * Ein internes Angebot traegt keinen Firmennamen, und seine Firma wird nicht erfragt.
+   *
+   * @param bis der Kalendertag der Person — der letzte Tag, der noch faellig ist (E8)
+   */
+  @Transactional(readOnly = true)
+  public List<FaelligeWiedervorlage> faellige(final LocalDate bis) {
+    final List<Wiedervorlage> zeilen = wiedervorlagen.findFaelligBis(bis);
+    if (zeilen.isEmpty()) {
+      return List.of();
+    }
+    final List<Angebot> angebotsliste = angebote.findAllById(Faelligenliste.angebote(zeilen));
+    return Faelligenliste.benannt(
+        zeilen,
+        angebotsliste,
+        firmen.findAllById(Faelligenliste.firmen(zeilen, angebotsliste)),
+        konten.displayNamesByIds(Faelligenliste.konten(zeilen)));
   }
 
   /*

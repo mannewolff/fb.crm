@@ -2,9 +2,11 @@ package org.mwolff.fbcrm.wiedervorlage.application;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -13,10 +15,13 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.stream.Collectors;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -31,6 +36,7 @@ import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.common.Bearbeitungskonflikt;
 import org.mwolff.fbcrm.firma.domain.Firma;
 import org.mwolff.fbcrm.firma.domain.FirmaRepository;
+import org.mwolff.fbcrm.wiedervorlage.application.FaelligeWiedervorlage.Benennung;
 import org.mwolff.fbcrm.wiedervorlage.domain.Traeger;
 import org.mwolff.fbcrm.wiedervorlage.domain.Wiedervorlage;
 import org.mwolff.fbcrm.wiedervorlage.domain.WiedervorlageRepository;
@@ -47,6 +53,10 @@ import org.springframework.dao.DataIntegrityViolationException;
  * Kriterium 14) und prueft beim Aendern und Erledigen zuerst „erledigt", dann die Version (E6).
  * Angebot und Firma liest er nur und schreibt sie nie (Kriterium 15); den Namen der Person, die
  * zuletzt gespeichert hat, holt er beim Lesen (E10, Kriterium 16).
+ *
+ * <p>Die faelligen Wiedervorlagen der Startseite (E9, E15, Kriterien 6, 7 und 16) kommen aus
+ * Angeboten und Firmen gemeinsam, in der {@link Wiedervorlagenreihenfolge}; die Namen von Angebot,
+ * Firma und Konto entstehen in je einem Zug je Bestand, gleich wie viele Zeilen faellig sind.
  */
 @ExtendWith(MockitoExtension.class)
 class WiedervorlageUseCaseTest {
@@ -705,5 +715,224 @@ class WiedervorlageUseCaseTest {
     assertThatThrownBy(() -> useCase.erledigen(AN_DER_FIRMA, STAND, ANNA))
         .isInstanceOf(TraegerNichtGefunden.class);
     verifyNoInteractions(wiedervorlagen, konten);
+  }
+
+  // --- faellige --------------------------------------------------------------------------------
+
+  private static final LocalDate BIS = LocalDate.of(2026, 11, 30);
+  private static final LocalDate ANGEBOTSDATUM = LocalDate.of(2026, 10, 5);
+
+  private static Angebot angebotMit(
+      final long id, final long firmaId, final boolean intern, final @Nullable String titel) {
+    return new Angebot(
+        Long.valueOf(id),
+        firmaId,
+        null,
+        intern,
+        intern ? Angebotsstatus.LAEUFT : Angebotsstatus.ABGEGEBEN,
+        false,
+        null,
+        ANGEBOTSDATUM,
+        titel,
+        null,
+        List.of(),
+        ANGELEGT,
+        ANGELEGT,
+        0L,
+        null);
+  }
+
+  private static Firma firmaMit(final long id, final String name) {
+    return new Firma(
+        Long.valueOf(id),
+        name,
+        new Anschrift("Am Wall 1", "28195", "Bremen", "DE"),
+        null,
+        null,
+        true,
+        ANGELEGT,
+        ANGELEGT,
+        0L,
+        null);
+  }
+
+  private static Wiedervorlage faellig(
+      final long id, final Traeger traeger, final LocalDate datum, final long geaendertVon) {
+    return new Wiedervorlage(
+        Long.valueOf(id),
+        traeger,
+        datum,
+        "Notiz " + id,
+        ANGELEGT,
+        GESPEICHERT,
+        STAND,
+        geaendertVon,
+        null,
+        null);
+  }
+
+  private void sindFaellig(final Wiedervorlage... zeilen) {
+    when(wiedervorlagen.findFaelligBis(BIS)).thenReturn(List.of(zeilen));
+  }
+
+  /* Jeder Bestand liefert genau die erfragten Zeilen — wie findAllById, ohne Reihenfolge. */
+  private void angeboteSind(final Angebot... bestand) {
+    when(angebote.findAllById(any()))
+        .thenAnswer(
+            aufruf -> {
+              final Collection<Long> ids = aufruf.getArgument(0);
+              return List.of(bestand).stream().filter(a -> ids.contains(a.id())).toList();
+            });
+  }
+
+  private void firmenSind(final Firma... bestand) {
+    when(firmen.findAllById(any()))
+        .thenAnswer(
+            aufruf -> {
+              final Collection<Long> ids = aufruf.getArgument(0);
+              return List.of(bestand).stream().filter(f -> ids.contains(f.id())).toList();
+            });
+  }
+
+  private void kontenHeissen(final Map<Long, String> namen) {
+    when(konten.displayNamesByIds(any()))
+        .thenAnswer(
+            aufruf -> {
+              final Collection<Long> ids = aufruf.getArgument(0);
+              return namen.entrySet().stream()
+                  .filter(name -> ids.contains(name.getKey()))
+                  .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+            });
+  }
+
+  /*
+   * ArgumentCaptor.forClass kennt nur die rohe Klasse Collection; die Elemente sind hier immer
+   * Kennungen, weil findAllById nur Collection<Long> nimmt.
+   */
+  @SuppressWarnings("unchecked")
+  private Collection<Long> erfragteFirmen() {
+    final ArgumentCaptor<Collection<Long>> ids = ArgumentCaptor.forClass(Collection.class);
+    verify(firmen).findAllById(ids.capture());
+    return ids.getValue();
+  }
+
+  @Test
+  void faellige_thenMixesAngeboteAndFirmenInTheOrderOfTheWiedervorlagen() {
+    // Given — Kriterien 6 und 7: aus Angeboten und Firmen gemeinsam, die aelteste oben; der
+    // Bestand liefert ohne Reihenfolge.
+    sindFaellig(
+        faellig(1L, new Traeger.Angebot(11L), LocalDate.of(2026, 11, 28), ANNA),
+        faellig(2L, new Traeger.Firma(7L), LocalDate.of(2026, 11, 20), BERT));
+    angeboteSind(angebotMit(11L, 8L, false, "Relaunch"));
+    firmenSind(firmaMit(7L, "Adler AG"), firmaMit(8L, "Birke GmbH"));
+    kontenHeissen(Map.of(ANNA, "Anna", BERT, "Bert"));
+
+    // When
+    final List<FaelligeWiedervorlage> faellige = useCase.faellige(BIS);
+
+    // Then
+    assertThat(faellige)
+        .extracting(f -> f.wiedervorlage().id(), FaelligeWiedervorlage::gespeichertVon)
+        .containsExactly(tuple(2L, "Bert"), tuple(1L, "Anna"));
+    assertThat(faellige.get(0).traeger()).isEqualTo(new Benennung.Firma(7L, "Adler AG"));
+    assertThat(faellige.get(1).traeger())
+        .isEqualTo(new Benennung.Angebot(11L, "Relaunch", ANGEBOTSDATUM, "Birke GmbH", false));
+  }
+
+  @Test
+  void faellige_givenAnInternesAngebot_thenItHasNoFirmaName() {
+    // Given — Kriterium 7: ein internes Projekt hat keine Firma; ihre Zeile wird nicht erfragt.
+    sindFaellig(faellig(1L, new Traeger.Angebot(11L), BIS, ANNA));
+    angeboteSind(angebotMit(11L, 8L, true, "Eigenes Werkzeug"));
+    firmenSind(firmaMit(8L, "Eigene Firma"));
+    kontenHeissen(Map.of(ANNA, "Anna"));
+
+    // When
+    final List<FaelligeWiedervorlage> faellige = useCase.faellige(BIS);
+
+    // Then
+    assertThat(faellige)
+        .singleElement()
+        .extracting(FaelligeWiedervorlage::traeger)
+        .isEqualTo(new Benennung.Angebot(11L, "Eigenes Werkzeug", ANGEBOTSDATUM, null, true));
+    assertThat(erfragteFirmen()).isEmpty();
+  }
+
+  @Test
+  void faellige_givenAnAngebotWithoutTitel_thenCarriesItsAngebotDatum() {
+    // Given — E15: ein Angebot von vor #316 hat keinen Titel; die Oberflaeche benennt es nach
+    // seinem Datum.
+    sindFaellig(faellig(1L, new Traeger.Angebot(11L), BIS, ANNA));
+    angeboteSind(angebotMit(11L, 8L, false, null));
+    firmenSind(firmaMit(8L, "Birke GmbH"));
+    kontenHeissen(Map.of(ANNA, "Anna"));
+
+    // When
+    final List<FaelligeWiedervorlage> faellige = useCase.faellige(BIS);
+
+    // Then
+    assertThat(faellige)
+        .singleElement()
+        .extracting(FaelligeWiedervorlage::traeger)
+        .isEqualTo(new Benennung.Angebot(11L, null, ANGEBOTSDATUM, "Birke GmbH", false));
+  }
+
+  @Test
+  void faellige_thenAsksEveryBestandExactlyOnceHoweverManyRows() {
+    // Given — E15: keine Anfrage je Zeile. Die Firma eines Angebots und die Firma einer
+    // Firmenzeile kommen aus demselben Zug.
+    sindFaellig(
+        faellig(1L, new Traeger.Angebot(11L), BIS, ANNA),
+        faellig(2L, new Traeger.Angebot(12L), BIS, BERT),
+        faellig(3L, new Traeger.Angebot(13L), BIS, ANNA),
+        faellig(4L, new Traeger.Firma(7L), BIS, BERT),
+        faellig(5L, new Traeger.Firma(9L), BIS, ANNA));
+    angeboteSind(
+        angebotMit(11L, 8L, false, "A"),
+        angebotMit(12L, 7L, false, "B"),
+        angebotMit(13L, 8L, false, "C"));
+    firmenSind(firmaMit(7L, "Adler AG"), firmaMit(8L, "Birke GmbH"), firmaMit(9L, "Cedar KG"));
+    kontenHeissen(Map.of(ANNA, "Anna", BERT, "Bert"));
+
+    // When
+    final List<FaelligeWiedervorlage> faellige = useCase.faellige(BIS);
+
+    // Then
+    assertThat(faellige).hasSize(5);
+    verify(angebote, times(1)).findAllById(any());
+    assertThat(erfragteFirmen()).containsExactlyInAnyOrder(7L, 8L, 9L);
+    verify(konten, times(1)).displayNamesByIds(any());
+    verify(angebote, never()).findById(anyLong());
+    verify(firmen, never()).findById(anyLong());
+  }
+
+  @Test
+  void faellige_thenShowsTheCurrentNameOfTheAccount() {
+    // Given — Kriterium 16: der Name kommt beim Lesen aus dem Konto, auch nach Umbenennung.
+    sindFaellig(faellig(1L, new Traeger.Firma(7L), BIS, ANNA));
+    firmenSind(firmaMit(7L, "Adler AG"));
+    kontenHeissen(Map.of(ANNA, "Anna Umbenannt"));
+
+    // When
+    final List<FaelligeWiedervorlage> faellige = useCase.faellige(BIS);
+
+    // Then
+    assertThat(faellige)
+        .singleElement()
+        .extracting(FaelligeWiedervorlage::gespeichertVon)
+        .isEqualTo("Anna Umbenannt");
+  }
+
+  @Test
+  void faellige_givenNothingIsDue_thenAsksNoOtherBestand() {
+    // Given — Kriterium 8: nichts Faelliges ist eine leere Liste.
+    sindFaellig();
+
+    // When
+    final List<FaelligeWiedervorlage> faellige = useCase.faellige(BIS);
+
+    // Then
+    assertThat(faellige).isEmpty();
+    verifyNoInteractions(angebote, firmen, konten);
   }
 }
