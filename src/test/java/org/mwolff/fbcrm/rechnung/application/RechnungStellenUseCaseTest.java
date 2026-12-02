@@ -963,6 +963,51 @@ class RechnungStellenUseCaseTest {
     verifyNoInteractions(briefpapier);
   }
 
+  /**
+   * Die beiden Briefboegen, auf denen das Dokument entsteht: Kupferwolke und eigenes Briefpapier.
+   */
+  private static Stream<Briefbogen> beideLayouts() {
+    return Stream.of(OHNE_BRIEFPAPIER, MIT_BRIEFPAPIER);
+  }
+
+  @ParameterizedTest
+  @MethodSource("beideLayouts")
+  void stelle_givenTheEuGrund_thenTheGedrucktenElementeCarryTheHinweisAndBothUstIds(
+      final Briefbogen bogen) {
+    // Given — Issue #559: Der festgeschriebene Hinweis und die USt-IdNr. des Kunden muessen auf dem
+    // Dokument stehen, das abgelegt wird, nicht nur an der Rechnung. lenient: Ohne Briefpapier
+    // greift der Anwendungsfall nicht in den Speicher.
+    lenient().when(briefpapier.lies("briefpapier/kopf.pdf")).thenReturn(BRIEFPAPIER);
+    entwurfLiegt(entwurfMit(Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+    angabenSind(firmaIn("FR", "FR12345678901"), Rechnungsdoppel.eigeneAngaben());
+    nummerWirdGezogen(MUSTER_MIT_JAHR, 1);
+    schreibenUndDruckenGelingen(bogen);
+    when(rechnungen.findByAngebot(Rechnungsdoppel.ANGEBOT))
+        .thenReturn(List.of(gestelltUeber("80.00")));
+
+    // When
+    useCase.stelle(ENTWURF, GELESEN, MANFRED);
+
+    // Then — die Elemente, die an den Drucker gehen, tragen Hinweis, Kunden- und eigene USt-IdNr.;
+    // eine Mehrwertsteuerzeile gibt es nicht (Plan #544, E15; #542, Kriterium 4).
+    verify(drucker).druckeERechnung(gesetzt.capture(), any(), eq(CII));
+    assertThat(gedruckteTexte(gesetzt.getValue()))
+        .contains(
+            Steuerbefreiung.GESCHAEFTSKUNDE_EU.hinweis(),
+            "USt-IdNr.: FR12345678901",
+            "USt-IdNr.: DE123456789")
+        .noneMatch(text -> text.contains("Mehrwertsteuer"));
+  }
+
+  /** Die Texte der gesetzten Elemente in ihrer Reihenfolge. */
+  private static List<String> gedruckteTexte(final List<Druckelement> elemente) {
+    return elemente.stream()
+        .filter(Druckelement.Text.class::isInstance)
+        .map(Druckelement.Text.class::cast)
+        .map(Druckelement.Text::text)
+        .toList();
+  }
+
   @Test
   void stelle_thenTheERechnungIsWrittenFromTheFestgeschriebeneRechnung() {
     // Given / When — Plan #461, E19: die XML aus derselben festgeschriebenen Rechnung wie der Satz.
