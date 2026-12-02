@@ -154,6 +154,26 @@ class RechnungenUebersichtUseCaseTest {
   }
 
   @Test
+  void rechnungen_withAStornoWhoseUrsprungIsNotInTheList_thenTheStornoNamesNoUrsprung() {
+    // Given — die Stornorechnung verweist auf eine Kennung, die die Liste nicht enthaelt.
+    final Rechnung ursprung = Rechnungsdoppel.storniert(1L, "R26-0001");
+    final Rechnung storno = Rechnungsdoppel.stornorechnung(2L, ursprung, "R26-0002");
+    when(rechnungen.findAlle()).thenReturn(List.of(storno));
+    when(angebote.findAlle(Optional.empty())).thenReturn(List.of(Rechnungsdoppel.angebot()));
+    when(firmen.findAllById(any()))
+        .thenReturn(List.of(Rechnungsdoppel.firma(Rechnungsdoppel.FIRMA, "Adler AG")));
+    gegebeneEinstellungen("19.00");
+
+    // When
+    final List<Rechnungslistenzeile> zeilen = useCase.rechnungen();
+
+    // Then — die Zeile entsteht, nur ohne Verweis auf den Ursprung.
+    assertThat(zeilen).extracting(Rechnungslistenzeile::id).containsExactly(2L);
+    assertThat(zeilen.get(0).storno().ursprung()).isNull();
+    assertThat(zeilen.get(0).storno().stornorechnung()).isNull();
+  }
+
+  @Test
   void rechnungen_thenEachZeileCarriesTheIdAndNameOfItsFirma() {
     // Given — zwei Angebote an zwei Firmen.
     when(rechnungen.findAlle())

@@ -136,12 +136,13 @@ public class RechnungenUebersichtUseCase {
         alle.stream().collect(Collectors.toMap(Rechnung::requireId, Function.identity()));
     final Map<Long, Rechnung> gegenstuecke = new HashMap<>();
     for (final Rechnung storno : alle) {
-      final @Nullable Long ursprungId = storno.stornoZuId();
-      final @Nullable Rechnung ursprung = ursprungId == null ? null : jeKennung.get(ursprungId);
-      if (ursprung != null) {
-        gegenstuecke.put(storno.requireId(), ursprung);
-        gegenstuecke.put(ursprung.requireId(), storno);
-      }
+      Optional.ofNullable(storno.stornoZuId())
+          .map(jeKennung::get)
+          .ifPresent(
+              ursprung -> {
+                gegenstuecke.put(storno.requireId(), ursprung);
+                gegenstuecke.put(ursprung.requireId(), storno);
+              });
     }
     return gegenstuecke;
   }
