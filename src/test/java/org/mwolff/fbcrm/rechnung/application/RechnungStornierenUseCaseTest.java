@@ -62,6 +62,7 @@ import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.springframework.dao.DataIntegrityViolationException;
 
 /**
@@ -768,6 +769,189 @@ class RechnungStornierenUseCaseTest {
             daten -> assertThat(daten.faelligkeit()).isNull(),
             daten -> assertThat(daten.brutto()).isEqualByComparingTo("-1190.00"));
     verify(drucker).druckeERechnung(any(), isNull(), eq(CII));
+  }
+
+  // --- Stornorechnung zu einer Rechnung mit Grund (Plan #544, E9, E11) -----------------------
+
+  /** Die gestellte Rechnung ohne Mehrwertsteuer aus dem genannten Grund. */
+  private static Rechnung mitGrund(
+      final Steuerbefreiung grund, final Belegempfaenger empfaenger, final Belegabsender absender) {
+    final Rechnung entwurf =
+        Rechnungsdoppel.entwurf(URSPRUNG, List.of(Rechnungsdoppel.beratung("10.00")));
+    return entwurf
+        .geaendert(
+            entwurf.rechnungDatum(),
+            entwurf.leistungszeitraum(),
+            entwurf.positionen(),
+            grund,
+            JETZT)
+        .gestellt(URSPRUNGSNUMMER, new BigDecimal("19.00"), 14, empfaenger, absender, JETZT);
+  }
+
+  /** Ein Empfaenger in dem Land, zu dem der Grund passt — beim EU-Grund mit seiner USt-IdNr. */
+  private static Belegempfaenger empfaengerFuer(final Steuerbefreiung grund) {
+    final Anschrift anschrift = new Anschrift("Hauptstrasse 1", "1010", "Wien", "Österreich");
+    return switch (grund) {
+      case GESCHAEFTSKUNDE_EU ->
+          new Belegempfaenger("Adler GmbH", anschrift, null, "AT", "ATU12345678");
+      case AUSSERHALB_EU -> new Belegempfaenger("Adler AG", anschrift, null, "CH", null);
+      case BILDUNGSLEISTUNG ->
+          new Belegempfaenger(
+              "Volkshochschule Bremen",
+              new Anschrift("Hauptstrasse 1", "28195", "Bremen", "Deutschland"),
+              null,
+              "DE",
+              null);
+    };
+  }
+
+  /** Der volle Absender mit frei gewaehlten Steuerangaben. */
+  private static Belegabsender mitSteuer(
+      final @Nullable String steuernummer, final @Nullable String umsatzsteuerId) {
+    final Belegabsender voll = vollerAbsender();
+    return new Belegabsender(
+        voll.name(),
+        voll.berufsbezeichnung(),
+        voll.anschrift(),
+        voll.email(),
+        voll.telefon(),
+        steuernummer,
+        umsatzsteuerId,
+        voll.bankverbindung(),
+        voll.webadresse(),
+        voll.iban(),
+        voll.bic(),
+        voll.kontoinhaber());
+  }
+
+  /** Die heutigen eigenen Angaben mit frei gewaehlter USt-IdNr. */
+  private static EigeneAngaben heuteMitUstId(final @Nullable String umsatzsteuerId) {
+    final EigeneAngaben voll = Rechnungsdoppel.eigeneAngaben();
+    return new EigeneAngaben(
+        voll.name(),
+        voll.berufsbezeichnung(),
+        voll.anschrift(),
+        voll.email(),
+        voll.telefon(),
+        voll.webadresse(),
+        voll.steuernummer(),
+        umsatzsteuerId,
+        voll.iban(),
+        voll.bic(),
+        voll.kontoinhaber(),
+        voll.bisherigeBankverbindung());
+  }
+
+  @ParameterizedTest
+  @EnumSource(Steuerbefreiung.class)
+  void storniere_givenAGrund_thenAnEInvoiceWithGrundAndHinweisAndWithoutMehrwertsteuer(
+      final Steuerbefreiung grund) {
+    // Given — #542, Kriterium 10: auch ins Ausland und mit 0,00 % eine E-Rechnung.
+    bisZumDokument(
+        mitGrund(grund, empfaengerFuer(grund), mitSteuer("75/123/45678", "DE123456789")),
+        Rechnungsdoppel.eigeneAngaben());
+    eRechnungGelingt();
+    danachTraegtDasAngebot();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then — Grund, Hinweis und der Satz 0,00 stehen an der Stornorechnung und in ihren Daten.
+    assertThat(dieStornorechnung())
+        .satisfies(
+            storno -> assertThat(storno.steuerbefreiung()).isEqualTo(grund),
+            storno -> assertThat(storno.steuerhinweis()).isEqualTo(grund.hinweis()),
+            storno -> assertThat(storno.steuersatz()).isEqualByComparingTo("0.00"),
+            storno -> assertThat(storno.empfaenger()).isEqualTo(empfaengerFuer(grund)));
+    verify(schreiber).cii(erechnung.capture());
+    assertThat(erechnung.getValue())
+        .satisfies(
+            daten -> assertThat(daten.steuerbefreiung()).isEqualTo(grund),
+            daten -> assertThat(daten.steuerhinweis()).isEqualTo(grund.hinweis()),
+            daten -> assertThat(daten.brutto()).isEqualByComparingTo("-1000.00"));
+    verify(drucker).druckeERechnung(any(), isNull(), eq(CII));
+    verify(drucker, never()).drucke(any(), any());
+  }
+
+  @Test
+  void storniere_givenTheEuGrundWithoutTheOwnUmsatzsteuerIdAlsoToday_thenItIsNamed() {
+    // Given — E9: die Steuernummer allein genuegt beim EU-Grund nicht, und heute fehlt sie auch.
+    final Steuerbefreiung grund = Steuerbefreiung.GESCHAEFTSKUNDE_EU;
+    ursprungLiegt(mitGrund(grund, empfaengerFuer(grund), mitSteuer("75/123/45678", null)));
+    angebotLiegt(angebotUeber10Stunden(Angebotsstatus.ABGERECHNET));
+    when(eigeneAngaben.lies()).thenReturn(heuteMitUstId(" "));
+
+    // When
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class, () -> useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED));
+
+    // Then — allein die USt-IdNr. ohne Oder-Meldung, und keine Nummer ist verbraucht.
+    assertThat(fehler.felder())
+        .containsOnlyKeys("umsatzsteuerId")
+        .containsEntry("umsatzsteuerId", List.of(Belegpflichtangaben.ANGABE_FEHLT));
+    verifyNoInteractions(nummernkreis, drucker, dokumente);
+    verify(rechnungen, never()).saveAndFlush(any());
+    verify(rechnungen, never()).save(any());
+  }
+
+  @Test
+  void storniere_givenTheEuGrundWithoutTheOwnUmsatzsteuerId_thenOnlyItComesFromToday() {
+    // Given — E5: eine fehlende Pflichtangabe kommt einzeln aus den heutigen eigenen Angaben.
+    final Steuerbefreiung grund = Steuerbefreiung.GESCHAEFTSKUNDE_EU;
+    bisZumDokument(
+        mitGrund(grund, empfaengerFuer(grund), mitSteuer("75/123/45678", null)),
+        heuteMitUstId("DE555555555"));
+    eRechnungGelingt();
+    danachTraegtDasAngebot();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then — die Steuernummer der Kopie bleibt.
+    assertThat(dieStornorechnung().absender()).isEqualTo(mitSteuer("75/123/45678", "DE555555555"));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Steuerbefreiung.class,
+      names = {"AUSSERHALB_EU", "BILDUNGSLEISTUNG"})
+  void storniere_givenAnotherGrundWithOnlyTheSteuernummer_thenTheCopyStaysUnchanged(
+      final Steuerbefreiung grund) {
+    // Given — ohne EU-Grund genuegt die Steuernummer; die USt-IdNr. von heute kommt nicht hinzu.
+    bisZumDokument(
+        mitGrund(grund, empfaengerFuer(grund), mitSteuer("75/123/45678", null)),
+        heuteMitUstId("DE555555555"));
+    eRechnungGelingt();
+    danachTraegtDasAngebot();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then
+    assertThat(dieStornorechnung().absender()).isEqualTo(mitSteuer("75/123/45678", null));
+  }
+
+  @Test
+  void storniere_givenNoGrundToTheAuslandWithAPositiveSatz_thenAnOrdinaryPdfWithMehrwertsteuer() {
+    // Given — eine aeltere Rechnung ohne Grund in die Schweiz: es bleibt beim gewoehnlichen PDF.
+    bisZumDokument(
+        mitKopien(empfaengerFuer(Steuerbefreiung.AUSSERHALB_EU), vollerAbsender()),
+        Rechnungsdoppel.eigeneAngaben());
+    gewoehnlichesPdfGelingt();
+    danachTraegtDasAngebot();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then
+    assertThat(dieStornorechnung())
+        .satisfies(
+            storno -> assertThat(storno.steuerbefreiung()).isNull(),
+            storno -> assertThat(storno.steuerhinweis()).isNull(),
+            storno -> assertThat(storno.steuersatz()).isEqualByComparingTo("19.00"));
+    verify(drucker).drucke(any(), isNull());
+    verifyNoInteractions(schreiber);
   }
 
   @Test

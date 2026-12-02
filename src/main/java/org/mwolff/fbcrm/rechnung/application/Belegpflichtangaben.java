@@ -94,13 +94,16 @@ final class Belegpflichtangaben {
    * (Plan #514, E5).
    *
    * <p>Es zaehlen dieselben Angaben unter denselben Feldnamen und mit denselben Meldungen wie bei
-   * den eigenen Angaben in {@link #pruefe(EigeneAngaben, Firma, Steuerbefreiung)} ohne Grund; die
-   * Firma prueft diese Pruefung nicht.
+   * den eigenen Angaben in {@link #pruefe(EigeneAngaben, Firma, Steuerbefreiung)} mit demselben
+   * Grund: Beim Grund „Geschaeftskunde im EU-Ausland" ist die eigene USt-IdNr. Pflicht, und die
+   * Oder-Meldung entfaellt (Plan #544, E9). Die Firma prueft diese Pruefung nicht — die USt-IdNr.
+   * des Kunden steht in der Kopie des Empfaengers, die schon beim Stellen geprueft wurde.
    *
    * @param absender die Kopie der eigenen Angaben, wie sie auf dem Beleg stehen soll
+   * @param grund der Grund der Ursprungsrechnung, ohne Mehrwertsteuer zu stellen, oder {@code null}
    * @throws PflichtangabenFehlen wenn mindestens eine Pflichtangabe fehlt; die Ausnahme nennt alle
    */
-  static void pruefe(final Belegabsender absender) {
+  static void pruefe(final Belegabsender absender, final @Nullable Steuerbefreiung grund) {
     final Map<String, List<String>> fehlend = new LinkedHashMap<>();
     sammleEigene(
         fehlend,
@@ -110,7 +113,7 @@ final class Belegpflichtangaben {
         absender.kontoinhaber(),
         absender.steuernummer(),
         absender.umsatzsteuerId(),
-        false);
+        grund == Steuerbefreiung.GESCHAEFTSKUNDE_EU);
     if (!fehlend.isEmpty()) {
       throw new PflichtangabenFehlen(fehlend);
     }

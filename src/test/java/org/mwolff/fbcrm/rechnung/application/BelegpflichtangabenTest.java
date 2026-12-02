@@ -350,7 +350,8 @@ class BelegpflichtangabenTest {
 
   @Test
   void pruefeAbsender_givenVollstaendigeAngaben_thenNothingIsThrown() {
-    assertThatCode(() -> Belegpflichtangaben.pruefe(vollerAbsender())).doesNotThrowAnyException();
+    assertThatCode(() -> Belegpflichtangaben.pruefe(vollerAbsender(), null))
+        .doesNotThrowAnyException();
   }
 
   @Test
@@ -363,7 +364,8 @@ class BelegpflichtangabenTest {
 
     // When
     final PflichtangabenFehlen beiDerKopie =
-        catchThrowableOfType(PflichtangabenFehlen.class, () -> Belegpflichtangaben.pruefe(kopie));
+        catchThrowableOfType(
+            PflichtangabenFehlen.class, () -> Belegpflichtangaben.pruefe(kopie, null));
     final PflichtangabenFehlen beiDenEigenen =
         catchThrowableOfType(
             PflichtangabenFehlen.class,
@@ -393,7 +395,8 @@ class BelegpflichtangabenTest {
 
     // When
     final PflichtangabenFehlen fehler =
-        catchThrowableOfType(PflichtangabenFehlen.class, () -> Belegpflichtangaben.pruefe(kopie));
+        catchThrowableOfType(
+            PflichtangabenFehlen.class, () -> Belegpflichtangaben.pruefe(kopie, null));
 
     // Then
     assertThat(fehler.felder()).containsOnlyKeys("iban", "kontoinhaber");
@@ -417,6 +420,89 @@ class BelegpflichtangabenTest {
             voll.kontoinhaber());
 
     // Then
-    assertThatCode(() -> Belegpflichtangaben.pruefe(kopie)).doesNotThrowAnyException();
+    assertThatCode(() -> Belegpflichtangaben.pruefe(kopie, null)).doesNotThrowAnyException();
+  }
+
+  // --- Kopie beim Grund (Plan #544, E9) -----------------------------------------------------
+
+  @Test
+  void pruefeAbsender_givenTheEuGrundWithTheOwnUmsatzsteuerId_thenNothingIsThrown() {
+    assertThatCode(
+            () -> Belegpflichtangaben.pruefe(vollerAbsender(), Steuerbefreiung.GESCHAEFTSKUNDE_EU))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void pruefeAbsender_givenTheEuGrundWithOnlyTheSteuernummer_thenOnlyTheUmsatzsteuerIdIsNamed() {
+    // Given — die Steuernummer allein genuegt beim EU-Grund nicht.
+    final Belegabsender kopie = kopieMitSteuer("75/123/45678", " ");
+
+    // When
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class,
+            () -> Belegpflichtangaben.pruefe(kopie, Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+
+    // Then — allein die USt-IdNr., ohne Oder-Meldung; die Firma zaehlt bei der Kopie nicht.
+    assertThat(fehler.felder())
+        .containsOnlyKeys("umsatzsteuerId")
+        .containsEntry("umsatzsteuerId", List.of(Belegpflichtangaben.ANGABE_FEHLT));
+  }
+
+  @Test
+  void pruefeAbsender_givenTheEuGrundWithoutBothSteuerangaben_thenOnlyTheUmsatzsteuerIdIsNamed() {
+    // When
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class,
+            () ->
+                Belegpflichtangaben.pruefe(
+                    kopieMitSteuer(null, null), Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+
+    // Then
+    assertThat(fehler.felder())
+        .containsOnlyKeys("umsatzsteuerId")
+        .containsEntry("umsatzsteuerId", List.of(Belegpflichtangaben.ANGABE_FEHLT));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Steuerbefreiung.class,
+      names = {"AUSSERHALB_EU", "BILDUNGSLEISTUNG"})
+  void pruefeAbsender_givenAnotherGrundWithOnlyTheSteuernummer_thenNothingIsThrown(
+      final Steuerbefreiung grund) {
+    assertThatCode(() -> Belegpflichtangaben.pruefe(kopieMitSteuer("75/123/45678", null), grund))
+        .doesNotThrowAnyException();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Steuerbefreiung.class,
+      names = {"AUSSERHALB_EU", "BILDUNGSLEISTUNG"})
+  void pruefeAbsender_givenAnotherGrundWithoutBothSteuerangaben_thenTheOderMeldungStays(
+      final Steuerbefreiung grund) {
+    // When
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class,
+            () -> Belegpflichtangaben.pruefe(kopieMitSteuer(null, null), grund));
+
+    // Then
+    assertThat(fehler.felder())
+        .containsOnlyKeys("steuernummer")
+        .containsEntry("steuernummer", List.of(Belegpflichtangaben.STEUERANGABE_FEHLT));
+  }
+
+  /** Die volle Kopie mit frei gewaehlten Steuerangaben. */
+  private static Belegabsender kopieMitSteuer(
+      final @Nullable String steuernummer, final @Nullable String umsatzsteuerId) {
+    final Belegabsender voll = vollerAbsender();
+    return absender(
+        voll.name(),
+        voll.anschrift(),
+        steuernummer,
+        umsatzsteuerId,
+        voll.iban(),
+        voll.kontoinhaber());
   }
 }

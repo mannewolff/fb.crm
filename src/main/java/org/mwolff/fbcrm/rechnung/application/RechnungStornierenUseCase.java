@@ -29,6 +29,7 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -49,7 +50,8 @@ import org.springframework.transaction.annotation.Transactional;
  *       die Rechnung; fuer Mengen und Status gilt das Angebot, wie es im Augenblick des Stornos
  *       ist.
  *   <li><b>Absender und Empfaenger entstehen aus den Kopien des Ursprungs</b> (E5, E6, E13), und
- *       eine faellige E-Rechnung prueft ihre Pflichtangaben — alles vor dem Zug aus dem
+ *       eine faellige E-Rechnung — stets, wenn der Ursprung einen Grund traegt, ohne Mehrwertsteuer
+ *       gestellt zu sein (Plan #544, E11) — prueft ihre Pflichtangaben — alles vor dem Zug aus dem
  *       Nummernkreis, damit eine Abweisung keine Nummer kostet.
  *   <li><b>Erst dann die Nummer</b>, im Zaehlerjahr des heutigen Datums nach deutscher Zeit, gegen
  *       beide Bestaende geprueft wie beim Stellen.
@@ -157,11 +159,15 @@ public class RechnungStornierenUseCase {
 
     final Belegempfaenger empfaenger = empfaengerAus(Objects.requireNonNull(ursprung.empfaenger()));
     final boolean eRechnung = eRechnungFaellig(empfaenger, ursprung);
+    final Steuerbefreiung steuergrund = ursprung.steuerbefreiung();
     final Belegabsender absender =
         Stornoabsender.aus(
-            Objects.requireNonNull(ursprung.absender()), eigeneAngaben.lies(), eRechnung);
+            Objects.requireNonNull(ursprung.absender()),
+            eigeneAngaben.lies(),
+            eRechnung,
+            steuergrund);
     if (eRechnung) {
-      Belegpflichtangaben.pruefe(absender);
+      Belegpflichtangaben.pruefe(absender, steuergrund);
     }
 
     final Instant jetzt = clock.instant();
@@ -190,9 +196,17 @@ public class RechnungStornierenUseCase {
         Laenderliste.kuerzel(kopie.anschrift().land(), Laenderliste.alle()));
   }
 
-  /* E6: E-Rechnung genau im Inland und mit einem festgeschriebenen Steuersatz ueber 0 %. */
+  /*
+   * Plan #544, E11 (vorher E6 aus Plan #514): Eine E-Rechnung, wenn der Ursprung einen Grund traegt,
+   * ohne Mehrwertsteuer gestellt zu sein — gleich in welches Land und trotz des Satzes 0,00 —, sonst
+   * genau im Inland und mit einem festgeschriebenen Steuersatz ueber 0 %. Eine aeltere Rechnung
+   * ohne Grund ins Ausland oder mit 0 % bleibt beim gewoehnlichen PDF (#542, Kriterium 10).
+   */
   private static boolean eRechnungFaellig(
       final Belegempfaenger empfaenger, final Rechnung ursprung) {
+    if (ursprung.steuerbefreiung() != null) {
+      return true;
+    }
     final BigDecimal satz = Objects.requireNonNull(ursprung.steuersatz());
     return INLAND.equals(empfaenger.landKuerzel()) && satz.signum() > 0;
   }
@@ -290,16 +304,24 @@ public class RechnungStornierenUseCase {
      * Kontoinhaber aus den heutigen eigenen Angaben, und der Freitext entfaellt — sofern heute eine
      * IBAN hinterlegt ist. Ist eine E-Rechnung faellig, kommt jede Pflichtangabe, die der Kopie
      * dann noch fehlt, einzeln aus den heutigen eigenen Angaben; ob danach noch eine fehlt, prueft
-     * {@link Belegpflichtangaben#pruefe(Belegabsender)}.
+     * {@link Belegpflichtangaben#pruefe(Belegabsender, Steuerbefreiung)}. Beim Grund
+     * „Geschaeftskunde im EU-Ausland" zaehlt dazu die eigene USt-IdNr., auch wenn die Kopie eine
+     * Steuernummer traegt (Plan #544, E9).
      *
      * @param kopie die Kopie des Ursprungs
      * @param heute die eigenen Angaben, wie sie jetzt gelten
      * @param eRechnung ob die Stornorechnung eine E-Rechnung wird
+     * @param grund der Grund des Ursprungs, ohne Mehrwertsteuer zu stellen, oder {@code null}
      */
     static Belegabsender aus(
-        final Belegabsender kopie, final EigeneAngaben heute, final boolean eRechnung) {
+        final Belegabsender kopie,
+        final EigeneAngaben heute,
+        final boolean eRechnung,
+        final @Nullable Steuerbefreiung grund) {
       final Belegabsender mitBank = mitHeutigerBank(kopie, heute);
-      return eRechnung ? mitPflichtangaben(mitBank, heute) : mitBank;
+      return eRechnung
+          ? mitPflichtangaben(mitBank, heute, grund == Steuerbefreiung.GESCHAEFTSKUNDE_EU)
+          : mitBank;
     }
 
     private static Belegabsender mitHeutigerBank(
@@ -323,7 +345,7 @@ public class RechnungStornierenUseCase {
     }
 
     private static Belegabsender mitPflichtangaben(
-        final Belegabsender kopie, final EigeneAngaben heute) {
+        final Belegabsender kopie, final EigeneAngaben heute, final boolean umsatzsteuerIdPflicht) {
       final Anschrift alt = kopie.anschrift();
       final Anschrift neu = heute.anschrift();
       final boolean ohneSteuerangabe = fehlt(kopie.steuernummer()) && fehlt(kopie.umsatzsteuerId());
@@ -340,7 +362,9 @@ public class RechnungStornierenUseCase {
           kopie.email(),
           kopie.telefon(),
           ohneSteuerangabe ? heute.steuernummer() : kopie.steuernummer(),
-          ohneSteuerangabe ? heute.umsatzsteuerId() : kopie.umsatzsteuerId(),
+          ohneSteuerangabe || umsatzsteuerIdPflicht
+              ? oder(kopie.umsatzsteuerId(), heute.umsatzsteuerId())
+              : kopie.umsatzsteuerId(),
           kopie.bankverbindung(),
           kopie.webadresse(),
           oder(kopie.iban(), heute.iban()),
