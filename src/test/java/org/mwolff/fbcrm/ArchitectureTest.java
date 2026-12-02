@@ -328,7 +328,8 @@ class ArchitectureTest {
               "org.mwolff.fbcrm.angebot.web",
               "org.mwolff.fbcrm.rechnung.web",
               "org.mwolff.fbcrm.arbeitszeit.web",
-              "org.mwolff.fbcrm.eigeneangaben.web")
+              "org.mwolff.fbcrm.eigeneangaben.web",
+              "org.mwolff.fbcrm.wiedervorlage.web")
           .or(equivalentTo(MitarbeitendeController.class));
 
   /*

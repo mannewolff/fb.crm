@@ -181,7 +181,9 @@ class RollenZugangIT extends AbstractIntegrationTest {
             new Weg(HttpMethod.PUT, "/api/firmen/1"),
             new Weg(HttpMethod.DELETE, "/api/angebote/1/anlagen/1"),
             new Weg(HttpMethod.POST, "/api/rechnungen/1/stellen"),
-            new Weg(HttpMethod.PUT, "/api/firmen/1/verlauf/1"));
+            new Weg(HttpMethod.PUT, "/api/firmen/1/verlauf/1"),
+            new Weg(HttpMethod.PUT, "/api/angebote/1/wiedervorlage"),
+            new Weg(HttpMethod.DELETE, "/api/firmen/1/wiedervorlage"));
   }
 
   /**
