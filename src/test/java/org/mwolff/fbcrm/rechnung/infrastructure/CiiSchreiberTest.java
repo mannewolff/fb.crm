@@ -23,6 +23,8 @@ import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.common.Einheit;
 import org.mwolff.fbcrm.common.Iban;
@@ -921,6 +923,84 @@ class CiiSchreiberTest {
             "CategoryCode=S",
             "RateApplicablePercent=19.00");
     assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  // --- Kein Normalsatz ohne Mehrwertsteuer (Code-Review, Issue #558) ---
+
+  @ParameterizedTest
+  @EnumSource(Steuerbefreiung.class)
+  void cii_givenAGrund_thenNeitherKopfNorPositionCarriesNormalsatzAndKositAccepts(
+      final Steuerbefreiung grund) {
+    // When
+    final byte[] xml = schreiber.cii(ohneMehrwertsteuer(grund, MIT_BEIDEN, kaeuferZu(grund)));
+
+    // Then — die Kategorie des Grundes, nirgends S mit Satz 0 (BR-S-05).
+    assertThat(wert(xml, STEUER + "ram:CategoryCode")).isEqualTo(kategorieZu(grund));
+    assertThat(wert(xml, POSITIONSSTEUER + "ram:CategoryCode")).isEqualTo(kategorieZu(grund));
+    assertThat(anzahl(xml, "//ram:CategoryCode[. = 'S']")).isZero();
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @ParameterizedTest
+  @EnumSource(Steuerbefreiung.class)
+  void cii_givenAStornorechnungWithAGrund_thenItCarriesTheKategorieOfItsGrundAndKositAccepts(
+      final Steuerbefreiung grund) {
+    // When
+    final byte[] xml = schreiber.cii(stornoOhneMehrwertsteuer(grund));
+
+    // Then — die Stornorechnung erbt die Kategorie, nicht den Normalsatz (BR-S-05).
+    assertThat(wert(xml, KOPF + "ram:TypeCode")).isEqualTo("384");
+    assertThat(wert(xml, STEUER + "ram:CategoryCode")).isEqualTo(kategorieZu(grund));
+    assertThat(wert(xml, POSITIONSSTEUER + "ram:CategoryCode")).isEqualTo(kategorieZu(grund));
+    assertThat(wert(xml, STEUER + "ram:ExemptionReason")).isEqualTo(grund.hinweis());
+    assertThat(anzahl(xml, "//ram:CategoryCode[. = 'S']")).isZero();
+    assertThat(wert(xml, SUMMEN + "ram:DuePayableAmount")).isEqualTo("-950.00");
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  /** Der Kunde, zu dessen Land der Grund passt. */
+  private static Kaeufer kaeuferZu(final Steuerbefreiung grund) {
+    return switch (grund) {
+      case GESCHAEFTSKUNDE_EU -> IN_OESTERREICH;
+      case AUSSERHALB_EU -> IN_DER_SCHWEIZ;
+      case BILDUNGSLEISTUNG -> BILDUNGSEINRICHTUNG;
+    };
+  }
+
+  /** Die Steuerkategorie, die die Norm fuer den Grund verlangt (Plan #544, E10). */
+  private static String kategorieZu(final Steuerbefreiung grund) {
+    return switch (grund) {
+      case GESCHAEFTSKUNDE_EU -> "AE";
+      case AUSSERHALB_EU -> "O";
+      case BILDUNGSLEISTUNG -> "E";
+    };
+  }
+
+  /** Die Stornorechnung zu {@link #ohneMehrwertsteuer}: Menge und Betraege negativ, mit Bezug. */
+  private static ERechnungsdaten stornoOhneMehrwertsteuer(final Steuerbefreiung grund) {
+    final ERechnungsdaten ursprung = ohneMehrwertsteuer(grund, MIT_BEIDEN, kaeuferZu(grund));
+    return new ERechnungsdaten(
+        "R26-0061",
+        ursprung.rechnungDatum().plusDays(20),
+        ursprung.leistungszeitraum(),
+        ursprung.verkaeufer(),
+        ursprung.kaeufer(),
+        List.of(
+            new Position(
+                "Beratung",
+                new BigDecimal("-10"),
+                Einheit.STUNDE,
+                new BigDecimal("95.00"),
+                new BigDecimal("-950.00"))),
+        new BigDecimal("-950.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("-950.00"),
+        null,
+        null,
+        new Stornobezug(ursprung.nummer(), ursprung.rechnungDatum()),
+        grund,
+        grund.hinweis());
   }
 
   /** Eine Rechnung ueber 950,00 € mit diesem Grund, ohne Steuer und mit seinem Hinweis. */
