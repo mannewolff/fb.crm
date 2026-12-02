@@ -98,6 +98,16 @@ const VERLAUF = 'GET /api/firmen/7/verlauf';
  */
 const LEERER_VERLAUF = json(200, { eintraege: [] });
 
+const WIEDERVORLAGE = 'GET /api/firmen/7/wiedervorlage';
+
+/**
+ * Die Firma ohne Wiedervorlage — wie der Verlauf steht sie in jedem Doppel, dessen Firma laedt.
+ *
+ * Die Karte „Wiedervorlage" laedt selbst (Plan #568, E16, E19); ohne diesen Eintrag meldete sie
+ * in jeder Probe einen Ausfall. Sie wird nicht gemockt, damit das Zusammenspiel sichtbar bleibt.
+ */
+const KEINE_WIEDERVORLAGE = json(200, { wiedervorlage: null });
+
 /** Die Adresse, an der sich ablesen laesst, wohin ein Weg gefuehrt hat. */
 function Adresse() {
   const ort = useLocation();
@@ -224,6 +234,7 @@ function firmaDoppel(start: Firma = FIRMA, angebote: readonly AngebotRoh[] = ANG
     'GET /api/firmen/7': () => alsJson(firma),
     'GET /api/firmen/7/angebote': json(200, { angebote }),
     [VERLAUF]: LEERER_VERLAUF,
+    [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
     'POST /api/firmen/7/stilllegen': () => schalteFirma(false),
     'POST /api/firmen/7/aktivieren': () => schalteFirma(true),
     'POST /api/firmen/7/ansprechpartner/11/stilllegen': () => schaltePartner(false),
@@ -400,6 +411,7 @@ describe('FirmaPage — Stilllegen und Wiederaktivieren der Firma', () => {
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
       [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
       'POST /api/firmen/7/stilllegen': leer(500),
     });
 
@@ -551,6 +563,7 @@ describe('FirmaPage — die Aktionen je Ansprechpartner (Kriterium 15)', () => {
       'GET /api/firmen/7': json(200, { ...FIRMA, ansprechpartner: [ANNA] }),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
       [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
       'POST /api/firmen/7/ansprechpartner/11/stilllegen': leer(500),
     });
 
@@ -597,6 +610,7 @@ describe('FirmaPage — die Angebote der Firma (Kriterium 7)', () => {
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': () => spaeter,
       [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
     });
 
     renderSeite();
@@ -615,6 +629,7 @@ describe('FirmaPage — die Angebote der Firma (Kriterium 7)', () => {
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': leer(500),
       [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
     });
 
     renderSeite();
@@ -648,7 +663,7 @@ describe('FirmaPage — der Verlauf der Firma (Plan #527, E19; Kriterium 1 von #
     expect(await screen.findByText('Noch nichts festgehalten.')).toBeInTheDocument();
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((kopf) => kopf.textContent),
-    ).toEqual(['Ansprechpartner', 'Stammdaten', 'Angebote', 'Verlauf']);
+    ).toEqual(['Wiedervorlage', 'Ansprechpartner', 'Stammdaten', 'Angebote', 'Verlauf']);
   });
 
   it('laesst Kopfkarte, Ansprechpartner und Angebote stehen, wenn der Verlauf ausfaellt', async () => {
@@ -656,6 +671,7 @@ describe('FirmaPage — der Verlauf der Firma (Plan #527, E19; Kriterium 1 von #
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
       [VERLAUF]: leer(503),
+      [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
     });
 
     renderSeite();
@@ -714,6 +730,7 @@ describe('FirmaPage — der Pfad im Kopf (E6)', () => {
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
       [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
     });
 
     renderMitKopf();
@@ -760,6 +777,65 @@ describe('FirmaPage — unsinnige Kennung, unbekannte Firma, Ausfall', () => {
   });
 });
 
+describe('FirmaPage — die Karte „Wiedervorlage" (Issue #576)', () => {
+  it('Karte „Wiedervorlage" steht vor der Kopfkarte', async () => {
+    firmaDoppel();
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: 'Beispiel GmbH' });
+
+    // Ohne Wiedervorlage sagt die Karte, dass nichts vorgemerkt ist, und bietet das Setzen an.
+    expect(await screen.findByText('Nichts vorgemerkt.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wiedervorlage setzen' })).toBeInTheDocument();
+    const karte = screen.getByRole('heading', { level: 2, name: 'Wiedervorlage' });
+    expect(
+      karte.compareDocumentPosition(kopfkarte()) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    // Die Seite behaelt genau eine Ueberschrift der Ebene 1.
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('zeigt die Wiedervorlage auch an der stillgelegten Firma', async () => {
+    fetchNachPfad({
+      'GET /api/firmen/7': json(200, { ...FIRMA, aktiv: false }),
+      'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
+      [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: json(200, {
+        wiedervorlage: {
+          datum: '2027-01-15',
+          notiz: 'Wegen Folgeauftrag anrufen',
+          gespeichertVon: 'Anna Berg',
+          version: 0,
+        },
+      }),
+    });
+
+    renderSeite();
+
+    expect(await screen.findByText('Wegen Folgeauftrag anrufen')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Erledigt' })).toBeInTheDocument();
+  });
+
+  it('laesst Kopfkarte und Ansprechpartner stehen, wenn der Weg der Wiedervorlage ausfaellt', async () => {
+    fetchNachPfad({
+      'GET /api/firmen/7': json(200, FIRMA),
+      'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
+      [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: leer(503),
+    });
+
+    renderSeite();
+
+    expect(
+      await screen.findByText(
+        'Die Wiedervorlage ist gerade nicht zu erreichen. Bitte später erneut versuchen.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Beispiel GmbH' })).toBeInTheDocument();
+    expect(screen.getByTestId('innenkarten-raster')).toBeInTheDocument();
+  });
+});
+
 describe('FirmaPage — Kopf und Tastatur', () => {
   it('laesst den Kopf des Rahmens ohne Aktion — die Hauptaktion steht in der Kopfkarte', async () => {
     fensterbreite(1440);
@@ -769,6 +845,7 @@ describe('FirmaPage — Kopf und Tastatur', () => {
       'GET /api/firmen/7': json(200, FIRMA),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
       [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
     });
 
     renderMitTheme(
@@ -789,14 +866,16 @@ describe('FirmaPage — Kopf und Tastatur', () => {
     expect(within(kopfkarte()).getByRole('link', { name: 'Angebot anlegen' })).toBeInTheDocument();
   });
 
-  it('fuehrt mit dem Tabulator ueber die Aktionen der Kopfkarte und dann die Kacheln', async () => {
+  it('fuehrt mit dem Tabulator ueber die Wiedervorlage, die Aktionen der Kopfkarte und die Kacheln', async () => {
     const nutzer = userEvent.setup();
     firmaDoppel({ ...FIRMA, ansprechpartner: [ANNA] });
 
     renderSeite();
     await screen.findByRole('heading', { level: 1, name: 'Beispiel GmbH' });
 
+    // Die Karte „Wiedervorlage" ist die erste Karte der Seite (Plan #568, E17) — ihre Taste zuerst.
     const reihe = [
+      await screen.findByRole('button', { name: 'Wiedervorlage setzen' }),
       screen.getByRole('link', { name: 'Bearbeiten' }),
       screen.getByRole('link', { name: 'Neuer Ansprechpartner' }),
       screen.getByRole('link', { name: 'Angebot anlegen' }),
@@ -887,6 +966,7 @@ describe('FirmaPage — gleichzeitig arbeiten (#411, Kriterium 4; Plan #415, E18
       'GET /api/firmen/7': nacheinander(json(200, FIRMA), json(200, annasStand)),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
       [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
       'POST /api/firmen/7/stilllegen': nacheinander(
         abweisung('Anna'),
         json(200, { ...annasStand, aktiv: false, version: 5 }),
@@ -924,6 +1004,7 @@ describe('FirmaPage — gleichzeitig arbeiten (#411, Kriterium 4; Plan #415, E18
       'GET /api/firmen/7': json(200, { ...FIRMA, ansprechpartner: [ANNA] }),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
       [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
       'POST /api/firmen/7/ansprechpartner/11/stilllegen': abweisung('Bernd'),
     });
 
@@ -943,6 +1024,7 @@ describe('FirmaPage — gleichzeitig arbeiten (#411, Kriterium 4; Plan #415, E18
       'GET /api/firmen/7': nacheinander(json(200, FIRMA), leer(503)),
       'GET /api/firmen/7/angebote': json(200, { angebote: ANGEBOTE }),
       [VERLAUF]: LEERER_VERLAUF,
+      [WIEDERVORLAGE]: KEINE_WIEDERVORLAGE,
       'POST /api/firmen/7/stilllegen': abweisung('Anna'),
     });
 

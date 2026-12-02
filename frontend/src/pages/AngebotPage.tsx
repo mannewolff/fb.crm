@@ -54,6 +54,7 @@ import StorniertChip from '../components/StorniertChip';
 import Tafel, { type TafelSpalte } from '../components/Tafel';
 import Ueberschreitungshinweis from '../components/Ueberschreitungshinweis';
 import WeicheTaste from '../components/WeicheTaste';
+import Wiedervorlage from '../components/Wiedervorlage';
 import { istBearbeitungskonflikt, nichtGefunden, serverMeldung } from '../lib/apifehler';
 import { monatsname, stundenWort } from '../lib/arbeitszeit';
 import { dezimal, euro } from '../lib/geld';
@@ -64,9 +65,11 @@ import { ABSTAND_BUEHNE, RADIUS_RUND, TASTE_INNENABSTAND, ZAHLEN_KLASSE } from '
 /**
  * Die Ansicht eines Angebots (Issue #127).
  *
- * Oben die Karte mit der Ueberschrift, den Angaben und den Aktionen; darunter die Beschreibung,
- * sofern es eine gibt, die Positionen mit Summe, die Anlagen und zuletzt die Kommentare (Vorlage
- * `.karte` Z. 53, `.kopfzeile` Z. 79–80, `.stamm` Z. 100–102).
+ * Als erste Karte die {@link Wiedervorlage} (Plan #568, E17; ihre Ueberschrift der Ebene 2 steht
+ * vor der einen `h1`), dann die Karte mit der Ueberschrift, den Angaben und den Aktionen; darunter
+ * die Beschreibung, sofern es eine gibt, die Positionen mit Summe, die Anlagen und zuletzt die
+ * Kommentare (Vorlage `.karte` Z. 53, `.kopfzeile` Z. 79–80, `.stamm` Z. 100–102). Meldungen der
+ * Seite und die {@link Konfliktmeldung} stehen darueber.
  *
  * <b>Anlagen und Kommentare laden sich selbst</b> ({@link Anlagen}, Issue #148; {@link Kommentare},
  * Issue #146): Die Seite gibt nur die Kennung weiter. Ein Ausfall eines der beiden Wege steht darum
@@ -989,7 +992,10 @@ export default function AngebotPage() {
     );
   }
 
-  /** Die Karte mit Ueberschrift, Angaben und Aktionen, darunter Beschreibung und Positionen. */
+  /**
+   * Zuerst die Karte „Wiedervorlage", dann die Karte mit Ueberschrift, Angaben und Aktionen,
+   * darunter Beschreibung und Positionen.
+   */
   function inhaltZu(angebot: Angebot): ReactNode {
     // Der Stand je Position, sobald der Abrechnungsweg geladen ist — er traegt beide Zusaetze.
     const staende =
@@ -1011,6 +1017,8 @@ export default function AngebotPage() {
     };
     return (
       <>
+        {/* Die erste Karte der Seite (Plan #568, E17); sie laedt selbst und meldet nur sich. */}
+        <Wiedervorlage traeger={{ art: 'angebot', id: angebot.id }} />
         <Karte
           titel={ueberschriftZu(angebot)}
           titelEbene={1}

@@ -45,6 +45,7 @@ const ANGEBOT = {
 const KOMMENTARE = 'GET /api/angebote/9/kommentare';
 const ANLAGEN = 'GET /api/angebote/9/anlagen';
 const ABRECHNUNG = 'GET /api/angebote/9/abrechnung';
+const WIEDERVORLAGE = 'GET /api/angebote/9/wiedervorlage';
 
 /** Ein Angebot, zu dem es noch keine Rechnung gibt (Issue #187). */
 const LEERER_STAND = { positionen: [], rechnungen: [], angefallen: 0, schreibbar: false };
@@ -52,11 +53,14 @@ const LEERER_STAND = { positionen: [], rechnungen: [], angefallen: 0, schreibbar
 /**
  * Die selbstladenden Bereiche mit leerem Bestand — sie stehen in jeder Tabelle dieser Datei.
  *
- * Die Bereiche „Anlagen" (Issue #148) und „Kommentare" (Issue #146) laden selbst, und der
- * Abrechnungsstand (Issue #187) kommt als eigener Weg; `fetchNachPfad` weist jeden nicht
- * gelisteten Weg ab: Ohne diese Eintraege liefe jede Probe in den Ausfallzweig eines der drei Wege.
+ * Die Bereiche „Anlagen" (Issue #148), „Kommentare" (Issue #146) und „Wiedervorlage" (Issue #576)
+ * laden selbst, und der Abrechnungsstand (Issue #187) kommt als eigener Weg; `fetchNachPfad` weist
+ * jeden nicht gelisteten Weg ab: Ohne diese Eintraege liefe jede Probe in den Ausfallzweig eines
+ * der vier Wege. Die Wiedervorlage antwortet mit „keine", wie Plan #568, E19 es verlangt — die
+ * Karte wird nicht gemockt.
  */
 const LEERE_BEREICHE = {
+  [WIEDERVORLAGE]: json(200, { wiedervorlage: null }),
   [KOMMENTARE]: json(200, { kommentare: [] }),
   [ANLAGEN]: json(200, { anlagen: [] }),
   [ABRECHNUNG]: json(200, LEERER_STAND),
@@ -496,10 +500,12 @@ describe('AngebotPage — je Rolle (Kriterium 10 von #409, Plan #414, A10)', () 
     'Rechnung schreiben',
     'Datei hochladen',
     'Kommentar speichern',
+    'Wiedervorlage setzen',
   ];
 
   function bestandDoppel(angebot: object) {
     fetchNachPfad({
+      [WIEDERVORLAGE]: json(200, { wiedervorlage: null }),
       [KOMMENTARE]: json(200, { kommentare: [KOMMENTAR] }),
       [ANLAGEN]: json(200, { anlagen: [ANLAGE] }),
       [ABRECHNUNG]: json(200, STAND_TEIL),
@@ -624,7 +630,14 @@ describe('AngebotPage — der Bereich „Kommentare" (Issue #146)', () => {
 
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((kopf) => kopf.textContent),
-    ).toEqual(['Beschreibung', 'Positionen', 'Rechnungen', 'Anlagen', 'Kommentare']);
+    ).toEqual([
+      'Wiedervorlage',
+      'Beschreibung',
+      'Positionen',
+      'Rechnungen',
+      'Anlagen',
+      'Kommentare',
+    ]);
     // Der Satz steht nur, wenn der Kommentarweg geantwortet hat — keine Probe dieser Datei laeuft
     // in „Unerwarteter Aufruf".
     expect(screen.getByText('Noch kein Kommentar.')).toBeInTheDocument();
@@ -632,6 +645,7 @@ describe('AngebotPage — der Bereich „Kommentare" (Issue #146)', () => {
 
   it('laesst Ueberschrift, Angaben und Positionen stehen, wenn der Kommentarweg ausfaellt', async () => {
     fetchNachPfad({
+      [WIEDERVORLAGE]: json(200, { wiedervorlage: null }),
       [KOMMENTARE]: leer(503),
       [ANLAGEN]: json(200, { anlagen: [] }),
       'GET /api/angebote/9': json(200, ANGEBOT),
@@ -649,6 +663,87 @@ describe('AngebotPage — der Bereich „Kommentare" (Issue #146)', () => {
   });
 });
 
+/** Die Karte „Wiedervorlage" — sie steht ueber der Karte mit dem Titel (Plan #568, E17). */
+function wiedervorlagenkarte(): HTMLElement {
+  return screen.getByRole('heading', { level: 2, name: 'Wiedervorlage' });
+}
+
+/** Ob `vorne` im Dokument vor `hinten` steht. */
+function stehtVor(vorne: HTMLElement, hinten: HTMLElement): boolean {
+  return Boolean(vorne.compareDocumentPosition(hinten) & Node.DOCUMENT_POSITION_FOLLOWING);
+}
+
+describe('AngebotPage — die Karte „Wiedervorlage" (Issue #576)', () => {
+  it('Karte „Wiedervorlage" steht vor der Karte mit dem Titel', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, ANGEBOT),
+    });
+
+    renderSeite();
+    const titel = await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    // Ohne Wiedervorlage sagt die Karte, dass nichts vorgemerkt ist, und bietet das Setzen an.
+    expect(await screen.findByText('Nichts vorgemerkt.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wiedervorlage setzen' })).toBeInTheDocument();
+    expect(stehtVor(wiedervorlagenkarte(), titel)).toBe(true);
+    // Die Seite behaelt genau eine Ueberschrift der Ebene 1.
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+  });
+
+  it('zeigt eine gesetzte Wiedervorlage des Angebots', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      [WIEDERVORLAGE]: json(200, {
+        wiedervorlage: {
+          datum: '2026-11-15',
+          notiz: 'Angebot nachfassen',
+          gespeichertVon: 'Anna Berg',
+          version: 0,
+        },
+      }),
+      'GET /api/angebote/9': json(200, ANGEBOT),
+    });
+
+    renderSeite();
+
+    expect(await screen.findByText('Angebot nachfassen')).toBeInTheDocument();
+    expect(screen.queryByText('Nichts vorgemerkt.')).not.toBeInTheDocument();
+  });
+
+  it('internes Angebot zeigt die Karte', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, { ...ANGEBOT, intern: true, status: 'LAEUFT' }),
+    });
+
+    renderSeite();
+    const titel = await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    expect(await screen.findByText('Nichts vorgemerkt.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Wiedervorlage setzen' })).toBeInTheDocument();
+    expect(stehtVor(wiedervorlagenkarte(), titel)).toBe(true);
+  });
+
+  it('laesst die Seite stehen, wenn der Weg der Wiedervorlage ausfaellt', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      [WIEDERVORLAGE]: leer(503),
+      'GET /api/angebote/9': json(200, ANGEBOT),
+    });
+
+    renderSeite();
+
+    expect(
+      await screen.findByText(
+        'Die Wiedervorlage ist gerade nicht zu erreichen. Bitte später erneut versuchen.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: UEBERSCHRIFT })).toBeInTheDocument();
+    expect(screen.getByText('Konzeption')).toBeInTheDocument();
+  });
+});
+
 describe('AngebotPage — der Bereich „Anlagen" (Issue #148)', () => {
   it('stellt die Karte „Anlagen" zwischen die Positionen und die Kommentare', async () => {
     fetchNachPfad({
@@ -661,7 +756,14 @@ describe('AngebotPage — der Bereich „Anlagen" (Issue #148)', () => {
 
     expect(
       screen.getAllByRole('heading', { level: 2 }).map((kopf) => kopf.textContent),
-    ).toEqual(['Beschreibung', 'Positionen', 'Rechnungen', 'Anlagen', 'Kommentare']);
+    ).toEqual([
+      'Wiedervorlage',
+      'Beschreibung',
+      'Positionen',
+      'Rechnungen',
+      'Anlagen',
+      'Kommentare',
+    ]);
     // Der Satz steht nur, wenn der Anlagenweg geantwortet hat — keine Probe dieser Datei laeuft
     // in „Unerwarteter Aufruf".
     expect(screen.getByText('Noch keine Anlage.')).toBeInTheDocument();
@@ -669,6 +771,7 @@ describe('AngebotPage — der Bereich „Anlagen" (Issue #148)', () => {
 
   it('laesst Ueberschrift, Angaben, Positionen und Kommentare stehen, wenn der Anlagenweg ausfaellt', async () => {
     fetchNachPfad({
+      [WIEDERVORLAGE]: json(200, { wiedervorlage: null }),
       [KOMMENTARE]: json(200, { kommentare: [] }),
       [ANLAGEN]: leer(503),
       'GET /api/angebote/9': json(200, ANGEBOT),
@@ -955,6 +1058,7 @@ describe('AngebotPage — der Bereich „Rechnungen" (Issue #187, Kriterium 26)'
     await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
 
     expect(screen.getAllByRole('heading', { level: 2 }).map((kopf) => kopf.textContent)).toEqual([
+      'Wiedervorlage',
       'Beschreibung',
       'Positionen',
       'Rechnungen',

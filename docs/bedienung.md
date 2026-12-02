@@ -73,8 +73,8 @@ Abschnitt zeigt, was dann geschieht und wie man weitermacht. Bisher gilt das an 
 
 - Bei Angeboten gilt es beim Speichern in der Maske „Angebot bearbeiten" und in der Ansicht eines
   Angebots bei „Status weiter", „Status zurück", „Abschließen", „Wieder öffnen", „Stornieren" und
-  „Storno zurücknehmen", dazu beim Bearbeiten und Löschen eines Kommentars und beim Löschen einer
-  Anlage.
+  „Storno zurücknehmen", dazu beim Bearbeiten und Löschen eines Kommentars, beim Löschen einer
+  Anlage und beim Ändern und Erledigen der Wiedervorlage.
 - An einer Rechnung gilt es beim Speichern und Löschen des Entwurfs, bei „Rechnung stellen" und bei
   „Als bezahlt markieren", „Abschreiben" und „Zurück auf gestellt".
 - An einer nachgetragenen Rechnung gilt es in jedem Zustand beim Speichern in der Maske
@@ -84,15 +84,16 @@ Abschnitt zeigt, was dann geschieht und wie man weitermacht. Bisher gilt das an 
 - Bei den Eigenen Angaben gilt es beim Speichern der Angaben und in der Karte „Briefpapier" beim
   Hochladen, Ersetzen und Entfernen des Briefpapiers und bei „Einstellungen speichern".
 - Bei Firmen und Ansprechpartnern gilt es beim Speichern in den Masken „Firma bearbeiten" und
-  „Ansprechpartner bearbeiten", bei „Stilllegen" und „Wieder aktivieren" und
-  beim Bearbeiten und Löschen eines Eintrags im Verlauf.
+  „Ansprechpartner bearbeiten", bei „Stilllegen" und „Wieder aktivieren", beim Bearbeiten und
+  Löschen eines Eintrags im Verlauf und beim Ändern und Erledigen der Wiedervorlage.
 - In der Arbeitszeit gilt es beim Speichern im Dialog „Arbeitszeit ändern" und beim Löschen eines
   Eintrags.
 - Unter „Mitarbeitende" gilt es beim Speichern in der Maske „Konto bearbeiten" und bei „Stilllegen"
   und „Wieder aktivieren".
 
 Das Angebot zählt dabei als Ganzes, mit seinen Positionen und seinem Status; jeder Kommentar und
-jeder Eintrag im Verlauf ist ein Eintrag für sich.
+jeder Eintrag im Verlauf ist ein Eintrag für sich, und auch die Wiedervorlage ist ein Eintrag für
+sich.
 
 **Einstieg:** Die Abweisung erscheint von selbst, wenn man „Speichern" wählt und jemand anderes
 das Angebot seit dem Öffnen gespeichert hat. Solange der geöffnete Stand aktuell ist, merkt man vom
@@ -119,6 +120,17 @@ Storno oder die Rücknahme eines Stornos abgewiesen wird. Die Ansicht zeigt dann
 den man gesehen hat. „Neu laden" holt den aktuellen Stand samt Status; danach wählt man die Taste
 erneut, wenn der Wechsel auf dem neuen Stand noch passt. Einen Grund für das Storno trägt man dabei
 im Dialog neu ein.
+
+In der Karte „Wiedervorlage" steht die Meldung oben in der Karte, wenn ein anderer die
+Wiedervorlage seit dem Öffnen geändert oder erledigt hat, oder man selbst in einem anderen Fenster.
+Sie nennt, wer es wann war; bei einer erledigten Wiedervorlage lautet sie etwa „Anna hat diesen
+Eintrag inzwischen erledigt (10:42)." Datum und Notiz bleiben im Formular, und darunter stehen
+sie unter „Deine Eingaben" zum Kopieren. „Neu laden" zeigt den aktuellen Stand: die geänderte
+Wiedervorlage im Formular, oder „Nichts vorgemerkt.", wenn sie erledigt ist. War beim Setzen
+inzwischen schon eine Wiedervorlage gesetzt, wird das Setzen ebenso abgewiesen, statt die andere zu
+ersetzen; nach „Neu laden" ändert man die vorhandene. Die Wiedervorlage und das Angebot sind
+getrennte Einträge: Wer die Wiedervorlage setzt, ändert oder erledigt, weist das Speichern des
+Angebots nicht ab, und umgekehrt.
 
 ### Kommentare
 
@@ -213,7 +225,7 @@ In den Masken „Firma bearbeiten" und „Ansprechpartner bearbeiten" steht die 
 Formular, wenn ein anderer die Firma beziehungsweise den Ansprechpartner seit dem Öffnen geändert
 hat — seine Angaben oder seinen Stand als aktiv oder stillgelegt. Die eigenen Angaben bleiben in den
 Feldern; „Neu laden" zeigt den aktuellen Stand und die eigenen Werte unter „Deine Eingaben". In der
-Ansicht einer Firma steht die Meldung über der Kopfkarte, wenn „Stilllegen" oder „Wieder
+Ansicht einer Firma steht die Meldung oben auf der Seite, wenn „Stilllegen" oder „Wieder
 aktivieren" an der Firma oder an einem Ansprechpartner abgewiesen wird; „Neu laden" holt den
 aktuellen Stand, danach wählt man den Eintrag erneut, wenn er noch passt. Firma und
 Ansprechpartner sind getrennte Einträge: Wer die Firma ändert, weist das Speichern eines
@@ -229,6 +241,14 @@ Firma: Der Verlauf zeigt den aktuellen Stand, und der eigene Text steht unter �
 Verlauf und die Firma sind getrennte Einträge: Ein Eintrag im Verlauf weist das Speichern der Firma
 oder eines Ansprechpartners nicht ab, und umgekehrt. Einen neuen Eintrag schreibt man immer ohne
 Rückfrage.
+
+Die Wiedervorlage einer Firma ist ebenfalls ein eigener Eintrag. In der Karte „Wiedervorlage" steht
+die Meldung oben in der Karte, wenn ein anderer die Wiedervorlage seit dem Öffnen geändert oder
+erledigt hat, oder man selbst in einem anderen Fenster; sie nennt, wer es wann war, bei einer
+erledigten Wiedervorlage mit „erledigt". Datum und Notiz bleiben im Formular und stehen unter
+„Deine Eingaben" zum Kopieren. „Neu laden" zeigt den aktuellen Stand, nach dem Erledigen „Nichts
+vorgemerkt.". Ein Setzen, während inzwischen schon eine gesetzt ist, wird ebenso abgewiesen. Die
+Wiedervorlage weist das Speichern der Firma oder eines Ansprechpartners nicht ab, und umgekehrt.
 
 ### Arbeitszeit
 
@@ -441,15 +461,39 @@ Bearbeiten eines solchen Eintrags bleibt er vorbelegt und trägt den Zusatz „(
 speichern, ohne ihn zu ändern. Wählt man einen anderen oder keinen, steht er danach nicht mehr zur
 Wahl.
 
+### Wiedervorlage
+
+Mit der Wiedervorlage merkt man sich, wann man eine Firma wieder aufgreift, etwa „im Januar wegen
+Folgeauftrag anrufen". Sie besteht aus einem Datum und einer kurzen Notiz und gehört allen
+gemeinsam. Die Karte „Wiedervorlage" ist die erste Karte auf der Seite der Firma, über Name,
+Anschrift und Zustand; ohne Wiedervorlage sagt sie „Nichts vorgemerkt."
+
+1. In der Karte „Wiedervorlage" „Wiedervorlage setzen" wählen.
+2. Unter „Datum" den Tag eintragen. Das Datum ist Pflicht und hat keine Uhrzeit; es darf heute, in
+   der Zukunft oder in der Vergangenheit liegen. Ohne Datum sagt die Karte „Bitte ein Datum
+   angeben."
+3. Unter „Notiz" wahlweise einen kurzen Text eintragen. Die Notiz ist einzeilig und hat höchstens
+   200 Zeichen; ist sie länger, sagt die Karte „Eine Notiz hat höchstens 200 Zeichen.", und der
+   Text bleibt im Feld. Eine Notiz nur aus Leerzeichen gilt als keine Notiz.
+4. „Speichern" wählen. Die Karte zeigt danach Datum, Notiz und „zuletzt gespeichert von" mit dem
+   Namen der Person, die sie gespeichert hat.
+
+Es gibt höchstens eine Wiedervorlage; eine zweite lässt sich nicht daneben setzen. „Ändern" öffnet
+Datum und Notiz der vorhandenen, „Speichern" übernimmt die Änderung, und die Karte nennt danach die
+Person, die zuletzt gespeichert hat. „Erledigt" entfernt die Wiedervorlage ohne Rückfrage; danach
+sagt die Karte wieder „Nichts vorgemerkt.", und man kann eine neue setzen. Die Wiedervorlage gilt
+auch an einer stillgelegten Firma: Sie bleibt beim Stilllegen bestehen, und man kann sie dort
+setzen, ändern und erledigen.
+
 ### Die Seite der Firma
 
-Oben stehen Name, Anschrift und Zustand mit den Tasten „Bearbeiten",
-„Neuer Ansprechpartner" und „Angebot anlegen". Darunter folgen die Karten „Ansprechpartner",
+Als erste Karte steht oben die Karte „Wiedervorlage". Darunter stehen Name, Anschrift und Zustand
+mit den Tasten „Bearbeiten", „Neuer Ansprechpartner" und „Angebot anlegen". Darunter folgen die Karten „Ansprechpartner",
 „Stammdaten" mit den Steuerangaben und „Angebote" mit allen Angeboten an diese Firma, jeweils mit
 Titel, Datum, Summe und Status. Als letzte Karte folgt „Verlauf" mit den Einträgen zu dieser Firma.
 
-**Ergebnis:** Die Firma steht in der Übersicht, und ihre Seite zeigt Ansprechpartner, Stammdaten,
-Angebote und Verlauf an einer Stelle.
+**Ergebnis:** Die Firma steht in der Übersicht, und ihre Seite zeigt Wiedervorlage,
+Ansprechpartner, Stammdaten, Angebote und Verlauf an einer Stelle.
 
 ## Angebote
 
@@ -483,7 +527,8 @@ die Angebote eines Status oder die stornierten. Ein Klick auf den Titel öffnet 
 5. „Speichern" wählen. Danach steht „Gespeichert." oben in der Maske, und Beträge und Summe stehen
    so da, wie fb.crm sie gespeichert hat. „Zum Angebot" öffnet die Ansicht des Angebots.
 
-Die Ansicht des Angebots zeigt oben Titel, Angaben und Status, darunter die Beschreibung, die
+Die Ansicht des Angebots zeigt als erste Karte die „Wiedervorlage", darunter Titel, Angaben und
+Status, darunter die Beschreibung, die
 Karte „Positionen" mit Menge, Einzelpreis, Betrag und der Nettosumme, die Karte „Rechnungen" sowie
 die Karten „Anlagen" und „Kommentare". „Bearbeiten" führt zurück in die Maske; Positionen lassen
 sich in jedem Status ändern.
@@ -517,6 +562,30 @@ In der Karte „Anlagen" „Datei hochladen" wählen und eine Datei auswählen; 
 höchstens 25 MB groß sein. Die Anlage steht danach mit Dateiname und Zeitpunkt in der Liste. Das
 Augensymbol zeigt ein Bild oder ein PDF in einem Fenster an, das Pfeilsymbol lädt die Datei
 herunter, und über das Menü ⋯ lässt sich die Anlage nach einer Rückfrage löschen.
+
+### Wiedervorlage
+
+Mit der Wiedervorlage merkt man sich, wann man bei einem Angebot nachfasst, etwa „Angebot am 15.
+nachfassen". Sie besteht aus einem Datum und einer kurzen Notiz und gehört allen gemeinsam. Die
+Karte „Wiedervorlage" ist die erste Karte auf der Seite des Angebots, über der Karte mit dem Titel;
+ohne Wiedervorlage sagt sie „Nichts vorgemerkt."
+
+1. In der Karte „Wiedervorlage" „Wiedervorlage setzen" wählen.
+2. Unter „Datum" den Tag eintragen. Das Datum ist Pflicht und hat keine Uhrzeit; es darf heute, in
+   der Zukunft oder in der Vergangenheit liegen. Ohne Datum sagt die Karte „Bitte ein Datum
+   angeben."
+3. Unter „Notiz" wahlweise einen kurzen Text eintragen. Die Notiz ist einzeilig und hat höchstens
+   200 Zeichen; ist sie länger, sagt die Karte „Eine Notiz hat höchstens 200 Zeichen.", und der
+   Text bleibt im Feld. Eine Notiz nur aus Leerzeichen gilt als keine Notiz.
+4. „Speichern" wählen. Die Karte zeigt danach Datum, Notiz und „zuletzt gespeichert von" mit dem
+   Namen der Person, die sie gespeichert hat.
+
+Es gibt höchstens eine Wiedervorlage; eine zweite lässt sich nicht daneben setzen. „Ändern" öffnet
+Datum und Notiz der vorhandenen, „Speichern" übernimmt die Änderung, und die Karte nennt danach die
+Person, die zuletzt gespeichert hat. „Erledigt" entfernt die Wiedervorlage ohne Rückfrage; danach
+sagt die Karte wieder „Nichts vorgemerkt.", und man kann eine neue setzen. Die Wiedervorlage gilt
+auch an einem stornierten Angebot und an einem internen Projekt: Sie bleibt bestehen, und man kann
+sie dort setzen, ändern und erledigen.
 
 **Ergebnis:** Das Angebot steht mit Titel, Status und seiner Summe in der Übersicht „Angebote" und
 auf der Seite seiner Firma.
@@ -885,7 +954,8 @@ Person meldet sich danach wieder mit ihrer Adresse an.
 - ReadOnly liest alles, auch die eigenen Angaben und die Rechnungseinstellungen, und ändert nichts.
   „Mitarbeitende" steht ReadOnly nicht offen. Bei Firmen, Angeboten, Rechnungen und in der
   Arbeitszeit fehlen ReadOnly die Tasten zum Anlegen, Ändern, Stellen, Stornieren, Hochladen,
-  Kommentieren, Schreiben im Verlauf und „Zeit erfassen"; Anlagen und Rechnungen lassen sich weiter
+  Kommentieren, Schreiben im Verlauf, Setzen, Ändern und Erledigen der Wiedervorlage und „Zeit
+  erfassen"; ReadOnly sieht die Wiedervorlage aber. Anlagen und Rechnungen lassen sich weiter
   ansehen und herunterladen. ReadOnly storniert keine Rechnung, sieht aber stornierte Rechnungen,
   Stornorechnungen und den Grund.
 

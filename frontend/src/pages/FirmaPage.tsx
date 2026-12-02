@@ -41,6 +41,7 @@ import type { PfadVerweis } from '../components/KopfPfad';
 import KupferTaste from '../components/KupferTaste';
 import Verlauf from '../components/Verlauf';
 import WeicheTaste from '../components/WeicheTaste';
+import Wiedervorlage from '../components/Wiedervorlage';
 import ZustandsChip from '../components/ZustandsChip';
 import { istBearbeitungskonflikt, nichtGefunden } from '../lib/apifehler';
 import { kennungAus } from '../lib/kennung';
@@ -51,11 +52,13 @@ import { ABSTAND_BUEHNE } from '../theme';
 /**
  * Die Detailansicht einer Firma (Kriterien 5, 10, 13, 14) in der Kupferwolke.
  *
- * Oben die {@link Kopfkarte} mit Mal, Namen, Adresszeile und genau einem Zustands-Chip, rechts die
- * Aktionen; darunter die Ansprechpartner als {@link Innenkarte}n im Raster, danach die Stammdaten,
- * die Angebote an die Firma und als letzte Karte der {@link Verlauf} (Plan #527, E19): Er laedt
- * selbst, und sein Ausfall meldet nur seine Karte. Die Kupfertaste der Ansicht ist „Angebot anlegen": Ein Angebot
- * entsteht an der Firma (Issue #126). Vier Zusagen tragen die Ansicht:
+ * Als erste Karte die {@link Wiedervorlage} (Plan #568, E17; ihre Ueberschrift der Ebene 2 steht
+ * vor der einen `h1`), Meldungen der Ansicht darueber. Dann die {@link Kopfkarte} mit Mal, Namen,
+ * Adresszeile und genau einem Zustands-Chip, rechts die Aktionen; darunter die Ansprechpartner
+ * als {@link Innenkarte}n im Raster, danach die Stammdaten, die Angebote an die Firma und als
+ * letzte Karte der {@link Verlauf} (Plan #527, E19): Er laedt selbst, und sein Ausfall meldet nur
+ * seine Karte. Die Kupfertaste der Ansicht ist „Angebot anlegen": Ein Angebot entsteht an der Firma
+ * (Issue #126). Vier Zusagen tragen die Ansicht:
  *
  * <ul>
  *   <li><b>Kein Platzhalter fuer eine fehlende Angabe</b> (Kriterium 5) — ein Teil der Adresszeile
@@ -554,6 +557,8 @@ export default function FirmaPage() {
           }}
           uebersicht={UEBERSICHT}
         />
+        {/* Die erste Karte der Seite (Plan #568, E17); sie laedt selbst und meldet nur sich. */}
+        <Wiedervorlage traeger={{ art: 'firma', id: firma.id }} />
         <Kopfkarte
           malName={firma.name}
           titel={firma.name}
