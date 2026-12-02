@@ -8,6 +8,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -58,23 +59,29 @@ class PositionstabelleTest {
         .toList();
   }
 
+  private static final Belegabsender ABSENDER =
+      new Belegabsender(
+          "Max Mustermann",
+          null,
+          new Anschrift(null, null, null, null),
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null);
+
+  private static final Belegempfaenger EMPFAENGER =
+      new Belegempfaenger(
+          "Franz Mustermann GmbH", new Anschrift(null, null, null, null), null, null);
+
   private static RechnungDruckdaten daten(final List<Druckposition> positionen) {
     return new RechnungDruckdaten(
-        new Belegabsender(
-            "Max Mustermann",
-            null,
-            new Anschrift(null, null, null, null),
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null,
-            null),
-        new Belegempfaenger(
-            "Franz Mustermann GmbH", new Anschrift(null, null, null, null), null, null),
+        ABSENDER,
+        EMPFAENGER,
         "0003-2026",
         LocalDate.of(2026, 9, 28),
         null,
@@ -85,6 +92,32 @@ class PositionstabelleTest {
         new BigDecimal("2094.40"),
         10,
         null);
+  }
+
+  /**
+   * Eine Rechnung ohne Mehrwertsteuer mit ihrem Hinweis und, wenn genannt, der eigenen USt-IdNr.
+   * beim Hinweis (Plan #544, E15).
+   */
+  private static RechnungDruckdaten ohneMehrwertsteuer(
+      final List<Druckposition> positionen,
+      final String hinweis,
+      final @Nullable String eigeneUmsatzsteuerId) {
+    return new RechnungDruckdaten(
+        ABSENDER,
+        EMPFAENGER,
+        "0003-2026",
+        LocalDate.of(2026, 9, 28),
+        null,
+        positionen,
+        new BigDecimal("1760.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("1760.00"),
+        10,
+        null,
+        hinweis,
+        null,
+        eigeneUmsatzsteuerId);
   }
 
   /** Die Tabelle, deren Rueckruf jedes neue Blatt notiert und eine Marke darauf legt. */
@@ -376,5 +409,131 @@ class PositionstabelleTest {
     assertThat(text("Stunden Leistung 21").seite()).isEqualTo(2);
     assertThat(text("Stunden Leistung 21").y()).isEqualTo(689);
     assertThat(text("Stunden Leistung 24").seite()).isEqualTo(3);
+  }
+
+  // --- Summenblock ohne Mehrwertsteuer (Plan #544, E15; #542, Kriterien 3 und 4) ---
+
+  /** Der Hinweis beim Grund „Kunde außerhalb der EU". */
+  private static final String HINWEIS = "Nicht im Inland steuerbare Leistung";
+
+  /** Der Hinweis beim Grund „Geschäftskunde im EU-Ausland". */
+  private static final String HINWEIS_EU =
+      "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)";
+
+  @Test
+  void setze_givenAHinweis_thenEineSummenzeileGesamtbetragUndDerHinweisDarunter() {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    final int unten = tabelle.setze(ohneMehrwertsteuer(positionen(1), HINWEIS, null), OBEN);
+
+    // Then — eine Zeile zu 16 unter der Position bei 433, der Doppelstrich bei 415, darunter eine
+    // Zeile fuer den Hinweis, rechtsbuendig unter dem Betrag.
+    assertThat(texte())
+        .extracting(
+            Druckelement.Text::text,
+            Druckelement.Text::x,
+            Druckelement.Text::y,
+            Druckelement.Text::ausrichtung)
+        .endsWith(
+            tuple("Stunden Leistung 1", 140, 438, Ausrichtung.LINKS),
+            tuple("Gesamtbetrag", 367, 422, Ausrichtung.RECHTS),
+            tuple("1.760,00 €", 499, 422, Ausrichtung.RECHTS),
+            tuple(HINWEIS, 499, 404, Ausrichtung.RECHTS));
+    assertThat(texte())
+        .extracting(Druckelement.Text::text)
+        .doesNotContain("Gesamtbetrag netto", "Gesamtbetrag brutto", "+ 0% Mehrwertsteuer");
+    assertThat(unten).isEqualTo(399);
+  }
+
+  @Test
+  void setze_givenAHinweis_thenDerRahmenSchliesstUnterDemGesamtbetragMitDoppelstrich() {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    tabelle.setze(ohneMehrwertsteuer(positionen(1), HINWEIS, null), OBEN);
+
+    // Then — der Hinweis steht unter dem Rahmen, nicht in ihm.
+    assertThat(elemente.subList(elemente.size() - 8, elemente.size() - 1))
+        .containsExactly(
+            new Druckelement.Linie(1, 71, 417, 503, 417, 1, SCHWARZ),
+            new Druckelement.Linie(1, 71, 415, 503, 415, 1, SCHWARZ),
+            new Druckelement.Linie(1, 71, 417, 71, 467, 1, SCHWARZ),
+            new Druckelement.Linie(1, 136, 417, 136, 467, 1, SCHWARZ),
+            new Druckelement.Linie(1, 371, 417, 371, 467, 1, SCHWARZ),
+            new Druckelement.Linie(1, 436, 417, 436, 467, 1, SCHWARZ),
+            new Druckelement.Linie(1, 503, 417, 503, 467, 1, SCHWARZ));
+  }
+
+  @Test
+  void setze_givenAHinweisMitEigenerUmsatzsteuerId_thenStehtSieUnterDemHinweis() {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    final int unten =
+        tabelle.setze(ohneMehrwertsteuer(positionen(1), HINWEIS_EU, "DE123456789"), OBEN);
+
+    // Then
+    assertThat(texte())
+        .extracting(
+            Druckelement.Text::text,
+            Druckelement.Text::x,
+            Druckelement.Text::y,
+            Druckelement.Text::ausrichtung)
+        .endsWith(
+            tuple("Gesamtbetrag", 367, 422, Ausrichtung.RECHTS),
+            tuple("1.760,00 €", 499, 422, Ausrichtung.RECHTS),
+            tuple(HINWEIS_EU, 499, 404, Ausrichtung.RECHTS),
+            tuple("USt-IdNr.: DE123456789", 499, 388, Ausrichtung.RECHTS));
+    assertThat(unten).isEqualTo(383);
+  }
+
+  @Test
+  void setze_givenAHinweisOhneEigeneUmsatzsteuerId_thenStehtKeineZeileUStIdNr() {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    tabelle.setze(ohneMehrwertsteuer(positionen(1), HINWEIS, null), OBEN);
+
+    // Then
+    assertThat(texte())
+        .extracting(Druckelement.Text::text)
+        .noneMatch(text -> text.startsWith("USt-IdNr."));
+  }
+
+  @ParameterizedTest
+  @CsvSource({"399, 1", "400, 2"})
+  void setze_givenAHinweis_thenReserviertDieLetztePositionNurSummenzeileUndHinweis(
+      final int untergrenze, final int seite) {
+    // Given — von 449 an braucht die Position 16, Summenzeile und Doppelstrich 18 und der Hinweis
+    // 16: Es bleiben 399. Ohne Hinweis waeren es die 50 der drei Summenzeilen.
+    final Positionstabelle tabelle = mitRueckruf(mitTabellenuntergrenze(untergrenze));
+
+    // When
+    tabelle.setze(ohneMehrwertsteuer(positionen(1), HINWEIS, null), OBEN);
+
+    // Then
+    assertThat(text("Stunden Leistung 1").seite()).isEqualTo(seite);
+    assertThat(text(HINWEIS).seite()).isEqualTo(seite);
+  }
+
+  @ParameterizedTest
+  @CsvSource({"383, 1", "384, 2"})
+  void setze_givenAHinweisMitEigenerUmsatzsteuerId_thenReserviertDieLetztePositionAuchIhreZeile(
+      final int untergrenze, final int seite) {
+    // Given — die Zeile der USt-IdNr. legt noch einmal 16 dazu: Es bleiben 383.
+    final Positionstabelle tabelle = mitRueckruf(mitTabellenuntergrenze(untergrenze));
+
+    // When
+    tabelle.setze(ohneMehrwertsteuer(positionen(1), HINWEIS_EU, "DE123456789"), OBEN);
+
+    // Then — Position, Summenblock, Hinweis und USt-IdNr. stehen zusammen auf einer Seite.
+    assertThat(text("Stunden Leistung 1").seite()).isEqualTo(seite);
+    assertThat(text(HINWEIS_EU).seite()).isEqualTo(seite);
+    assertThat(text("USt-IdNr.: DE123456789").seite()).isEqualTo(seite);
   }
 }

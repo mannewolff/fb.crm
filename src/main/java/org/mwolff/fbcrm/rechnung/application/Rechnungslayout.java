@@ -266,7 +266,10 @@ public final class Rechnungslayout {
     return zeilen;
   }
 
-  /** Die Absenderzeile, die Anschrift der Firma und rechts daneben Ort und Datum. */
+  /**
+   * Die Absenderzeile, die Anschrift der Firma — beim EU-Grund mit ihrer USt-IdNr. darunter (Plan
+   * #544, E15) — und rechts daneben Ort und Datum.
+   */
   private void anschrift() {
     final Belegabsender absender = daten.absender();
     final Anschrift eigene = absender.anschrift();
@@ -283,9 +286,7 @@ public final class Rechnungslayout {
     oben.add(daten.empfaenger().firma());
     oben.addAll(Belegschreibweisen.gefuellt(firma.strasse()));
     final int nachOben = stapelLinks(EMPFAENGER_OBEN, oben);
-    stapelLinks(
-        nachOben - ABSATZ,
-        Belegschreibweisen.gefuellt(Belegschreibweisen.ortszeile(firma), firma.land()));
+    stapelLinks(nachOben - ABSATZ, Belegschreibweisen.empfaengerzeilenUnten(daten));
 
     rechts(
         ORT_DATUM,

@@ -4,12 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
+import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 
 /** Wie Betrag, Zahl und zusammengesetzte Zeilen auf dem Beleg geschrieben werden. */
 class BelegschreibweisenTest {
@@ -278,5 +280,86 @@ class BelegschreibweisenTest {
 
     // Then
     assertThat(zeile).isEqualTo("08.09.2026");
+  }
+
+  @Test
+  void umsatzsteuerIdZeile_givenANummer_thenStehtSieMitBeschriftungUndDoppelpunkt() {
+    // When
+    final String zeile = Belegschreibweisen.umsatzsteuerIdZeile("ATU12345678");
+
+    // Then
+    assertThat(zeile).isEqualTo("USt-IdNr.: ATU12345678");
+  }
+
+  @Test
+  void umsatzsteuerIdZeile_givenKeineNummer_thenEntstehtKeineZeile() {
+    // Then
+    assertThat(Belegschreibweisen.umsatzsteuerIdZeile(null)).isNull();
+  }
+
+  /** Ein Beleg an diesen Empfaenger; gedruckt wird die USt-IdNr. des Kunden nur, wenn genannt. */
+  private static RechnungDruckdaten anKunden(
+      final Anschrift anschrift, final @Nullable String kundenUmsatzsteuerId) {
+    return new RechnungDruckdaten(
+        new Belegabsender(
+            "Max Mustermann",
+            null,
+            new Anschrift(null, null, null, null),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null),
+        new Belegempfaenger("Alpen GmbH", anschrift, null, "AT", "ATU12345678"),
+        "0003-2026",
+        LocalDate.of(2026, 9, 28),
+        null,
+        List.of(),
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        10,
+        null,
+        "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)",
+        kundenUmsatzsteuerId,
+        null);
+  }
+
+  @Test
+  void empfaengerzeilenUnten_givenTheUmsatzsteuerIdDesKunden_thenStehtSieUnterDemLand() {
+    // When
+    final List<String> zeilen =
+        Belegschreibweisen.empfaengerzeilenUnten(
+            anKunden(new Anschrift("Ring 1", "1010", "Wien", "Österreich"), "ATU12345678"));
+
+    // Then
+    assertThat(zeilen).containsExactly("1010 Wien", "Österreich", "USt-IdNr.: ATU12345678");
+  }
+
+  @Test
+  void empfaengerzeilenUnten_withoutUmsatzsteuerIdZumDruck_thenNurOrtUndLand() {
+    // When — die Kopie traegt eine Nummer, der Beleg druckt sie nicht.
+    final List<String> zeilen =
+        Belegschreibweisen.empfaengerzeilenUnten(
+            anKunden(new Anschrift("Ring 1", "1010", "Wien", "Österreich"), null));
+
+    // Then
+    assertThat(zeilen).containsExactly("1010 Wien", "Österreich");
+  }
+
+  @Test
+  void empfaengerzeilenUnten_givenNurDieUmsatzsteuerId_thenLaesstDasFehlendeKeineLuecke() {
+    // When
+    final List<String> zeilen =
+        Belegschreibweisen.empfaengerzeilenUnten(
+            anKunden(new Anschrift(null, null, null, null), "ATU12345678"));
+
+    // Then
+    assertThat(zeilen).containsExactly("USt-IdNr.: ATU12345678");
   }
 }

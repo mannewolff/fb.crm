@@ -7,7 +7,10 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.common.Einheit;
 import org.mwolff.fbcrm.common.Iban;
@@ -19,6 +22,7 @@ import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Die Uebersetzung einer gestellten Rechnung in das, was auf ihrem Beleg steht (Plan #169, E7,
@@ -359,5 +363,70 @@ class RechnungsbelegTest {
             beleg -> assertThat(beleg.faelligkeit()).isNull(),
             beleg -> assertThat(beleg.zahlungsbedingung()).isNull(),
             beleg -> assertThat(beleg.brutto()).isEqualByComparingTo("-9844.00"));
+  }
+
+  // --- Rechnung ohne Mehrwertsteuer (Plan #544, E15; #542, Kriterien 3, 4 und 12) ---
+
+  /** Ein Kunde in Oesterreich mit seiner USt-IdNr. in der Kopie. */
+  private static final Belegempfaenger EMPFAENGER_IN_OESTERREICH =
+      new Belegempfaenger(
+          "Alpen GmbH",
+          new Anschrift("Ringstrasse 1", "1010", "Wien", "Österreich"),
+          null,
+          "AT",
+          "ATU12345678");
+
+  /** Eine Rechnung, die mit diesem Grund — oder ohne, bei {@code null} — gestellt ist. */
+  private static Rechnung gestelltMit(final @Nullable Steuerbefreiung grund) {
+    return Rechnungsdoppel.entwurf(2L, List.of(Rechnungsdoppel.beratung("80.00")))
+        .geaendert(
+            RECHNUNGSDATUM, null, List.of(Rechnungsdoppel.beratung("80.00")), grund, GESTELLT_AM)
+        .gestellt("0001-2026", SIEBEN, 14, EMPFAENGER_IN_OESTERREICH, ABSENDER, GESTELLT_AM);
+  }
+
+  @Test
+  void druckdaten_withoutSteuerbefreiung_thenNeitherHinweisNorUmsatzsteuerIds() {
+    // When — auch wenn beide Kopien eine USt-IdNr. tragen.
+    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(gestelltMit(null), null);
+
+    // Then
+    assertThat(daten)
+        .satisfies(
+            beleg -> assertThat(beleg.steuerhinweis()).isNull(),
+            beleg -> assertThat(beleg.kundenUmsatzsteuerId()).isNull(),
+            beleg -> assertThat(beleg.eigeneUmsatzsteuerIdBeimHinweis()).isNull());
+  }
+
+  @Test
+  void druckdaten_givenGeschaeftskundeEu_thenHinweisAndBothUmsatzsteuerIds() {
+    // When
+    final RechnungDruckdaten daten =
+        Rechnungsbeleg.druckdaten(gestelltMit(Steuerbefreiung.GESCHAEFTSKUNDE_EU), null);
+
+    // Then — der Kunde aus seiner Kopie, die eigene aus den Absenderangaben.
+    assertThat(daten)
+        .satisfies(
+            beleg ->
+                assertThat(beleg.steuerhinweis())
+                    .isEqualTo("Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)"),
+            beleg -> assertThat(beleg.kundenUmsatzsteuerId()).isEqualTo("ATU12345678"),
+            beleg -> assertThat(beleg.eigeneUmsatzsteuerIdBeimHinweis()).isEqualTo("DE123456789"));
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Steuerbefreiung.class,
+      names = {"AUSSERHALB_EU", "BILDUNGSLEISTUNG"})
+  void druckdaten_givenAnotherGrund_thenTheHinweisButNoUmsatzsteuerIds(
+      final Steuerbefreiung grund) {
+    // When
+    final RechnungDruckdaten daten = Rechnungsbeleg.druckdaten(gestelltMit(grund), null);
+
+    // Then — der Hinweis, den das Stellen festgeschrieben hat.
+    assertThat(daten)
+        .satisfies(
+            beleg -> assertThat(beleg.steuerhinweis()).isEqualTo(grund.hinweis()),
+            beleg -> assertThat(beleg.kundenUmsatzsteuerId()).isNull(),
+            beleg -> assertThat(beleg.eigeneUmsatzsteuerIdBeimHinweis()).isNull());
   }
 }

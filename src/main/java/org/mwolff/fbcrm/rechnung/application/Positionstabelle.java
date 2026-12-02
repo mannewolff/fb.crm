@@ -22,6 +22,11 @@ import org.mwolff.fbcrm.rechnung.application.RechnungDruckdaten.Druckposition;
  * der Block darunter bekommt seinen Platz von ihr ({@link #platzFuer}). Nach dem Satz nennt {@link
  * #seite()} darum die Zahl der benutzten Seiten.
  *
+ * <p><b>Ohne Mehrwertsteuer</b> (Plan #544, E15) traegt der Summenblock eine einzige Zeile
+ * „Gesamtbetrag" mit dem Nettobetrag; direkt darunter stehen der Hinweis und beim EU-Grund die
+ * eigene USt-IdNr. Was die letzte Position fuer den Block zuruecklegt, richtet sich nach der Zahl
+ * dieser Zeilen, damit er mit ihr auf einer Seite bleibt.
+ *
  * <p><b>Der Umbruch in der Spalte wird geschaetzt.</b> Wie breit ein Text wirklich ist, weiss nur
  * der Drucker — er hat die Schrift. Der Satz rechnet deshalb mit einer mittleren Zeichenbreite von
  * {@value #ZEICHENBREITE_ZAEHLER}/{@value #ZEICHENBREITE_NENNER} der Schriftgroesse und bricht
@@ -56,8 +61,8 @@ final class Positionstabelle {
   /** Abstand der beiden Striche unter dem Bruttobetrag. */
   private static final int DOPPELSTRICH = 2;
 
-  /** Hoehe des Summenblocks samt Doppelstrich; so viel bleibt fuer ihn reserviert. */
-  private static final int SUMMENBLOCK_HOEHE = 3 * ZEILENHOEHE + DOPPELSTRICH;
+  /** Zeilen des Summenblocks mit Mehrwertsteuer: netto, Steuer, brutto. */
+  private static final int SUMMENZEILEN_MIT_STEUER = 3;
 
   /** Die Schriftgroesse der Tabelle. */
   private static final int GROESSE_TABELLE = 10;
@@ -140,6 +145,8 @@ final class Positionstabelle {
    * @return die Hoehe der untersten Linie der Tabelle
    */
   int setze(final RechnungDruckdaten daten, final int oben) {
+    final List<String> unterDemBlock = unterDemSummenblock(daten);
+    final int summenblock = summenblockHoehe(daten.steuerhinweis() == null, unterDemBlock.size());
     int hoehe = oben;
     int rahmenOben = hoehe;
     querlinie(hoehe, STRICH);
@@ -151,7 +158,7 @@ final class Positionstabelle {
     for (int stelle = 0; stelle < positionen.size(); stelle++) {
       final boolean letzte = stelle == positionen.size() - 1;
       final List<String> zeilen = umbrochen(positionstext(positionen.get(stelle)), spiegel());
-      final int reserve = letzte ? SUMMENBLOCK_HOEHE : 0;
+      final int reserve = letzte ? summenblock : 0;
       final int benoetigt = zeilen.size() * ZEILENHOEHE + reserve;
       if (!haeltDieUntergrenze(hoehe - benoetigt, spiegel().tabelleUntergrenze())) {
         senkrechte(rahmenOben, hoehe);
@@ -163,13 +170,51 @@ final class Positionstabelle {
       querlinie(hoehe, letzte ? STRICH_KRAEFTIG : STRICH);
     }
 
-    hoehe = summenzeile(hoehe, "Gesamtbetrag netto", daten.netto(), STRICH);
-    final String steuer = "+ " + Belegschreibweisen.zahl(daten.steuersatz()) + "% Mehrwertsteuer";
-    hoehe = summenzeile(hoehe, steuer, daten.steuer(), STRICH_KRAEFTIG);
-    hoehe = summenzeile(hoehe, "Gesamtbetrag brutto", daten.brutto(), STRICH);
+    if (daten.steuerhinweis() == null) {
+      hoehe = summenzeile(hoehe, "Gesamtbetrag netto", daten.netto(), STRICH);
+      final String steuer = "+ " + Belegschreibweisen.zahl(daten.steuersatz()) + "% Mehrwertsteuer";
+      hoehe = summenzeile(hoehe, steuer, daten.steuer(), STRICH_KRAEFTIG);
+      hoehe = summenzeile(hoehe, "Gesamtbetrag brutto", daten.brutto(), STRICH);
+    } else {
+      hoehe = summenzeile(hoehe, "Gesamtbetrag", daten.netto(), STRICH);
+    }
     querlinie(hoehe - DOPPELSTRICH, STRICH);
     senkrechte(rahmenOben, hoehe);
-    return hoehe - DOPPELSTRICH;
+    return unterDenRahmen(hoehe - DOPPELSTRICH, unterDemBlock);
+  }
+
+  /**
+   * Was ohne Mehrwertsteuer unter dem Summenblock steht (Plan #544, E15): der Hinweis und beim
+   * EU-Grund die eigene USt-IdNr.; mit Mehrwertsteuer nichts.
+   */
+  private static List<String> unterDemSummenblock(final RechnungDruckdaten daten) {
+    return Belegschreibweisen.gefuellt(
+        daten.steuerhinweis(),
+        Belegschreibweisen.umsatzsteuerIdZeile(daten.eigeneUmsatzsteuerIdBeimHinweis()));
+  }
+
+  /**
+   * Hoehe des Summenblocks samt Doppelstrich und der Zeilen darunter; so viel bleibt fuer ihn
+   * hinter der letzten Position reserviert. Mit Mehrwertsteuer drei Summenzeilen, ohne eine.
+   */
+  private static int summenblockHoehe(final boolean mitSteuer, final int zeilenDarunter) {
+    final int summenzeilen = mitSteuer ? SUMMENZEILEN_MIT_STEUER : 1;
+    return (summenzeilen + zeilenDarunter) * ZEILENHOEHE + DOPPELSTRICH;
+  }
+
+  /**
+   * Die Zeilen unter dem Rahmen, rechtsbuendig unter dem Betrag.
+   *
+   * @return die Hoehe unter der letzten Zeile
+   */
+  private int unterDenRahmen(final int oben, final List<String> zeilen) {
+    int hoehe = oben;
+    for (final String zeile : zeilen) {
+      hoehe -= ZEILENHOEHE;
+      tabellentext(
+          spiegel().rechts() - INNENABSTAND, hoehe + GRUNDLINIE, Ausrichtung.RECHTS, zeile);
+    }
+    return hoehe;
   }
 
   /**

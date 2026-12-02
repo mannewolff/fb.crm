@@ -232,7 +232,11 @@ public final class Briefbogenlayout {
 
   // --- Bloecke ---
 
-  /** Die Absenderzeile, wenn sie eingeschaltet ist und es einen Namen gibt, und die Anschrift. */
+  /**
+   * Die Absenderzeile, wenn sie eingeschaltet ist und es einen Namen gibt, und die Anschrift — beim
+   * EU-Grund mit der USt-IdNr. des Kunden darunter, auch bei abgeschalteter Steuer- und Bankzeile
+   * (Plan #544, E15).
+   */
   private void anschrift() {
     final Anschrift eigene = daten.absender().anschrift();
     if (bogen.absenderzeile() && name != null) {
@@ -251,9 +255,7 @@ public final class Briefbogenlayout {
     oben.add(daten.empfaenger().firma());
     oben.addAll(Belegschreibweisen.gefuellt(firma.strasse()));
     final int nachOben = stapel(EMPFAENGER_OBEN, oben);
-    stapel(
-        nachOben - ABSATZ,
-        Belegschreibweisen.gefuellt(Belegschreibweisen.ortszeile(firma), firma.land()));
+    stapel(nachOben - ABSATZ, Belegschreibweisen.empfaengerzeilenUnten(daten));
   }
 
   /**

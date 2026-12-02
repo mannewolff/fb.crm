@@ -680,4 +680,97 @@ class BriefbogenlayoutTest {
             "Bitte überweisen Sie den Betrag innerhalb von 10 Tagen")
         .noneMatch(inhalt -> inhalt.startsWith("Stornorechnung") || inhalt.startsWith("zu "));
   }
+
+  // --- Rechnung ohne Mehrwertsteuer (Plan #544, E15; #542, Kriterien 3 und 4) ---
+
+  private static final String HINWEIS_EU =
+      "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)";
+
+  /** Eine Position an einen Kunden in Oesterreich, ohne Mehrwertsteuer gestellt. */
+  private static RechnungDruckdaten ohneMehrwertsteuer(
+      final String hinweis,
+      final @Nullable String kundenUmsatzsteuerId,
+      final @Nullable String eigeneUmsatzsteuerId) {
+    final RechnungDruckdaten eine = daten(1);
+    return new RechnungDruckdaten(
+        ABSENDER,
+        new Belegempfaenger(
+            "Alpen GmbH",
+            new Anschrift("Ringstrasse 1", "1010", "Wien", "Österreich"),
+            null,
+            "AT",
+            "ATU12345678"),
+        eine.nummer(),
+        eine.rechnungDatum(),
+        eine.leistungszeitraum(),
+        eine.positionen(),
+        new BigDecimal("120.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("120.00"),
+        10,
+        null,
+        hinweis,
+        kundenUmsatzsteuerId,
+        eigeneUmsatzsteuerId);
+  }
+
+  @Test
+  void setze_givenTheUmsatzsteuerIdDesKunden_thenStehtSieUnterSeinerAnschrift() {
+    // When — die Steuer- und Bankzeile ist abgeschaltet.
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(
+            ohneMehrwertsteuer(HINWEIS_EU, "ATU12345678", "DE 01010101010"),
+            bogen(true, false, VORGABE));
+
+    // Then — im Anschriftfeld die naechste Zeile unter dem Land.
+    assertThat(elemente.subList(1, 6))
+        .map(Druckelement.Text.class::cast)
+        .extracting(Druckelement.Text::text, Druckelement.Text::x, Druckelement.Text::y)
+        .containsExactly(
+            tuple("Alpen GmbH", 57, 653),
+            tuple("Ringstrasse 1", 57, 640),
+            tuple("1010 Wien", 57, 617),
+            tuple("Österreich", 57, 604),
+            tuple("USt-IdNr.: ATU12345678", 57, 591));
+  }
+
+  @Test
+  void setze_givenSteuerBankZeileAus_thenStehtDieEigeneUmsatzsteuerIdDochBeimHinweis() {
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(
+            ohneMehrwertsteuer(HINWEIS_EU, "ATU12345678", "DE 01010101010"),
+            bogen(true, false, VORGABE));
+
+    // Then — unter dem Gesamtbetrag, waehrend die Zeile ueber dem unteren Rand fehlt.
+    assertThat(inhalte(elemente))
+        .containsSubsequence("Gesamtbetrag", "120,00 €", HINWEIS_EU, "USt-IdNr.: DE 01010101010")
+        .doesNotContain("Gesamtbetrag netto", "Gesamtbetrag brutto")
+        .noneMatch(inhalt -> inhalt.startsWith("USt-IdNr. ") || inhalt.contains("Bank"));
+    assertThat(text(elemente, "USt-IdNr.: DE 01010101010").y())
+        .isEqualTo(text(elemente, HINWEIS_EU).y() - 16);
+  }
+
+  @Test
+  void setze_givenAHinweisOhneUmsatzsteuerIds_thenStehtKeineZeileUStIdNr() {
+    // When — ein anderer Grund: Die Kopie des Kunden traegt ihre Nummer, gedruckt wird sie nicht.
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(
+            ohneMehrwertsteuer("Nicht im Inland steuerbare Leistung", null, null), bogen(VORGABE));
+
+    // Then
+    assertThat(inhalte(elemente))
+        .contains("Nicht im Inland steuerbare Leistung")
+        .noneMatch(inhalt -> inhalt.startsWith("USt-IdNr.:"));
+  }
+
+  @Test
+  void setze_withoutHinweis_thenStehtKeineZeileUStIdNrUnterDerAnschrift() {
+    // When
+    final List<Druckelement> elemente = Briefbogenlayout.setze(daten(1), bogen(VORGABE));
+
+    // Then
+    assertThat(inhalte(elemente)).noneMatch(inhalt -> inhalt.startsWith("USt-IdNr.:"));
+  }
 }

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.common.Einheit;
@@ -855,5 +856,100 @@ class RechnungslayoutTest {
     assertThat(inhalte(elemente))
         .noneMatch(inhalt -> inhalt.startsWith("Stornorechnung") || inhalt.startsWith("zu "));
     assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(523);
+  }
+
+  // --- Rechnung ohne Mehrwertsteuer (Plan #544, E15; #542, Kriterien 3 und 4) ---
+
+  /** Ein Kunde in Oesterreich mit seiner USt-IdNr. in der Kopie. */
+  private static final Belegempfaenger IN_OESTERREICH =
+      new Belegempfaenger(
+          "Alpen GmbH",
+          new Anschrift("Ringstrasse 1", "1010", "Wien", "Österreich"),
+          null,
+          "AT",
+          "ATU12345678");
+
+  private static final String HINWEIS_EU =
+      "Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)";
+
+  /** Der Beleg der Vorlage ohne Mehrwertsteuer, mit Hinweis und den gedruckten USt-IdNrn. */
+  private static RechnungDruckdaten ohneMehrwertsteuer(
+      final String hinweis,
+      final @Nullable String kundenUmsatzsteuerId,
+      final @Nullable String eigeneUmsatzsteuerId) {
+    return new RechnungDruckdaten(
+        ABSENDER,
+        IN_OESTERREICH,
+        "0003-2026",
+        LocalDate.of(2026, 9, 28),
+        "September 2026",
+        POSITIONEN,
+        new BigDecimal("1760.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("0.00"),
+        new BigDecimal("1760.00"),
+        10,
+        null,
+        hinweis,
+        kundenUmsatzsteuerId,
+        eigeneUmsatzsteuerId);
+  }
+
+  @Test
+  void setze_givenTheUmsatzsteuerIdDesKunden_thenStehtSieUnterSeinerAnschrift() {
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(ohneMehrwertsteuer(HINWEIS_EU, "ATU12345678", "DE 01010101010"));
+
+    // Then — die naechste Zeile unter dem Land, im Schnitt der Anschrift.
+    assertThat(texte(elemente))
+        .extracting(
+            Druckelement.Text::text,
+            Druckelement.Text::x,
+            Druckelement.Text::y,
+            Druckelement.Text::groesse)
+        .containsSubsequence(
+            tuple("Alpen GmbH", 71, 639, 11),
+            tuple("Ringstrasse 1", 71, 626, 11),
+            tuple("1010 Wien", 71, 603, 11),
+            tuple("Österreich", 71, 590, 11),
+            tuple("USt-IdNr.: ATU12345678", 71, 577, 11));
+  }
+
+  @Test
+  void setze_givenAHinweisMitEigenerUmsatzsteuerId_thenStehenBeideUnterDemGesamtbetrag() {
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(ohneMehrwertsteuer(HINWEIS_EU, "ATU12345678", "DE 01010101010"));
+
+    // Then — eine Summenzeile statt drei, der Hinweis und die eigene USt-IdNr. direkt darunter:
+    // die Summenzeile unter der dritten Position bei 401, der Doppelstrich bei 383.
+    assertThat(inhalte(elemente))
+        .containsSubsequence("Gesamtbetrag", "1.760,00 €", HINWEIS_EU, "USt-IdNr.: DE 01010101010")
+        .doesNotContain("Gesamtbetrag netto", "Gesamtbetrag brutto");
+    assertThat(grundlinien(elemente, "Gesamtbetrag", HINWEIS_EU, "USt-IdNr.: DE 01010101010"))
+        .containsExactly(390, 372, 356);
+  }
+
+  @Test
+  void setze_givenAHinweisOhneUmsatzsteuerIds_thenStehtKeineZeileUStIdNr() {
+    // When — ein anderer Grund: Die Kopie des Kunden traegt ihre Nummer, gedruckt wird sie nicht.
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(
+            ohneMehrwertsteuer("Nicht im Inland steuerbare Leistung", null, null));
+
+    // Then — die Steuerzeile im Fuss bleibt, wie sie ist.
+    assertThat(inhalte(elemente))
+        .contains("Nicht im Inland steuerbare Leistung", "USt-IdNr. DE 01010101010")
+        .noneMatch(inhalt -> inhalt.startsWith("USt-IdNr.:"));
+  }
+
+  @Test
+  void setze_withoutHinweis_thenStehtKeineZeileUStIdNrUnterDerAnschrift() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(vorlageDaten());
+
+    // Then
+    assertThat(inhalte(elemente)).noneMatch(inhalt -> inhalt.startsWith("USt-IdNr.:"));
   }
 }

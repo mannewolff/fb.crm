@@ -12,6 +12,7 @@ import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Macht aus einer gestellten Rechnung das, was auf ihrem Beleg steht (Plan #169, E7).
@@ -42,6 +43,10 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
  * Druck und E-Rechnung. Eine Stornorechnung hat nichts zu zahlen; ihre E-Rechnung traegt darum
  * weder Faelligkeit noch Zahlungsbedingung (E7). Ihr Vorzeichen setzt die Domaene beim Bauen der
  * Stornorechnung, hier wird nichts negiert.
+ *
+ * <p><b>Ohne Mehrwertsteuer</b> (Plan #544, E15) traegt der Beleg den Hinweis, den das Stellen
+ * festgeschrieben hat. Beide USt-IdNrn. druckt er nur beim Grund „Geschäftskunde im EU-Ausland":
+ * die des Kunden aus seiner Kopie, die eigene aus den Absenderangaben (#542, Kriterium 4).
  */
 final class Rechnungsbeleg {
 
@@ -55,9 +60,13 @@ final class Rechnungsbeleg {
    */
   static RechnungDruckdaten druckdaten(final Rechnung gestellt, final @Nullable Rechnung ursprung) {
     final BigDecimal satz = Objects.requireNonNull(gestellt.steuersatz());
+    final Belegabsender absender = Objects.requireNonNull(gestellt.absender());
+    final Belegempfaenger empfaenger = Objects.requireNonNull(gestellt.empfaenger());
+    final boolean mitUmsatzsteuerIds =
+        gestellt.steuerbefreiung() == Steuerbefreiung.GESCHAEFTSKUNDE_EU;
     return new RechnungDruckdaten(
-        Objects.requireNonNull(gestellt.absender()),
-        Objects.requireNonNull(gestellt.empfaenger()),
+        absender,
+        empfaenger,
         Objects.requireNonNull(gestellt.nummer()),
         gestellt.rechnungDatum(),
         gestellt.leistungszeitraum(),
@@ -67,7 +76,10 @@ final class Rechnungsbeleg {
         gestellt.steuer(satz),
         gestellt.brutto(satz),
         Objects.requireNonNull(gestellt.zahlungszielTage()),
-        stornobezug(ursprung));
+        stornobezug(ursprung),
+        gestellt.steuerhinweis(),
+        mitUmsatzsteuerIds ? empfaenger.umsatzsteuerId() : null,
+        mitUmsatzsteuerIds ? absender.umsatzsteuerId() : null);
   }
 
   /* Nummer und Datum der Ursprungsrechnung; ohne Ursprung gibt es keinen Bezug. */
