@@ -659,6 +659,25 @@ class BriefbogenlayoutTest {
   }
 
   @Test
+  void setze_givenAStornobezugUndKnappenPlatz_thenReserviertDerSchlussKeinZahlungsziel() {
+    // Given — ein unterer Rand von 94 mm (266 Punkte, mit der Steuer- und Bankzeile 296): Gruss
+    // und Name der Stornorechnung passen gerade noch auf Seite eins, mit der Hoehe des
+    // Zahlungsziels darueber haetten sie dort keinen Platz.
+    final Briefbogen knapp = bogen(new Randmasse(250, 200, 985, 940, 200, 200));
+
+    // When
+    final List<Druckelement> elemente = Briefbogenlayout.setze(stornodaten(), knapp);
+
+    // Then — der Schluss bleibt auf Seite eins, der Name endet ueber der Untergrenze.
+    assertThat(text(elemente, "Mit freundlichen Grüßen"))
+        .extracting(Druckelement.Text::seite, Druckelement.Text::y)
+        .containsExactly(1, 313);
+    assertThat(text(elemente, "Max Mustermann"))
+        .extracting(Druckelement.Text::seite, Druckelement.Text::y)
+        .containsExactly(1, 297);
+  }
+
+  @Test
   void setze_givenAStornobezug_thenMengenUndBetraegeStehenMitBindestrichMinus() {
     // When
     final List<Druckelement> elemente = Briefbogenlayout.setze(stornodaten(), bogen(VORGABE));
