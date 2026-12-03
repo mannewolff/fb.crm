@@ -455,6 +455,28 @@ describe('Szenarien des Fachplans (E16)', () => {
     ).toMatch(/ReadOnly storniert keine Rechnung/u);
   });
 
+  it('Szenario: Bereich „Angebot" unter Administration (#504, Kriterien 16 bis 18 und 20)', () => {
+    const text = abschnitt('bedienung', 'Rechnungseinstellungen');
+    const einstieg = text.slice(text.indexOf('**Einstieg:**'), text.indexOf('\n### '));
+
+    expect(einstieg).toMatch(/„Rechnung"[\s\S]*„Angebot"/u);
+    const angebot = unterabschnitt(text, 'Bereich „Angebot"');
+    expect(angebot).toContain('„Muster der Angebotsnummer"');
+    expect(angebot).toContain('„Nächste laufende Nummer"');
+    expect(angebot).toContain('„Nächste Angebotsnummer:"');
+    expect(angebot).toContain('`AN-{JJJJ}-{NNNN}`');
+    expect(angebot).toMatch(/gilt erst für die nächste vergebene Angebotsnummer/u);
+    expect(unterabschnitt(abschnitt('bedienung', 'Gleichzeitig arbeiten'), 'Administration')).toMatch(
+      /Karte\s+„Angebot"/u,
+    );
+    const rollen = unterabschnitt(
+      abschnitt('bedienung', 'Mitarbeitende und Rollen'),
+      'Was jede Rolle darf',
+    );
+    expect(rollen).toMatch(/C-Level darf alles:((?!Employee)[\s\S])*Einstellungen\s+der Angebote/u);
+    expect(rollen).toMatch(/ReadOnly liest alles[\s\S]*Einstellungen\s+der Angebote/u);
+  });
+
   it('Szenario: Arbeitszeit je Person (Kriterium 10, #410)', () => {
     const text = abschnitt('bedienung', 'Arbeitszeit');
 

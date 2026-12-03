@@ -439,6 +439,11 @@ describe('App', () => {
         zahlungszielTage: 10,
         version: 0,
       }),
+      'GET /api/angebot/einstellungen': json(200, {
+        nummerMuster: 'AN-{JJJJ}-{NNNN}',
+        naechsteNummer: 1,
+        version: 0,
+      }),
     });
 
     renderApp(['/administration'], 0);

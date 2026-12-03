@@ -5,6 +5,11 @@ import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 
+import {
+  angebotseinstellungenLesen,
+  angebotseinstellungenPflegen,
+} from '../api/angebotseinstellungen';
+import type { Angebotseinstellungen } from '../api/angebotseinstellungen';
 import type { FieldErrors } from '../api/client';
 import {
   rechnungseinstellungenLesen,
@@ -26,8 +31,10 @@ import { speicherabweisung } from '../lib/speicherabweisung';
 import { ABSTAND_BUEHNE } from '../theme';
 
 /**
- * Die Seite „Administration" unter `/administration` mit ihrem Bereich „Rechnung" (#159,
- * Kriterien 1 bis 11; Plan #161, E7).
+ * Die Seite „Administration" unter `/administration` mit ihren Bereichen „Rechnung" (#159,
+ * Kriterien 1 bis 11; Plan #161, E7) und „Angebot" (#504, Kriterien 16 bis 18; Plan #578, E19).
+ * Jeder Bereich ist eine eigene Karte mit eigenem Formular; was unten zum Formular steht, gilt fuer
+ * beide.
  *
  * **Ein Formular, keine Leseansicht mit Bearbeiten-Schritt** — derselbe Bau wie
  * {@link EigeneAngabenMaske}: Es gibt genau einen Satz Einstellungen, und die eine Zeile gibt es
@@ -214,7 +221,7 @@ const KEIN_WEG: readonly PfadVerweis[] = [];
 const TITEL = 'Administration';
 
 /** Was die Karte zeigt, solange das Formular nicht bereitsteht: Ladehinweis oder Meldung. */
-function nichtBereit(stand: Exclude<Stand, 'bereit'>): ReactNode {
+function nichtBereit(stand: Exclude<Stand, 'bereit'>, ausfall: string): ReactNode {
   if (stand === 'laedt') {
     return (
       <Typography
@@ -224,10 +231,24 @@ function nichtBereit(stand: Exclude<Stand, 'bereit'>): ReactNode {
       </Typography>
     );
   }
-  return <Alert severity="error">{AUSFALL_LESEN}</Alert>;
+  return <Alert severity="error">{ausfall}</Alert>;
 }
 
-export default function AdministrationPage() {
+/**
+ * Ein Bereich der Seite: die Karte als benannte Region, damit Hilfstechnik — und die Proben — die
+ * beiden Karten auseinanderhalten. Beide tragen ein Feld „Nächste laufende Nummer" und eine Taste
+ * „Speichern".
+ */
+function Bereich({ titel, children }: { readonly titel: string; readonly children: ReactNode }) {
+  return (
+    <Box component="section" aria-label={titel}>
+      <Karte titel={titel}>{children}</Karte>
+    </Box>
+  );
+}
+
+/** Die Karte „Rechnung" mit ihren vier Feldern (#159; Plan #161, E7). */
+function RechnungKarte() {
   const { darfEinstellungenAendern } = useRechte();
   const [stand, setzeStand] = useState<Stand>('laedt');
   const [werte, setzeWerte] = useState<Werte>(LEERE_WERTE);
@@ -245,8 +266,6 @@ export default function AdministrationPage() {
   const [abweisung, setzeAbweisung] = useState<unknown>(null);
   // Die eigenen Werte nach „Neu laden", bis „Verwerfen" gewaehlt wird (#411, Kriterium 3).
   const [eigene, setzeEigene] = useState<readonly EigeneEingabe[] | null>(null);
-
-  useKopfPfad(KEIN_WEG, TITEL);
 
   useEffect(() => {
     rechnungseinstellungenLesen()
@@ -350,6 +369,332 @@ export default function AdministrationPage() {
   );
 
   return (
+    <Bereich titel="Rechnung">
+      {stand === 'bereit' ? (
+        <Maskenformular
+          onSubmit={(ereignis: FormEvent<HTMLFormElement>) => {
+            ereignis.preventDefault();
+            void absenden();
+          }}
+          fehler={fehler}
+          erfolg={erfolg ? GESPEICHERT : null}
+          abweisung={abweisung}
+          onNeuLaden={() => {
+            void neuLaden();
+          }}
+          uebersicht={UEBERSICHT}
+          eigene={eigene}
+          onVerwerfen={() => {
+            setzeEigene(null);
+          }}
+        >
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+            <TextField
+              label={BESCHRIFTUNG.nummerMuster}
+              value={werte.nummerMuster}
+              onChange={aendere('nummerMuster')}
+              error={musterMeldung !== undefined}
+              // Der Hilfetext bleibt neben der Meldung stehen: Wer ein ungueltiges Muster
+              // getippt hat, braucht die Schreibweise gerade jetzt (#159, Kriterium 4).
+              helperText={
+                musterMeldung === undefined
+                  ? HILFE_MUSTER
+                  : `${musterMeldung} ${HILFE_MUSTER}`
+              }
+              fullWidth
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+            <Typography
+              data-testid="nummer-vorschau"
+              sx={(theme) => ({
+                fontSize: 12.5,
+                color: theme.vars.palette.kupferwolke.textMatt,
+              })}
+            >
+              {vorschau === null
+                ? OHNE_VORSCHAU
+                : `Nächste Rechnungsnummer: ${vorschau}`}
+            </Typography>
+          </Box>
+          <TextField
+            label={BESCHRIFTUNG.naechsteNummer}
+            value={werte.naechsteNummer}
+            onChange={aendere('naechsteNummer')}
+            error={meldung('naechsteNummer') !== undefined}
+            helperText={meldung('naechsteNummer')}
+            fullWidth
+            slotProps={{ inputLabel: { shrink: true } }}
+          />
+          <TextField
+            label={BESCHRIFTUNG.steuersatz}
+            value={werte.steuersatz}
+            onChange={aendere('steuersatz')}
+            error={meldung('steuersatz') !== undefined}
+            helperText={meldung('steuersatz')}
+            fullWidth
+            slotProps={{ inputLabel: { shrink: true } }}
+          />
+          <TextField
+            label={BESCHRIFTUNG.zahlungszielTage}
+            value={werte.zahlungszielTage}
+            onChange={aendere('zahlungszielTage')}
+            error={meldung('zahlungszielTage') !== undefined}
+            helperText={meldung('zahlungszielTage')}
+            fullWidth
+            slotProps={{ inputLabel: { shrink: true } }}
+          />
+          {darfEinstellungenAendern ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+              <KupferTaste disabled={laeuft}>Speichern</KupferTaste>
+              <WeicheTaste onClick={zuruecknehmen}>Abbrechen</WeicheTaste>
+            </Box>
+          ) : null}
+        </Maskenformular>
+      ) : (
+        nichtBereit(stand, AUSFALL_LESEN)
+      )}
+    </Bereich>
+  );
+}
+
+const AUSFALL_LESEN_ANGEBOT =
+  'Die Einstellungen zum Angebot sind gerade nicht zu erreichen. Bitte später erneut versuchen.';
+
+/** Die Beschriftungen der Karte „Angebot" — an der Maske und unter „Deine Eingaben" dieselben. */
+const BESCHRIFTUNG_ANGEBOT = {
+  nummerMuster: 'Muster der Angebotsnummer',
+  naechsteNummer: 'Nächste laufende Nummer',
+} as const;
+
+const HILFE_MUSTER_ANGEBOT =
+  'Platzhalter: {NNNN} für die laufende Nummer — die Zahl der N ist die Mindestbreite —, ' +
+  '{JJJJ} für das vierstellige und {JJ} für das zweistellige Jahr. ' +
+  'Beispiel: AN-{JJJJ}-{NNNN} ergibt AN-2026-0001.';
+
+/** Die zwei Felder der Karte „Angebot", jedes als Zeichenkette — so, wie sie im Feld stehen. */
+interface AngebotWerte {
+  readonly nummerMuster: string;
+  readonly naechsteNummer: string;
+}
+
+const LEERE_ANGEBOT_WERTE: AngebotWerte = { nummerMuster: '', naechsteNummer: '' };
+
+function alsAngebotWerte(einstellungen: Angebotseinstellungen): AngebotWerte {
+  return {
+    nummerMuster: einstellungen.nummerMuster,
+    naechsteNummer: String(einstellungen.naechsteNummer),
+  };
+}
+
+function eigeneAngebotEingabenAus(werte: AngebotWerte): readonly EigeneEingabe[] {
+  return [
+    { bezeichnung: BESCHRIFTUNG_ANGEBOT.nummerMuster, wert: werte.nummerMuster },
+    { bezeichnung: BESCHRIFTUNG_ANGEBOT.naechsteNummer, wert: werte.naechsteNummer },
+  ];
+}
+
+type AngebotPruefung =
+  | { readonly art: 'gueltig'; readonly einstellungen: Angebotseinstellungen }
+  | { readonly art: 'fehler'; readonly fehler: FieldErrors };
+
+/** Prueft beide Felder auf einmal, mit denselben Regeln wie die Karte „Rechnung" (Kriterium 16). */
+function pruefeAngebot(werte: AngebotWerte): AngebotPruefung {
+  const fehler: Record<string, readonly string[]> = {};
+  const nummer = ganzeZahl(werte.naechsteNummer);
+  if (!istGueltigesMuster(werte.nummerMuster)) {
+    fehler.nummerMuster = [MUSTER_FEHLT];
+  }
+  if (nummer === null || nummer < 1) {
+    fehler.naechsteNummer = [NUMMER_FEHLT];
+  }
+  if (nummer === null || Object.keys(fehler).length > 0) {
+    return { art: 'fehler', fehler };
+  }
+  return { art: 'gueltig', einstellungen: { nummerMuster: werte.nummerMuster, naechsteNummer: nummer } };
+}
+
+/**
+ * Die Karte „Angebot" mit Muster und naechster Nummer der Angebote (fachliche Quelle #504,
+ * Kriterien 16 bis 18; Plan #578, E19).
+ *
+ * Derselbe Bau wie {@link RechnungKarte}, aber mit **eigenem** Formular, eigener Version und
+ * eigenem Konfliktpfad: Die Nummernkreise sind getrennt (Kriterium 17), und wer die eine Karte
+ * speichert, legt weder den Stand der anderen vor noch beruehrt er ihre Eingaben. Die Vorschau
+ * rechnet mit dem heutigen Jahr — das Jahr der Angebotsnummer ist das des Vergabetags.
+ */
+function AngebotKarte() {
+  const { darfEinstellungenAendern } = useRechte();
+  const [stand, setzeStand] = useState<Stand>('laedt');
+  const [werte, setzeWerte] = useState<AngebotWerte>(LEERE_ANGEBOT_WERTE);
+  const [gespeichert, setzeGespeichert] = useState<AngebotWerte>(LEERE_ANGEBOT_WERTE);
+  const [erfolg, setzeErfolg] = useState(false);
+  const [eigeneFehler, setzeEigeneFehler] = useState<FieldErrors>({});
+  const [feldFehler, setzeFeldFehler] = useState<FieldErrors>({});
+  const [fehler, setzeFehler] = useState<string | null>(null);
+  const [laeuft, setzeLaeuft] = useState(false);
+  const [version, setzeVersion] = useState(0);
+  const [abweisung, setzeAbweisung] = useState<unknown>(null);
+  const [eigene, setzeEigene] = useState<readonly EigeneEingabe[] | null>(null);
+
+  useEffect(() => {
+    angebotseinstellungenLesen()
+      .then((einstellungen) => {
+        const geladen = alsAngebotWerte(einstellungen);
+        setzeWerte(geladen);
+        setzeGespeichert(geladen);
+        setzeVersion(einstellungen.version);
+        setzeStand('bereit');
+      })
+      .catch(() => {
+        setzeStand('ausfall');
+      });
+  }, []);
+
+  const absenden = async () => {
+    setzeFehler(null);
+    setzeFeldFehler({});
+    setzeErfolg(false);
+    setzeAbweisung(null);
+    const geprueft = pruefeAngebot(werte);
+    if (geprueft.art === 'fehler') {
+      setzeEigeneFehler(geprueft.fehler);
+      return;
+    }
+    setzeEigeneFehler({});
+    setzeLaeuft(true);
+    try {
+      const gesichert = await angebotseinstellungenPflegen(version, geprueft.einstellungen);
+      const neu = alsAngebotWerte(gesichert);
+      setzeWerte(neu);
+      setzeGespeichert(neu);
+      setzeVersion(gesichert.version);
+      setzeErfolg(true);
+    } catch (ursache) {
+      // Eine schon vergebene Nummer kommt als Feldmeldung an `naechsteNummer` (Plan #578, E14).
+      const abgewiesen = speicherabweisung(ursache, AUSFALL_SPEICHERN);
+      setzeAbweisung(abgewiesen.abweisung);
+      setzeFeldFehler(abgewiesen.feldFehler);
+      setzeFehler(abgewiesen.fehler);
+    } finally {
+      setzeLaeuft(false);
+    }
+  };
+
+  const neuLaden = async () => {
+    const meine = eigeneAngebotEingabenAus(werte);
+    setzeFehler(null);
+    setzeLaeuft(true);
+    try {
+      const einstellungen = await angebotseinstellungenLesen();
+      const geladen = alsAngebotWerte(einstellungen);
+      setzeWerte(geladen);
+      setzeGespeichert(geladen);
+      setzeVersion(einstellungen.version);
+      setzeEigene(meine);
+      setzeAbweisung(null);
+      setzeEigeneFehler({});
+      setzeFeldFehler({});
+    } catch {
+      setzeFehler(AUSFALL_NEU_LADEN);
+    } finally {
+      setzeLaeuft(false);
+    }
+  };
+
+  const zuruecknehmen = () => {
+    setzeWerte(gespeichert);
+    setzeEigeneFehler({});
+    setzeFeldFehler({});
+    setzeFehler(null);
+    setzeErfolg(false);
+  };
+
+  const meldung = (feld: string) =>
+    meldungAm(eigeneFehler, feld) ?? meldungAm(feldFehler, feld);
+
+  const aendere = (feld: keyof AngebotWerte) => (ereignis: { target: { value: string } }) => {
+    const wert = ereignis.target.value;
+    setzeWerte((alt) => ({ ...alt, [feld]: wert }));
+  };
+
+  const musterMeldung = meldung('nummerMuster');
+  const vorschau = vorschauZu(
+    werte.nummerMuster,
+    werte.naechsteNummer,
+    new Date().getFullYear(),
+  );
+
+  return (
+    <Bereich titel="Angebot">
+      {stand === 'bereit' ? (
+        <Maskenformular
+          onSubmit={(ereignis: FormEvent<HTMLFormElement>) => {
+            ereignis.preventDefault();
+            void absenden();
+          }}
+          fehler={fehler}
+          erfolg={erfolg ? GESPEICHERT : null}
+          abweisung={abweisung}
+          onNeuLaden={() => {
+            void neuLaden();
+          }}
+          uebersicht={UEBERSICHT}
+          eigene={eigene}
+          onVerwerfen={() => {
+            setzeEigene(null);
+          }}
+        >
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+            <TextField
+              label={BESCHRIFTUNG_ANGEBOT.nummerMuster}
+              value={werte.nummerMuster}
+              onChange={aendere('nummerMuster')}
+              error={musterMeldung !== undefined}
+              helperText={
+                musterMeldung === undefined
+                  ? HILFE_MUSTER_ANGEBOT
+                  : `${musterMeldung} ${HILFE_MUSTER_ANGEBOT}`
+              }
+              fullWidth
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+            <Typography
+              data-testid="angebotsnummer-vorschau"
+              sx={(theme) => ({
+                fontSize: 12.5,
+                color: theme.vars.palette.kupferwolke.textMatt,
+              })}
+            >
+              {vorschau === null ? OHNE_VORSCHAU : `Nächste Angebotsnummer: ${vorschau}`}
+            </Typography>
+          </Box>
+          <TextField
+            label={BESCHRIFTUNG_ANGEBOT.naechsteNummer}
+            value={werte.naechsteNummer}
+            onChange={aendere('naechsteNummer')}
+            error={meldung('naechsteNummer') !== undefined}
+            helperText={meldung('naechsteNummer')}
+            fullWidth
+            slotProps={{ inputLabel: { shrink: true } }}
+          />
+          {darfEinstellungenAendern ? (
+            <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
+              <KupferTaste disabled={laeuft}>Speichern</KupferTaste>
+              <WeicheTaste onClick={zuruecknehmen}>Abbrechen</WeicheTaste>
+            </Box>
+          ) : null}
+        </Maskenformular>
+      ) : (
+        nichtBereit(stand, AUSFALL_LESEN_ANGEBOT)
+      )}
+    </Bereich>
+  );
+}
+
+export default function AdministrationPage() {
+  useKopfPfad(KEIN_WEG, TITEL);
+
+  return (
     <Box
       sx={{
         display: 'flex',
@@ -362,91 +707,8 @@ export default function AdministrationPage() {
       <Typography variant="h1" component="h1">
         {TITEL}
       </Typography>
-      <Karte titel="Rechnung">
-        {stand === 'bereit' ? (
-          <Maskenformular
-            onSubmit={(ereignis: FormEvent<HTMLFormElement>) => {
-              ereignis.preventDefault();
-              void absenden();
-            }}
-            fehler={fehler}
-            erfolg={erfolg ? GESPEICHERT : null}
-            abweisung={abweisung}
-            onNeuLaden={() => {
-              void neuLaden();
-            }}
-            uebersicht={UEBERSICHT}
-            eigene={eigene}
-            onVerwerfen={() => {
-              setzeEigene(null);
-            }}
-          >
-            <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
-              <TextField
-                label={BESCHRIFTUNG.nummerMuster}
-                value={werte.nummerMuster}
-                onChange={aendere('nummerMuster')}
-                error={musterMeldung !== undefined}
-                // Der Hilfetext bleibt neben der Meldung stehen: Wer ein ungueltiges Muster
-                // getippt hat, braucht die Schreibweise gerade jetzt (#159, Kriterium 4).
-                helperText={
-                  musterMeldung === undefined
-                    ? HILFE_MUSTER
-                    : `${musterMeldung} ${HILFE_MUSTER}`
-                }
-                fullWidth
-                slotProps={{ inputLabel: { shrink: true } }}
-              />
-              <Typography
-                data-testid="nummer-vorschau"
-                sx={(theme) => ({
-                  fontSize: 12.5,
-                  color: theme.vars.palette.kupferwolke.textMatt,
-                })}
-              >
-                {vorschau === null
-                  ? OHNE_VORSCHAU
-                  : `Nächste Rechnungsnummer: ${vorschau}`}
-              </Typography>
-            </Box>
-            <TextField
-              label={BESCHRIFTUNG.naechsteNummer}
-              value={werte.naechsteNummer}
-              onChange={aendere('naechsteNummer')}
-              error={meldung('naechsteNummer') !== undefined}
-              helperText={meldung('naechsteNummer')}
-              fullWidth
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
-            <TextField
-              label={BESCHRIFTUNG.steuersatz}
-              value={werte.steuersatz}
-              onChange={aendere('steuersatz')}
-              error={meldung('steuersatz') !== undefined}
-              helperText={meldung('steuersatz')}
-              fullWidth
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
-            <TextField
-              label={BESCHRIFTUNG.zahlungszielTage}
-              value={werte.zahlungszielTage}
-              onChange={aendere('zahlungszielTage')}
-              error={meldung('zahlungszielTage') !== undefined}
-              helperText={meldung('zahlungszielTage')}
-              fullWidth
-              slotProps={{ inputLabel: { shrink: true } }}
-            />
-            {darfEinstellungenAendern ? (
-              <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.25, flexWrap: 'wrap' }}>
-                <KupferTaste disabled={laeuft}>Speichern</KupferTaste>
-                <WeicheTaste onClick={zuruecknehmen}>Abbrechen</WeicheTaste>
-              </Box>
-            ) : null}
-          </Maskenformular>
-        ) : (
-          nichtBereit(stand)
-        )}
-      </Karte>
+      <RechnungKarte />
+      <AngebotKarte />
     </Box>
   );
 }

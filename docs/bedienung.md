@@ -200,7 +200,10 @@ Nummer ist wieder frei.
 Unter „Administration" steht die Meldung oben in der Karte „Rechnung", wenn ein anderer die
 Einstellungen zur Rechnung seit dem Öffnen gespeichert hat. Muster, nächste Nummer, Steuersatz und
 Zahlungsziel bleiben in den Feldern; „Neu laden" zeigt den aktuellen Stand und die eigenen Werte
-unter „Deine Eingaben".
+unter „Deine Eingaben". Für die Einstellungen zum Angebot steht dieselbe Meldung oben in der Karte
+„Angebot", mit „Neu laden" und „Deine Eingaben" dort. Die beiden Karten werden getrennt gespeichert
+und getrennt geschützt: Wer die Karte „Angebot" speichert, berührt die Karte „Rechnung" nicht, und
+umgekehrt.
 
 ### Eigene Angaben
 
@@ -358,9 +361,12 @@ auf dem eigenen Briefpapier aussieht.
 
 **Zweck:** Die Rechnungseinstellungen legen fest, woraus Nummer, Steuer und Zahlungsziel einer
 Rechnung entstehen: das Muster der Rechnungsnummer, die nächste laufende Nummer, den
-Mehrwertsteuersatz und das Zahlungsziel in Tagen.
+Mehrwertsteuersatz und das Zahlungsziel in Tagen. Daneben legen sie fest, woraus die Nummer eines
+Angebotsdokuments entsteht: das Muster der Angebotsnummer und die nächste laufende Nummer der
+Angebote.
 
-**Einstieg:** Im Fuß der Schiene „Administration" wählen. Die Seite zeigt den Bereich „Rechnung".
+**Einstieg:** Im Fuß der Schiene „Administration" wählen. Die Seite zeigt zwei Bereiche, jeden in
+einer eigenen Karte: „Rechnung" und darunter „Angebot". Jede Karte wird für sich gespeichert.
 Speichern kann hier nur ein C-Level; ReadOnly liest die Einstellungen nur.
 
 ### Einstellungen setzen
@@ -390,8 +396,31 @@ Eine gestellte Rechnung hält ihre Nummer, ihren
 Steuersatz und ihr Zahlungsziel fest. Eine spätere Änderung der Rechnungseinstellungen berührt sie
 nicht mehr; sie gilt erst für die nächste Rechnung, die gestellt wird.
 
-**Ergebnis:** Die Einstellungen sind gespeichert, und die Vorschau zeigt die Nummer, die die
-nächste gestellte Rechnung trägt.
+### Bereich „Angebot"
+
+In der Karte „Angebot" steht der Nummernkreis der Angebote. Eine Angebotsnummer bekommt ein Angebot
+beim ersten Erzeugen seines Angebotsdokuments.
+
+1. Im Feld „Muster der Angebotsnummer" das Muster eintragen. Es gelten dieselben Regeln wie für
+   das Muster der Rechnungsnummer: genau ein Platzhalter für die laufende Nummer wie `{NNNN}`,
+   höchstens einer für das Jahr (`{JJJJ}` oder `{JJ}`) und sonst nur Buchstaben, Ziffern und die
+   Zeichen `-`, `_`, `/` und `.`. Das Jahr ist das Jahr des Tages, an dem die Nummer vergeben wird.
+2. Im Feld „Nächste laufende Nummer" die Nummer eintragen, mit der das nächste Angebot seine
+   Nummer bekommt — eine ganze Zahl ab 1. Ist die Nummer, die sich daraus ergäbe, schon an ein
+   Angebot vergeben, meldet die Karte das an diesem Feld und speichert nichts.
+3. Unter dem Muster steht laufend „Nächste Angebotsnummer:" mit der Nummer, die sich aus Muster und
+   nächster Nummer im laufenden Jahr ergibt.
+4. „Speichern" in der Karte „Angebot" wählen.
+
+Solange niemand etwas eingestellt hat, gilt das Muster `AN-{JJJJ}-{NNNN}` mit der nächsten
+laufenden Nummer 1; das erste Angebotsdokument trägt dann etwa `AN-2026-0001`. Der Nummernkreis der
+Angebote ist von dem der Rechnungen getrennt: Eine Angebotsnummer verbraucht keine Rechnungsnummer
+und umgekehrt, und das Speichern der einen Karte berührt die andere nicht. Eine Änderung an Muster
+oder nächster Nummer gilt erst für die nächste vergebene Angebotsnummer; schon vergebene Nummern
+bleiben, wie sie sind.
+
+**Ergebnis:** Die Einstellungen sind gespeichert, und die Vorschauen zeigen die Nummern, die die
+nächste gestellte Rechnung und das nächste Angebot mit seinem ersten Angebotsdokument tragen.
 
 ## Firmen und Ansprechpartner
 
@@ -957,12 +986,14 @@ Person meldet sich danach wieder mit ihrer Adresse an.
 
 ### Was jede Rolle darf
 
-- C-Level darf alles: Kunden, Angebote, Rechnungen und Arbeitszeit bearbeiten, die eigenen Angaben
-  und die Rechnungseinstellungen ändern und in „Mitarbeitende" Konten verwalten.
+- C-Level darf alles: Kunden, Angebote, Rechnungen und Arbeitszeit bearbeiten, die eigenen Angaben,
+  die Rechnungseinstellungen und die Einstellungen der Angebote ändern und in „Mitarbeitende" Konten
+  verwalten.
 - Employee darf alles Fachliche: Kunden, Angebote und Rechnungen anlegen und ändern, Rechnungen
   stellen und die Arbeitszeit bedienen. „Mitarbeitende", „Eigene Angaben" und „Administration"
   stehen einem Employee nicht offen.
-- ReadOnly liest alles, auch die eigenen Angaben und die Rechnungseinstellungen, und ändert nichts.
+- ReadOnly liest alles, auch die eigenen Angaben, die Rechnungseinstellungen und die Einstellungen
+  der Angebote, und ändert nichts.
   „Mitarbeitende" steht ReadOnly nicht offen. Bei Firmen, Angeboten, Rechnungen und in der
   Arbeitszeit fehlen ReadOnly die Tasten zum Anlegen, Ändern, Stellen, Stornieren, Hochladen,
   Kommentieren, Schreiben im Verlauf, Setzen, Ändern und Erledigen der Wiedervorlage und „Zeit

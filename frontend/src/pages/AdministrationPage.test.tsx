@@ -1,10 +1,11 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import KopfPfad, { KopfPfadProvider } from '../components/KopfPfad';
 import { fetchNachPfad, json, leer, problem } from '../test/fetchNachPfad';
+import type { Routen } from '../test/fetchNachPfad';
 import { alsRolle } from '../test/rechteDoppel';
 import { renderMitTheme } from '../test/render';
 import AdministrationPage from './AdministrationPage';
@@ -32,6 +33,16 @@ const ANNAS_STAND = {
 const PFAD = 'GET /api/rechnung/einstellungen';
 const SCHREIBEN = 'PUT /api/rechnung/einstellungen';
 
+/** Die Vorgaben der Angebotsnummer auf einer frischen Instanz (#504, Kriterium 16). */
+const ANGEBOT_VORGABE = {
+  nummerMuster: 'AN-{JJJJ}-{NNNN}',
+  naechsteNummer: 1,
+  version: 0,
+};
+
+const ANGEBOT_PFAD = 'GET /api/angebot/einstellungen';
+const ANGEBOT_SCHREIBEN = 'PUT /api/angebot/einstellungen';
+
 const MUSTER = 'Muster der Rechnungsnummer';
 const NUMMER = 'Nächste laufende Nummer';
 const STEUER = 'Mehrwertsteuersatz in Prozent';
@@ -48,16 +59,39 @@ function renderSeite() {
   );
 }
 
+/** Der Bereich einer Karte der Seite — beide Karten tragen Felder und Tasten gleichen Namens. */
+function bereich(titel: 'Rechnung' | 'Angebot') {
+  return within(screen.getByRole('region', { name: titel }));
+}
+
 function feld(name: string) {
-  return screen.getByRole('textbox', { name });
+  return bereich('Rechnung').getByRole('textbox', { name });
 }
 
 function speichern() {
-  return screen.getByRole('button', { name: 'Speichern' });
+  return bereich('Rechnung').getByRole('button', { name: 'Speichern' });
 }
 
 function vorschau() {
-  return screen.getByTestId('nummer-vorschau');
+  return bereich('Rechnung').getByTestId('nummer-vorschau');
+}
+
+/**
+ * Das fetch-Doppel dieser Seite: Die Karte „Angebot" liest beim Aufbau immer mit. Wer sie nicht
+ * eigens bedient, bekommt ihre Vorgaben; ein eigener Eintrag ersetzt sie.
+ */
+function routen(eigene: Routen) {
+  return fetchNachPfad({ [ANGEBOT_PFAD]: json(200, ANGEBOT_VORGABE), ...eigene });
+}
+
+/** Die Staende, die die PUT-Aufrufe an einen Pfad als `If-Match` vorgelegt haben. */
+function vorgelegtAn(
+  fetchMock: ReturnType<typeof fetchNachPfad>,
+  pfad: string,
+): readonly unknown[] {
+  return fetchMock.mock.calls
+    .filter(([ziel, init]) => init?.method === 'PUT' && ziel === pfad)
+    .map(([, init]) => (init?.headers as Record<string, string> | undefined)?.['If-Match']);
 }
 
 /** Heute um die genannte Uhrzeit in der Ortszeit — die Meldung nennt dann nur die Uhrzeit. */
@@ -121,16 +155,16 @@ afterEach(() => {
 
 describe('AdministrationPage', () => {
   it('zeigt waehrend des Ladens einen Hinweis statt eines leeren Formulars', () => {
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
 
-    expect(screen.getByText('Die Einstellungen werden geladen …')).toBeInTheDocument();
+    expect(bereich('Rechnung').getByText('Die Einstellungen werden geladen …')).toBeInTheDocument();
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
   it('meldet einen Ausfall beim Laden und zeigt kein Formular', async () => {
-    fetchNachPfad({ [PFAD]: leer(503) });
+    routen({ [PFAD]: leer(503) });
 
     renderSeite();
 
@@ -139,11 +173,11 @@ describe('AdministrationPage', () => {
         'Die Einstellungen zur Rechnung sind gerade nicht zu erreichen. Bitte später erneut versuchen.',
       ),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+    expect(bereich('Rechnung').queryByRole('textbox')).not.toBeInTheDocument();
   });
 
   it('zeigt nach dem Laden die Vorbelegungen in ihren Feldern', async () => {
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
 
@@ -155,7 +189,7 @@ describe('AdministrationPage', () => {
   });
 
   it('traegt „Administration" als einzige h1 und „Rechnung" als Bereich darunter', async () => {
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -167,7 +201,7 @@ describe('AdministrationPage', () => {
   });
 
   it('nennt am Feld des Musters die Platzhalter mit einem Beispiel', async () => {
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
 
@@ -177,7 +211,7 @@ describe('AdministrationPage', () => {
   });
 
   it('zeigt die Vorschau der naechsten Nummer mit dem heutigen Jahr', async () => {
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -187,7 +221,7 @@ describe('AdministrationPage', () => {
 
   it('aendert die Vorschau, waehrend das Muster geaendert wird', async () => {
     const nutzer = userEvent.setup();
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -198,7 +232,7 @@ describe('AdministrationPage', () => {
 
   it('aendert die Vorschau, waehrend die naechste Nummer geaendert wird', async () => {
     const nutzer = userEvent.setup();
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -210,7 +244,7 @@ describe('AdministrationPage', () => {
 
   it('setzt an die Stelle der Vorschau einen Hinweis, wenn das Muster nicht taugt', async () => {
     const nutzer = userEvent.setup();
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -221,7 +255,7 @@ describe('AdministrationPage', () => {
 
   it('setzt an die Stelle der Vorschau einen Hinweis, wenn die naechste Nummer nicht taugt', async () => {
     const nutzer = userEvent.setup();
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -232,7 +266,7 @@ describe('AdministrationPage', () => {
 
   it('haelt ein Muster ohne Platzhalter der Nummer zurueck und meldet es am Feld', async () => {
     const nutzer = userEvent.setup();
-    const fetchMock = fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    const fetchMock = routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -240,14 +274,14 @@ describe('AdministrationPage', () => {
     await nutzer.click(speichern());
 
     expect(feld(MUSTER)).toHaveAccessibleDescription(/genau einen Platzhalter/u);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vorgelegteStaende(fetchMock)).toEqual([]);
     // Die uebrigen Eingaben bleiben stehen (#159, K10).
     expect(feld(STEUER)).toHaveValue('19,00');
   });
 
   it('haelt eine naechste Nummer unter 1 zurueck und meldet es am Feld', async () => {
     const nutzer = userEvent.setup();
-    const fetchMock = fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    const fetchMock = routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -255,12 +289,12 @@ describe('AdministrationPage', () => {
     await nutzer.click(speichern());
 
     expect(feld(NUMMER)).toHaveAccessibleDescription('Die nächste Nummer ist eine ganze Zahl ab 1.');
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vorgelegteStaende(fetchMock)).toEqual([]);
   });
 
   it('haelt einen Steuersatz ueber 100 zurueck und meldet es am Feld', async () => {
     const nutzer = userEvent.setup();
-    const fetchMock = fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    const fetchMock = routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -270,12 +304,12 @@ describe('AdministrationPage', () => {
     expect(feld(STEUER)).toHaveAccessibleDescription(
       'Der Steuersatz ist eine Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen.',
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vorgelegteStaende(fetchMock)).toEqual([]);
   });
 
   it('haelt einen Steuersatz mit drei Nachkommastellen zurueck', async () => {
     const nutzer = userEvent.setup();
-    const fetchMock = fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    const fetchMock = routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -285,12 +319,12 @@ describe('AdministrationPage', () => {
     expect(feld(STEUER)).toHaveAccessibleDescription(
       'Der Steuersatz ist eine Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen.',
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vorgelegteStaende(fetchMock)).toEqual([]);
   });
 
   it('haelt ein Zahlungsziel zurueck, das keine ganze Zahl ist', async () => {
     const nutzer = userEvent.setup();
-    const fetchMock = fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    const fetchMock = routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -300,12 +334,12 @@ describe('AdministrationPage', () => {
     expect(feld(ZIEL)).toHaveAccessibleDescription(
       'Das Zahlungsziel ist eine ganze Zahl von Tagen ab 0.',
     );
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(vorgelegteStaende(fetchMock)).toEqual([]);
   });
 
   it('haengt die Meldung des Servers an ihr Feld', async () => {
     const nutzer = userEvent.setup();
-    fetchNachPfad({
+    routen({
       [PFAD]: json(200, EINSTELLUNGEN),
       [SCHREIBEN]: problem(400, 'Die Eingabe ist nicht gültig.', {
         nummerMuster: ['Das Muster ist nicht gültig.'],
@@ -325,7 +359,7 @@ describe('AdministrationPage', () => {
 
   it('meldet einen Fehlschlag ohne Feldbezug als Stoerung in der Karte', async () => {
     const nutzer = userEvent.setup();
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN), [SCHREIBEN]: leer(503) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN), [SCHREIBEN]: leer(503) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
@@ -340,7 +374,7 @@ describe('AdministrationPage', () => {
 
   it('schickt die vier Werte mit PUT und meldet den Erfolg', async () => {
     const nutzer = userEvent.setup();
-    const fetchMock = fetchNachPfad({
+    const fetchMock = routen({
       [PFAD]: json(200, EINSTELLUNGEN),
       [SCHREIBEN]: json(200, {
         nummerMuster: 'R{JJ}-{NNNN}',
@@ -378,7 +412,7 @@ describe('AdministrationPage', () => {
 
   it('legt beim zweiten Speichern den Stand aus der Antwort des ersten vor', async () => {
     const nutzer = userEvent.setup();
-    const fetchMock = fetchNachPfad({
+    const fetchMock = routen({
       [PFAD]: json(200, EINSTELLUNGEN),
       [SCHREIBEN]: nacheinander(
         json(200, { ...EINSTELLUNGEN, zahlungszielTage: 14, version: 4 }),
@@ -403,7 +437,7 @@ describe('AdministrationPage', () => {
 
   it('Szenario: abgewiesenes Speichern — die Eingaben bleiben, Neu laden stellt sie daneben', async () => {
     const nutzer = userEvent.setup();
-    const fetchMock = fetchNachPfad({
+    const fetchMock = routen({
       [PFAD]: nacheinander(json(200, EINSTELLUNGEN), json(200, ANNAS_STAND)),
       [SCHREIBEN]: nacheinander(abweisung('Anna'), json(200, { ...ANNAS_STAND, version: 5 })),
     });
@@ -447,7 +481,7 @@ describe('AdministrationPage', () => {
 
   it('meldet einen Ausfall beim Neu laden und laesst die Konfliktmeldung stehen', async () => {
     const nutzer = userEvent.setup();
-    fetchNachPfad({
+    routen({
       [PFAD]: nacheinander(json(200, EINSTELLUNGEN), leer(503)),
       [SCHREIBEN]: abweisung('Anna'),
     });
@@ -470,14 +504,14 @@ describe('AdministrationPage', () => {
 
   it('nimmt mit „Abbrechen" die Aenderungen auf den gespeicherten Stand zurueck', async () => {
     const nutzer = userEvent.setup();
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN), [SCHREIBEN]: leer(503) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN), [SCHREIBEN]: leer(503) });
 
     renderSeite();
     await screen.findByRole('textbox', { name: MUSTER });
     await ersetze(nutzer, MUSTER, 'R{JJ}-{NNNN}');
     await nutzer.click(speichern());
     await screen.findByText(/nicht gespeichert/u);
-    await nutzer.click(screen.getByRole('button', { name: 'Abbrechen' }));
+    await nutzer.click(bereich('Rechnung').getByRole('button', { name: 'Abbrechen' }));
 
     expect(feld(MUSTER)).toHaveValue('{NNNN}-{JJJJ}');
     expect(vorschau()).toHaveTextContent('0003-2026');
@@ -488,7 +522,7 @@ describe('AdministrationPage', () => {
   it('sperrt die Absendetaste, solange das Speichern laeuft', async () => {
     const nutzer = userEvent.setup();
     let loese: (() => void) | undefined;
-    fetchNachPfad({
+    routen({
       [PFAD]: json(200, EINSTELLUNGEN),
       [SCHREIBEN]: () =>
         new Promise<Response>((fertig) => {
@@ -514,7 +548,7 @@ describe('AdministrationPage', () => {
 describe('AdministrationPage — je Rolle (Kriterien 9 und 10 von #409, Plan #414, A10)', () => {
   it('zeigt ReadOnly die Einstellungen ohne „Speichern" und „Abbrechen"', async () => {
     alsRolle('READ_ONLY');
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
 
@@ -525,11 +559,277 @@ describe('AdministrationPage — je Rolle (Kriterien 9 und 10 von #409, Plan #41
 
   it('zeigt einem C-Level „Speichern" und „Abbrechen"', async () => {
     alsRolle('C_LEVEL');
-    fetchNachPfad({ [PFAD]: json(200, EINSTELLUNGEN) });
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
 
     renderSeite();
 
-    expect(await screen.findByRole('button', { name: 'Speichern' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Abbrechen' })).toBeInTheDocument();
+    await screen.findByRole('textbox', { name: MUSTER });
+    expect(speichern()).toBeInTheDocument();
+    expect(bereich('Rechnung').getByRole('button', { name: 'Abbrechen' })).toBeInTheDocument();
+  });
+});
+
+describe('AdministrationPage — Bereich „Angebot" (#504, Kriterien 16 bis 18; Plan #578, E19)', () => {
+  const ANGEBOT_MUSTER = 'Muster der Angebotsnummer';
+
+  function angebotFeld(name: string) {
+    return bereich('Angebot').getByRole('textbox', { name });
+  }
+
+  function angebotSpeichern() {
+    return bereich('Angebot').getByRole('button', { name: 'Speichern' });
+  }
+
+  async function angebotGeladen() {
+    return bereich('Angebot').findByRole('textbox', { name: ANGEBOT_MUSTER });
+  }
+
+  it('zeigt die Vorgaben und die Vorschau der naechsten Angebotsnummer', async () => {
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
+
+    renderSeite();
+
+    expect(await angebotGeladen()).toHaveValue('AN-{JJJJ}-{NNNN}');
+    expect(angebotFeld(NUMMER)).toHaveValue('1');
+    expect(bereich('Angebot').getByTestId('angebotsnummer-vorschau')).toHaveTextContent(
+      'Nächste Angebotsnummer: AN-2026-0001',
+    );
+    expect(screen.getByRole('heading', { level: 2, name: 'Angebot' })).toBeInTheDocument();
+  });
+
+  it('nennt am Feld des Musters die Platzhalter mit einem Beispiel', async () => {
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
+
+    renderSeite();
+
+    expect(await angebotGeladen()).toHaveAccessibleDescription(/\{NNNN\}.*\{JJJJ\}.*\{JJ\}/u);
+  });
+
+  it('aendert die Vorschau, waehrend Muster und Nummer geaendert werden', async () => {
+    const nutzer = userEvent.setup();
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
+
+    renderSeite();
+    await angebotGeladen();
+    await nutzer.clear(angebotFeld(ANGEBOT_MUSTER));
+    await nutzer.type(angebotFeld(ANGEBOT_MUSTER), 'A{{JJ}-{{NNN}');
+    await nutzer.clear(angebotFeld(NUMMER));
+    await nutzer.type(angebotFeld(NUMMER), '42');
+
+    expect(bereich('Angebot').getByTestId('angebotsnummer-vorschau')).toHaveTextContent(
+      'Nächste Angebotsnummer: A26-042',
+    );
+    // Die Vorschau der Rechnung bleibt, wie sie war.
+    expect(vorschau()).toHaveTextContent('0003-2026');
+  });
+
+  it('meldet ein ungueltiges Muster am Feld und schickt nichts', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = routen({ [PFAD]: json(200, EINSTELLUNGEN) });
+
+    renderSeite();
+    await angebotGeladen();
+    await nutzer.clear(angebotFeld(ANGEBOT_MUSTER));
+    await nutzer.type(angebotFeld(ANGEBOT_MUSTER), 'AN-{{JJJJ}');
+
+    expect(bereich('Angebot').getByTestId('angebotsnummer-vorschau')).toHaveTextContent(
+      'Keine Vorschau: Muster oder nächste Nummer sind nicht gültig.',
+    );
+
+    await nutzer.click(angebotSpeichern());
+
+    expect(angebotFeld(ANGEBOT_MUSTER)).toHaveAccessibleDescription(/genau einen Platzhalter/u);
+    expect(vorgelegteStaende(fetchMock)).toEqual([]);
+    // Die Meldung steht nur in der Karte „Angebot".
+    expect(feld(MUSTER)).not.toHaveAccessibleDescription(/genau einen Platzhalter/u);
+  });
+
+  it('meldet eine naechste Nummer unter 1 am Feld und schickt nichts', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = routen({ [PFAD]: json(200, EINSTELLUNGEN) });
+
+    renderSeite();
+    await angebotGeladen();
+    await nutzer.clear(angebotFeld(NUMMER));
+    await nutzer.type(angebotFeld(NUMMER), '0');
+    await nutzer.click(angebotSpeichern());
+
+    expect(angebotFeld(NUMMER)).toHaveAccessibleDescription(
+      'Die nächste Nummer ist eine ganze Zahl ab 1.',
+    );
+    expect(vorgelegteStaende(fetchMock)).toEqual([]);
+  });
+
+  it('speichert mit der Version der Angebotskarte und laesst die Karte „Rechnung" unberuehrt', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = routen({
+      [PFAD]: json(200, EINSTELLUNGEN),
+      [ANGEBOT_PFAD]: json(200, { ...ANGEBOT_VORGABE, version: 7 }),
+      [ANGEBOT_SCHREIBEN]: nacheinander(
+        json(200, { nummerMuster: 'A{JJ}-{NNN}', naechsteNummer: 5, version: 8 }),
+        json(200, { nummerMuster: 'A{JJ}-{NNN}', naechsteNummer: 6, version: 9 }),
+      ),
+    });
+
+    renderSeite();
+    await angebotGeladen();
+    await ersetze(nutzer, MUSTER, 'R{JJ}-{NNNN}');
+    await nutzer.clear(angebotFeld(ANGEBOT_MUSTER));
+    await nutzer.type(angebotFeld(ANGEBOT_MUSTER), 'A{{JJ}-{{NNN}');
+    await nutzer.clear(angebotFeld(NUMMER));
+    await nutzer.type(angebotFeld(NUMMER), '5');
+    await nutzer.click(angebotSpeichern());
+
+    expect(
+      await bereich('Angebot').findByText('Die Einstellungen sind gespeichert.'),
+    ).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/angebot/einstellungen',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ nummerMuster: 'A{JJ}-{NNN}', naechsteNummer: 5 }),
+      }),
+    );
+    expect(vorgelegtAn(fetchMock, '/api/angebot/einstellungen')).toEqual(['"7"']);
+    // Die Karte „Rechnung" schickt nichts, behaelt ihre Eingabe und meldet keinen Erfolg.
+    expect(vorgelegtAn(fetchMock, '/api/rechnung/einstellungen')).toEqual([]);
+    expect(feld(MUSTER)).toHaveValue('R{JJ}-{NNNN}');
+    expect(
+      bereich('Rechnung').queryByText('Die Einstellungen sind gespeichert.'),
+    ).not.toBeInTheDocument();
+
+    // Das naechste Speichern legt den Stand aus der Antwort vor.
+    await nutzer.clear(angebotFeld(NUMMER));
+    await nutzer.type(angebotFeld(NUMMER), '6');
+    await nutzer.click(angebotSpeichern());
+    await waitFor(() => {
+      expect(vorgelegtAn(fetchMock, '/api/angebot/einstellungen')).toEqual(['"7"', '"8"']);
+    });
+  });
+
+  it('zeigt einen Bearbeitungskonflikt in der Karte „Angebot" mit „Neu laden"', async () => {
+    const nutzer = userEvent.setup();
+    routen({
+      [PFAD]: json(200, EINSTELLUNGEN),
+      [ANGEBOT_PFAD]: nacheinander(
+        json(200, ANGEBOT_VORGABE),
+        json(200, { nummerMuster: 'B-{NNNN}', naechsteNummer: 9, version: 1 }),
+      ),
+      [ANGEBOT_SCHREIBEN]: abweisung('Anna'),
+    });
+
+    renderSeite();
+    await angebotGeladen();
+    await nutzer.clear(angebotFeld(NUMMER));
+    await nutzer.type(angebotFeld(NUMMER), '4');
+    await nutzer.click(angebotSpeichern());
+
+    const meldung = await bereich('Angebot').findByRole('alert');
+    expect(meldung).toHaveTextContent('Anna hat diesen Eintrag inzwischen geändert (10:42).');
+    expect(bereich('Rechnung').queryByRole('alert')).not.toBeInTheDocument();
+    expect(angebotFeld(NUMMER)).toHaveValue('4');
+
+    await nutzer.click(bereich('Angebot').getByRole('button', { name: 'Neu laden' }));
+    await waitFor(() => {
+      expect(angebotFeld(ANGEBOT_MUSTER)).toHaveValue('B-{NNNN}');
+    });
+    expect(angebotFeld(NUMMER)).toHaveValue('9');
+    const eigene = bereich('Angebot').getByRole('region', { name: 'Deine Eingaben' });
+    expect(eigene).toHaveTextContent(ANGEBOT_MUSTER);
+    expect(eigene).toHaveTextContent('4');
+    expect(bereich('Rechnung').queryByRole('region', { name: 'Deine Eingaben' })).toBeNull();
+
+    await nutzer.click(bereich('Angebot').getByRole('button', { name: 'Verwerfen' }));
+    expect(bereich('Angebot').queryByRole('region', { name: 'Deine Eingaben' })).toBeNull();
+  });
+
+  it('meldet einen Ausfall beim Neu laden in der Karte „Angebot"', async () => {
+    const nutzer = userEvent.setup();
+    routen({
+      [PFAD]: json(200, EINSTELLUNGEN),
+      [ANGEBOT_PFAD]: nacheinander(json(200, ANGEBOT_VORGABE), leer(503)),
+      [ANGEBOT_SCHREIBEN]: abweisung('Anna'),
+    });
+
+    renderSeite();
+    await angebotGeladen();
+    await nutzer.click(angebotSpeichern());
+    await nutzer.click(await bereich('Angebot').findByRole('button', { name: 'Neu laden' }));
+
+    expect(
+      await bereich('Angebot').findByText(
+        'Der aktuelle Stand ist gerade nicht zu erreichen. Bitte später erneut versuchen.',
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it('haengt eine schon vergebene Nummer an „Nächste laufende Nummer" der Karte „Angebot"', async () => {
+    const nutzer = userEvent.setup();
+    routen({
+      [PFAD]: json(200, EINSTELLUNGEN),
+      [ANGEBOT_SCHREIBEN]: problem(422, 'Die Eingabe ist nicht gültig.', {
+        naechsteNummer: ['Mit dieser Nummer entstünde eine schon vergebene Angebotsnummer: AN-2026-0001'],
+      }),
+    });
+
+    renderSeite();
+    await angebotGeladen();
+    await nutzer.click(angebotSpeichern());
+
+    await waitFor(() => {
+      expect(angebotFeld(NUMMER)).toHaveAccessibleDescription(
+        'Mit dieser Nummer entstünde eine schon vergebene Angebotsnummer: AN-2026-0001',
+      );
+    });
+    expect(feld(NUMMER)).not.toHaveAccessibleDescription(/schon vergebene/u);
+    expect(bereich('Angebot').queryByText(/nicht gespeichert/u)).not.toBeInTheDocument();
+  });
+
+  it('meldet einen Fehlschlag ohne Feldbezug als Stoerung in der Karte „Angebot"', async () => {
+    const nutzer = userEvent.setup();
+    routen({ [PFAD]: json(200, EINSTELLUNGEN), [ANGEBOT_SCHREIBEN]: leer(503) });
+
+    renderSeite();
+    await angebotGeladen();
+    await nutzer.click(angebotSpeichern());
+
+    expect(
+      await bereich('Angebot').findByText(
+        'Die Einstellungen wurden nicht gespeichert. Bitte später erneut versuchen.',
+      ),
+    ).toBeInTheDocument();
+
+    // „Abbrechen" raeumt die Meldung weg und nimmt die Eingaben zurueck.
+    await nutzer.clear(angebotFeld(NUMMER));
+    await nutzer.type(angebotFeld(NUMMER), '12');
+    await nutzer.click(bereich('Angebot').getByRole('button', { name: 'Abbrechen' }));
+    expect(angebotFeld(NUMMER)).toHaveValue('1');
+    expect(bereich('Angebot').queryByText(/nicht gespeichert/u)).not.toBeInTheDocument();
+  });
+
+  it('meldet einen Ausfall beim Laden nur in der Karte „Angebot"', async () => {
+    routen({ [PFAD]: json(200, EINSTELLUNGEN), [ANGEBOT_PFAD]: leer(503) });
+
+    renderSeite();
+
+    expect(
+      await bereich('Angebot').findByText(
+        'Die Einstellungen zum Angebot sind gerade nicht zu erreichen. Bitte später erneut versuchen.',
+      ),
+    ).toBeInTheDocument();
+    expect(bereich('Angebot').queryByRole('textbox')).not.toBeInTheDocument();
+    expect(await screen.findByRole('textbox', { name: MUSTER })).toHaveValue('{NNNN}-{JJJJ}');
+  });
+
+  it('zeigt ReadOnly die Werte ohne „Speichern" und „Abbrechen"', async () => {
+    alsRolle('READ_ONLY');
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
+
+    renderSeite();
+
+    expect(await angebotGeladen()).toHaveValue('AN-{JJJJ}-{NNNN}');
+    expect(angebotFeld(NUMMER)).toHaveValue('1');
+    expect(bereich('Angebot').queryByRole('button', { name: 'Speichern' })).toBeNull();
+    expect(bereich('Angebot').queryByRole('button', { name: 'Abbrechen' })).toBeNull();
   });
 });
