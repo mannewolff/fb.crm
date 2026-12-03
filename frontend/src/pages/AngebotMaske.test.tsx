@@ -33,6 +33,8 @@ const ANGEBOT = {
   ansprechpartnerName: null,
   status: 'ANGELEGT',
   angebotDatum: '2026-09-24',
+  angebotsnummer: null,
+  gueltigBis: null,
   titel: 'Relaunch',
   beschreibung: 'Neue Website',
   intern: false,
@@ -275,6 +277,11 @@ async function bereit() {
   return screen.findByLabelText(/^Angebotsdatum/);
 }
 
+/** Das Datumsfeld „Gültig bis" (Plan #578, E16). */
+function gueltigBisFeld() {
+  return screen.getByLabelText(/^Gültig bis/);
+}
+
 /** Eine zweite gespeicherte Position — sie macht das Umordnen an den Kennungen ablesbar. */
 const BETREUUNG = {
   id: 4,
@@ -327,8 +334,8 @@ describe('AngebotMaske — das Angebot bearbeiten (Issue #127, Kriterium 5)', ()
     expect(gruppe(1).getByRole('textbox', { name: 'Menge' })).toHaveValue('2,50');
     expect(gruppe(1).getByRole('textbox', { name: 'Einzelpreis (netto)' })).toHaveValue('1000,01');
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
-    // Genau vier Felder oberhalb der Positionen: Titel, Datum, Ansprechpartner, Beschreibung.
-    expect(screen.queryByLabelText(/Gültig bis/)).not.toBeInTheDocument();
+    // „Gültig bis" ohne Angabe laedt als leeres Feld (Plan #578, E16).
+    expect(gueltigBisFeld()).toHaveValue('');
   });
 
   it('stellt die aktiven Ansprechpartner zur Wahl', async () => {
@@ -496,6 +503,7 @@ describe('AngebotMaske — das Angebot bearbeiten (Issue #127, Kriterium 5)', ()
         method: 'PUT',
         body: JSON.stringify({
           angebotDatum: '2026-09-25',
+          gueltigBis: null,
           titel: 'Relaunch',
           ansprechpartnerId: 8,
           beschreibung: 'Neue Website',
@@ -588,6 +596,7 @@ describe('AngebotMaske — das Angebot bearbeiten (Issue #127, Kriterium 5)', ()
       expect.objectContaining({
         body: JSON.stringify({
           angebotDatum: '2026-09-24',
+          gueltigBis: null,
           titel: 'Relaunch',
           ansprechpartnerId: null,
           beschreibung: null,
@@ -943,6 +952,7 @@ describe('AngebotMaske — das Kennzeichen „Internes Projekt" (Issue #207, Kri
       expect.objectContaining({
         body: JSON.stringify({
           angebotDatum: '2026-09-24',
+          gueltigBis: null,
           titel: 'Relaunch',
           ansprechpartnerId: null,
           beschreibung: 'Neue Website',
@@ -967,6 +977,7 @@ describe('AngebotMaske — das Kennzeichen „Internes Projekt" (Issue #207, Kri
       expect.objectContaining({
         body: JSON.stringify({
           angebotDatum: '2026-09-24',
+          gueltigBis: null,
           titel: 'Relaunch',
           ansprechpartnerId: null,
           beschreibung: 'Neue Website',
@@ -996,6 +1007,7 @@ describe('AngebotMaske — das Kennzeichen „Internes Projekt" (Issue #207, Kri
       expect.objectContaining({
         body: JSON.stringify({
           angebotDatum: '2026-09-24',
+          gueltigBis: null,
           titel: 'Relaunch',
           ansprechpartnerId: null,
           beschreibung: 'Neue Website',
@@ -1103,6 +1115,7 @@ describe('AngebotMaske — das Leistungsjahr der Positionen (Plan #303, Kriteriu
       expect.objectContaining({
         body: JSON.stringify({
           angebotDatum: '2026-09-24',
+          gueltigBis: null,
           titel: 'Relaunch',
           ansprechpartnerId: null,
           beschreibung: 'Neue Website',
@@ -1128,6 +1141,7 @@ describe('AngebotMaske — das Leistungsjahr der Positionen (Plan #303, Kriteriu
       expect.objectContaining({
         body: JSON.stringify({
           angebotDatum: '2026-09-24',
+          gueltigBis: null,
           titel: 'Relaunch',
           ansprechpartnerId: null,
           beschreibung: 'Neue Website',
@@ -1430,6 +1444,7 @@ describe('AngebotMaske — der Titel beim Bearbeiten (Issue #318, Kriterien 3, 4
         method: 'PUT',
         body: JSON.stringify({
           angebotDatum: '2026-09-24',
+          gueltigBis: null,
           titel: 'Schulung Java',
           ansprechpartnerId: null,
           beschreibung: 'Neue Website',
@@ -1769,5 +1784,156 @@ describe('AngebotMaske — gleichzeitig arbeiten (#411, Plan #415)', () => {
     expect(await screen.findByText(/Das Angebot ist gerade nicht zu erreichen/)).toBeInTheDocument();
     expect(titelFeld()).toHaveValue('Bens Titel');
     expect(screen.queryByRole('region', { name: 'Deine Eingaben' })).not.toBeInTheDocument();
+  });
+});
+
+describe('AngebotMaske — „Gültig bis" (#504, Kriterien 9, 11; Plan #578, E16)', () => {
+  /** Die Meldung des Servers — derselbe Wortlaut wie `GueltigBisVorAngebotsdatum.MELDUNG`. */
+  const VOR_DEM_DATUM = '„Gültig bis“ darf nicht vor dem Angebotsdatum liegen.';
+
+  it('Szenario: Gültig bis vor dem Angebotsdatum', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = lesen(
+      { ...ANGEBOT, angebotDatum: '2026-11-02' },
+      { 'PUT /api/angebote/9': problem(422, VOR_DEM_DATUM, { gueltigBis: [VOR_DEM_DATUM] }) },
+    );
+
+    renderMaske('/angebote/9/bearbeiten');
+    await bereit();
+    await nutzer.type(gueltigBisFeld(), '2026-11-01');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    await vi.waitFor(() => {
+      expect(gueltigBisFeld()).toHaveAccessibleDescription(VOR_DEM_DATUM);
+    });
+    expect(gueltigBisFeld()).toHaveAttribute('aria-invalid', 'true');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/angebote/9',
+      expect.objectContaining({ method: 'PUT' }),
+    );
+    // Nicht gespeichert: keine Erfolgsmeldung, keine Sammelmeldung, und die Maske bleibt offen
+    // mit der eigenen Eingabe.
+    expect(screen.queryByText('Gespeichert.')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'Angebot bearbeiten' })).toBeInTheDocument();
+    expect(screen.getByTestId('adresse')).toHaveTextContent('/angebote/9/bearbeiten');
+    expect(gueltigBisFeld()).toHaveValue('2026-11-01');
+  });
+
+  it('steht neben dem Angebotsdatum und laedt den gespeicherten Tag', async () => {
+    lesen({ ...ANGEBOT, gueltigBis: '2026-10-31' });
+
+    renderMaske('/angebote/9/bearbeiten');
+    const datum = await bereit();
+
+    expect(gueltigBisFeld()).toHaveValue('2026-10-31');
+    expect(gueltigBisFeld()).not.toBeRequired();
+    expect(gueltigBisFeld()).toBeEnabled();
+    // Unmittelbar nach dem Angebotsdatum in der Reihenfolge der Felder.
+    const felder = screen.getAllByLabelText(/^(Angebotsdatum|Gültig bis|Ansprechpartner)/);
+    expect(felder.indexOf(gueltigBisFeld())).toBe(felder.indexOf(datum) + 1);
+  });
+
+  it('schickt ein eingetragenes „Gültig bis" hinaus', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = lesen(ANGEBOT, {
+      'PUT /api/angebote/9': json(200, { ...ANGEBOT, gueltigBis: '2026-10-31' }),
+    });
+
+    renderMaske('/angebote/9/bearbeiten');
+    await bereit();
+    await nutzer.type(gueltigBisFeld(), '2026-10-31');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Gespeichert');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/angebote/9',
+      expect.objectContaining({
+        body: expect.stringContaining('"angebotDatum":"2026-09-24","gueltigBis":"2026-10-31"') as unknown,
+      }),
+    );
+    expect(gueltigBisFeld()).toHaveValue('2026-10-31');
+  });
+
+  it('schickt ein geaendertes „Gültig bis" hinaus', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = lesen(
+      { ...ANGEBOT, gueltigBis: '2026-10-31' },
+      { 'PUT /api/angebote/9': json(200, { ...ANGEBOT, gueltigBis: '2026-11-30' }) },
+    );
+
+    renderMaske('/angebote/9/bearbeiten');
+    await bereit();
+    await nutzer.clear(gueltigBisFeld());
+    await nutzer.type(gueltigBisFeld(), '2026-11-30');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    await screen.findByRole('status');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/angebote/9',
+      expect.objectContaining({
+        body: expect.stringContaining('"gueltigBis":"2026-11-30"') as unknown,
+      }),
+    );
+  });
+
+  it('schickt ein geleertes „Gültig bis" als `null` hinaus', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = lesen(
+      { ...ANGEBOT, gueltigBis: '2026-10-31' },
+      { 'PUT /api/angebote/9': json(200, ANGEBOT) },
+    );
+
+    renderMaske('/angebote/9/bearbeiten');
+    await bereit();
+    await nutzer.clear(gueltigBisFeld());
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    await screen.findByRole('status');
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/angebote/9',
+      expect.objectContaining({
+        body: expect.stringContaining('"gueltigBis":null') as unknown,
+      }),
+    );
+    expect(gueltigBisFeld()).toHaveValue('');
+  });
+
+  it('sperrt „Gültig bis" am stornierten Angebot (Kriterium 11)', async () => {
+    lesen({ ...ANGEBOT, storniert: true, gueltigBis: '2026-10-31' });
+
+    renderMaske('/angebote/9/bearbeiten');
+    await bereit();
+
+    expect(gueltigBisFeld()).toBeDisabled();
+    expect(gueltigBisFeld()).toHaveValue('2026-10-31');
+  });
+
+  it('laesst „Gültig bis" am nicht stornierten Angebot offen', async () => {
+    lesen({ ...ANGEBOT, storniert: false });
+
+    renderMaske('/angebote/9/bearbeiten');
+    await bereit();
+
+    expect(gueltigBisFeld()).toBeEnabled();
+  });
+
+  it('nennt „Gültig bis" nach „Neu laden" in den eigenen Eingaben', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      'GET /api/angebote/9': json(200, ANGEBOT),
+      'GET /api/firmen/5': json(200, FIRMA),
+      'PUT /api/angebote/9': abweisung({ geaendertVon: 'Anna' }),
+    });
+
+    renderMaske('/angebote/9/bearbeiten');
+    await bereit();
+    await nutzer.type(gueltigBisFeld(), '2026-10-31');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+    await nutzer.click(await screen.findByRole('button', { name: 'Neu laden' }));
+
+    const eigene = await screen.findByRole('region', { name: 'Deine Eingaben' });
+    expect(eigene).toHaveTextContent('Gültig bis31.10.2026');
+    expect(gueltigBisFeld()).toHaveValue('');
   });
 });

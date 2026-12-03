@@ -505,7 +505,15 @@ function Angaben({ angebot }: { readonly angebot: Angebot }) {
     ...(angebot.ansprechpartnerName === null
       ? []
       : [{ name: 'Ansprechpartner', wert: angebot.ansprechpartnerName }]),
+    // Nummer und „Gültig bis" stehen neben dem Angebotsdatum, jede nur, wo sie vorhanden ist (#504,
+    // Kriterien 5, 9). Die Nummer bleibt auch am internen Angebot sichtbar (Kriterium 13).
+    ...(angebot.angebotsnummer === null
+      ? []
+      : [{ name: 'Angebotsnummer', wert: angebot.angebotsnummer }]),
     { name: 'Angebotsdatum', wert: tagWort(angebot.angebotDatum) },
+    ...(angebot.gueltigBis === null
+      ? []
+      : [{ name: 'Gültig bis', wert: tagWort(angebot.gueltigBis) }]),
     {
       name: 'Status',
       // Das Kennzeichen steht neben dem Status und nicht in einer eigenen Zeile: Es sagt, welche

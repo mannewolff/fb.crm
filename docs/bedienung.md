@@ -545,7 +545,12 @@ die Angebote eines Status oder die stornierten. Ein Klick auf den Titel öffnet 
 
 ### Positionen erfassen
 
-1. In der Maske „Angebotsdatum" und wahlweise eine „Beschreibung" eintragen.
+1. In der Maske „Angebotsdatum" und wahlweise eine „Beschreibung" eintragen. Neben dem
+   Angebotsdatum steht das freiwillige Feld „Gültig bis": der Tag, bis zu dem das Angebot gilt. Es
+   darf nicht vor dem Angebotsdatum liegen — sonst speichert fb.crm nicht und sagt am Feld „Gültig
+   bis", warum; das gilt auch, wenn nur das Angebotsdatum geändert wird. Ein geleertes Feld entfernt
+   die Angabe wieder. Ist der Tag verstrichen, ändert fb.crm nichts am Angebot: Status, Forecast und
+   Kennzahlen bleiben, wie sie sind. An einem stornierten Angebot ist das Feld gesperrt.
 2. In der Karte „Positionen" „Position hinzufügen" wählen.
 3. Je Position „Bezeichnung", „Abrechnung" (Aufwand oder Festpreis), „Menge", „Einheit" (Stunde,
    Personentag oder Pauschal), „Einzelpreis (netto)" und „Leistungsjahr" eintragen, daneben
@@ -559,8 +564,10 @@ die Angebote eines Status oder die stornierten. Ein Klick auf den Titel öffnet 
 Die Ansicht des Angebots zeigt als erste Karte die „Wiedervorlage", darunter Titel, Angaben und
 Status, darunter die Beschreibung, die
 Karte „Positionen" mit Menge, Einzelpreis, Betrag und der Nettosumme, die Karte „Rechnungen" sowie
-die Karten „Anlagen" und „Kommentare". „Bearbeiten" führt zurück in die Maske; Positionen lassen
-sich in jedem Status ändern.
+die Karten „Anlagen" und „Kommentare". Bei den Angaben steht neben dem „Angebotsdatum" die
+„Angebotsnummer", sobald das Angebot eine hat, und „Gültig bis", wenn ein Tag eingetragen ist; die
+Nummer bleibt auch an einem internen Projekt sichtbar. „Bearbeiten" führt zurück in die Maske;
+Positionen lassen sich in jedem Status ändern.
 
 ### Der Status und sein Weg
 

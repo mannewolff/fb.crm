@@ -99,6 +99,13 @@ export interface Angebot {
   readonly status: Angebotsstatus;
   /** Tag (`YYYY-MM-DD`), wie das Backend ein `LocalDate` liefert. */
   readonly angebotDatum: string;
+  /**
+   * Die Angebotsnummer — `null`, solange kein Angebotsdokument erzeugt wurde (Plan #578, E2).
+   * Einmal vergeben, bleibt sie, auch am internen Angebot.
+   */
+  readonly angebotsnummer: string | null;
+  /** Bis wann das Angebot gilt, als Tag (`YYYY-MM-DD`) — `null` ohne Angabe (Plan #578, E16). */
+  readonly gueltigBis: string | null;
   /** Die einzeilige Benennung — `null` an einem Angebot von vor dem Titel (Plan #315). */
   readonly titel: string | null;
   readonly beschreibung: string | null;
@@ -187,6 +194,11 @@ export interface PositionEingabe {
 export interface AngebotEingabe {
   /** Tag (`YYYY-MM-DD`). */
   readonly angebotDatum: string;
+  /**
+   * Bis wann das Angebot gilt (`YYYY-MM-DD`) — `null` leert die Angabe. Nicht vor dem
+   * Angebotsdatum; das prueft der Server und meldet es am Feld `gueltigBis` (Plan #578, E16).
+   */
+  readonly gueltigBis: string | null;
   /** Die einzeilige Benennung, getrimmt — Pflicht, hoechstens 200 Zeichen (Plan #315, E7). */
   readonly titel: string;
   readonly ansprechpartnerId: number | null;
@@ -261,6 +273,8 @@ export function parseAngebot(wert: unknown): Angebot {
     ansprechpartnerName: textOderNull(angebot.ansprechpartnerName),
     status: angebotsstatus(angebot.status),
     angebotDatum: text(angebot.angebotDatum),
+    angebotsnummer: textOderNull(angebot.angebotsnummer),
+    gueltigBis: textOderNull(angebot.gueltigBis),
     titel: textOderNull(angebot.titel),
     beschreibung: textOderNull(angebot.beschreibung),
     intern: jaNein(angebot.intern),

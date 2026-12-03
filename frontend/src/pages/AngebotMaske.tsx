@@ -123,6 +123,13 @@ import { ABSTAND_BUEHNE, ZAHLEN_KLASSE } from '../theme';
  * stellt die eigenen Werte daneben in {@link EigeneEingaben}, bis „Verwerfen" gewaehlt wird. So
  * ueberschreibt das naechste Speichern den fremden Stand nie still: Was davon bleiben soll, traegt
  * man auf dem neuen Stand selbst wieder ein.
+ *
+ * <b>„Gültig bis" steht neben dem Angebotsdatum</b> (#504, Kriterien 9, 11; Plan #578, E16). Es
+ * ist freiwillig und leerbar; ein leeres Feld geht als `null` hinaus und leert die Angabe. Ob der
+ * Tag vor dem Angebotsdatum liegt, prueft der Server, und seine Meldung steht am Feld. Das Feld
+ * gehoert zum Aenderungsweg: Der erste Schritt „Neues Angebot" fuehrt nach dem Anlegen in diese
+ * Maske, und erst hier gibt es ein Angebotsdatum, neben dem es stehen kann. Am stornierten Angebot
+ * ist es gesperrt — dort weist der Server jede Aenderung ab (Kriterium 11).
  */
 
 const NICHT_GEFUNDEN_FIRMA = 'Diese Firma gibt es nicht.';
@@ -163,6 +170,8 @@ type Stand =
       readonly angebotId: number;
       /** Der Stand des gelesenen Angebots — er geht beim Speichern als `If-Match` hinaus (E2). */
       readonly version: number;
+      /** Ob das gelesene Angebot storniert ist — dann ist „Gültig bis" gesperrt (Kriterium 11). */
+      readonly storniert: boolean;
       /** Die aktiven Ansprechpartner der Firma und der gespeicherte, auch wenn stillgelegt. */
       readonly personen: readonly Ansprechpartner[];
       /**
@@ -183,6 +192,8 @@ interface Texte {
   readonly titel: string;
   /** Tag (`YYYY-MM-DD`), wie das `date`-Feld ihn fuehrt. */
   readonly angebotDatum: string;
+  /** Tag (`YYYY-MM-DD`) oder leer fuer „keine Angabe" (Plan #578, E16). */
+  readonly gueltigBis: string;
   /** Kennung des Ansprechpartners als Text, oder {@link KEINE_PERSON}. */
   readonly ansprechpartner: string;
   readonly beschreibung: string;
@@ -191,6 +202,7 @@ interface Texte {
 const LEERE_TEXTE: Texte = {
   titel: '',
   angebotDatum: '',
+  gueltigBis: '',
   ansprechpartner: '',
   beschreibung: '',
 };
@@ -229,6 +241,7 @@ function alsTexte(angebot: Angebot): Texte {
     // Ein Angebot von vor dem Titel laedt mit leerem Feld (E9, Kriterium 4).
     titel: angebot.titel ?? '',
     angebotDatum: angebot.angebotDatum,
+    gueltigBis: angebot.gueltigBis ?? '',
     ansprechpartner:
       angebot.ansprechpartnerId === null ? KEINE_PERSON : String(angebot.ansprechpartnerId),
     beschreibung: angebot.beschreibung ?? '',
@@ -359,6 +372,9 @@ function verschoben(
 /** Die Beschriftung des Kennzeichens — in beiden Schritten dieselbe (Kriterium 1). */
 const INTERN_WORT = 'Internes Projekt';
 
+/** Die Beschriftung des Feldes „Gültig bis" — am Feld und in den eigenen Eingaben dieselbe. */
+const GUELTIG_BIS_WORT = 'Gültig bis';
+
 /**
  * Der Zeitraum einer Zeile — „Februar 2027" mit Monat, sonst nur das Jahr (#483; Plan #484, A12).
  * Ohne den Monat fehlte nach „Neu laden" ein gewaehlter Monat in den eigenen Eingaben.
@@ -402,6 +418,7 @@ function eigeneEingabenAus(
   return [
     { bezeichnung: 'Titel', wert: texte.titel },
     { bezeichnung: 'Angebotsdatum', wert: tagWort(texte.angebotDatum) },
+    { bezeichnung: GUELTIG_BIS_WORT, wert: texte.gueltigBis === '' ? '' : tagWort(texte.gueltigBis) },
     { bezeichnung: 'Ansprechpartner', wert: person === undefined ? '' : namensZug(person) },
     { bezeichnung: 'Beschreibung', wert: texte.beschreibung },
     { bezeichnung: INTERN_WORT, wert: intern ? 'ja' : 'nein' },
@@ -446,6 +463,7 @@ function uebernahme(angebot: Angebot, alle: readonly Ansprechpartner[]): Ueberna
       firmaName: angebot.firmaName,
       angebotId: angebot.id,
       version: angebot.version,
+      storniert: angebot.storniert,
       personen: waehlbare(alle, angebot.ansprechpartnerId),
       alle,
     },
@@ -672,6 +690,7 @@ export default function AngebotMaske() {
       const neu = uebernahme(
         await angebotAendern(angebot, version, {
           angebotDatum: texte.angebotDatum,
+          gueltigBis: texte.gueltigBis === '' ? null : texte.gueltigBis,
           titel: texte.titel.trim(),
           ansprechpartnerId:
             texte.ansprechpartner === KEINE_PERSON ? null : Number(texte.ansprechpartner),
@@ -889,6 +908,19 @@ export default function AngebotMaske() {
             fullWidth
             // Ein `date`-Feld zeigt immer seine Maske, also darf die Beschriftung nie im Feld
             // liegen.
+            slotProps={{ inputLabel: { shrink: true } }}
+          />
+          <TextField
+            label={GUELTIG_BIS_WORT}
+            type="date"
+            value={texte.gueltigBis}
+            onChange={(ereignis) => {
+              setzeTexte({ ...texte, gueltigBis: ereignis.target.value });
+            }}
+            error={meldung('gueltigBis') !== undefined}
+            helperText={meldung('gueltigBis')}
+            disabled={stand.storniert}
+            fullWidth
             slotProps={{ inputLabel: { shrink: true } }}
           />
           <TextField

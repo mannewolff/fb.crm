@@ -18,6 +18,8 @@ const ANGEBOT = {
   ansprechpartnerName: null,
   status: 'ABGEGEBEN',
   angebotDatum: '2026-09-24',
+  angebotsnummer: null,
+  gueltigBis: null,
   titel: 'Neue Website',
   beschreibung: null,
   intern: false,

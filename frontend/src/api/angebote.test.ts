@@ -37,6 +37,8 @@ const ANGEBOT = {
   ansprechpartnerName: 'Eva Adler',
   status: 'ANGELEGT',
   angebotDatum: '2026-09-24',
+  angebotsnummer: null,
+  gueltigBis: null,
   titel: 'Neue Website',
   beschreibung: null,
   intern: false,
@@ -69,6 +71,8 @@ const ANGEBOT_VERENGT = {
   ansprechpartnerName: 'Eva Adler',
   status: 'ANGELEGT',
   angebotDatum: '2026-09-24',
+  angebotsnummer: null,
+  gueltigBis: null,
   titel: 'Neue Website',
   beschreibung: null,
   intern: false,
@@ -92,6 +96,7 @@ const ZEILE = {
 
 const EINGABE = {
   angebotDatum: '2026-09-24',
+  gueltigBis: '2026-10-31',
   titel: 'Neue Website',
   ansprechpartnerId: 8,
   beschreibung: 'Neue Website',
@@ -137,6 +142,12 @@ afterEach(() => {
 describe('parseAngebot', () => {
   it('verengt ein Angebot samt Positionen und rechnet Geld in ganze Cent', () => {
     expect(parseAngebot(ANGEBOT)).toEqual(ANGEBOT_VERENGT);
+  });
+
+  it('liest Angebotsnummer und „Gültig bis", wo das Angebot sie traegt (Plan #578, E2, E16)', () => {
+    expect(
+      parseAngebot({ ...ANGEBOT, angebotsnummer: 'AN-2026-0007', gueltigBis: '2026-10-31' }),
+    ).toEqual({ ...ANGEBOT_VERENGT, angebotsnummer: 'AN-2026-0007', gueltigBis: '2026-10-31' });
   });
 
   it('nimmt eine Beschreibung an', () => {
@@ -243,6 +254,10 @@ describe('parseAngebot', () => {
     ['unbekannter Status', { ...ANGEBOT, status: 'VERHANDELT' }],
     ['ohne Status', { ...ANGEBOT, status: undefined }],
     ['ohne Angebotsdatum', { ...ANGEBOT, angebotDatum: null }],
+    ['ohne Angebotsnummer', { ...ANGEBOT, angebotsnummer: undefined }],
+    ['Angebotsnummer als Zahl', { ...ANGEBOT, angebotsnummer: 7 }],
+    ['ohne „Gültig bis"', { ...ANGEBOT, gueltigBis: undefined }],
+    ['„Gültig bis" als Zahl', { ...ANGEBOT, gueltigBis: 20261031 }],
     ['Titel als Zahl', { ...ANGEBOT, titel: 7 }],
     ['ohne Titel', { ...ANGEBOT, titel: undefined }],
     ['Beschreibung als Zahl', { ...ANGEBOT, beschreibung: 7 }],
@@ -612,12 +627,27 @@ describe('die Wege', () => {
     // der obersten Ebene und bleibt (Issue #318).
     expect(rumpf).toEqual({
       angebotDatum: '2026-09-24',
+      gueltigBis: '2026-10-31',
       titel: 'Neue Website',
       ansprechpartnerId: 8,
       beschreibung: 'Neue Website',
       intern: true,
       positionen: [{ id: 3, bezeichnung: 'Konzeption' }],
     });
+  });
+
+  it('schickt ein geleertes „Gültig bis" als `null` hinaus (Plan #578, E16)', async () => {
+    let rumpf: unknown = null;
+    fetchNachPfad({
+      'PUT /api/angebote/9': (gesendet) => {
+        rumpf = alsJson(gesendet);
+        return json(200, ANGEBOT)();
+      },
+    });
+
+    await angebotAendern(9, 4, { ...EINGABE, gueltigBis: null });
+
+    expect(rumpf).toMatchObject({ angebotDatum: '2026-09-24', gueltigBis: null });
   });
 
   it.each([

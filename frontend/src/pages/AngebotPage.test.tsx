@@ -31,6 +31,8 @@ const ANGEBOT = {
   ansprechpartnerName: 'Eva Adler',
   status: 'ABGEGEBEN',
   angebotDatum: '2026-09-24',
+  angebotsnummer: null,
+  gueltigBis: null,
   titel: 'Neue Website',
   beschreibung: 'Neue Website mit Redaktionssystem',
   intern: false,
@@ -236,6 +238,79 @@ describe('AngebotPage — was das Angebot zeigt (Issue #127)', () => {
     expect(angaben.getByText('24.09.2026')).toBeInTheDocument();
     // Das Wort traegt den Status, die Toenung stuetzt ihn (CLAUDE-design.md, „Zustandsformen").
     expect(angaben.getByTestId('chip')).toHaveTextContent('Abgegeben');
+  });
+
+  it('nennt Angebotsnummer und „Gültig bis" neben dem Angebotsdatum, wo beide vorhanden sind (#504, Kriterien 5, 9)', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, {
+        ...ANGEBOT,
+        angebotsnummer: 'AN-2026-0007',
+        gueltigBis: '2026-10-31',
+      }),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    const angaben = within(screen.getByTestId('angebot-angaben'));
+    expect(angaben.getAllByRole('term').map((teil) => teil.textContent)).toEqual([
+      'Firma',
+      'Ansprechpartner',
+      'Angebotsnummer',
+      'Angebotsdatum',
+      'Gültig bis',
+      'Status',
+    ]);
+    expect(angaben.getByText('AN-2026-0007')).toBeInTheDocument();
+    expect(angaben.getByText('31.10.2026')).toBeInTheDocument();
+  });
+
+  it('laesst die Zeilen „Angebotsnummer" und „Gültig bis" weg, wo das Angebot keine traegt', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, { ...ANGEBOT, angebotsnummer: null, gueltigBis: null }),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    const angaben = within(screen.getByTestId('angebot-angaben'));
+    expect(angaben.queryByText('Angebotsnummer')).not.toBeInTheDocument();
+    expect(angaben.queryByText('Gültig bis')).not.toBeInTheDocument();
+  });
+
+  it('zeigt nur „Gültig bis", wo das Angebot noch keine Nummer traegt', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, { ...ANGEBOT, gueltigBis: '2026-10-31' }),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    const angaben = within(screen.getByTestId('angebot-angaben'));
+    expect(angaben.queryByText('Angebotsnummer')).not.toBeInTheDocument();
+    expect(angaben.getByText('Gültig bis')).toBeInTheDocument();
+  });
+
+  it('zeigt an einem internen Angebot mit Nummer die Nummer weiter (#504, Kriterium 13)', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, {
+        ...ANGEBOT,
+        intern: true,
+        status: 'LAEUFT',
+        angebotsnummer: 'AN-2026-0007',
+      }),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    const angaben = within(screen.getByTestId('angebot-angaben'));
+    expect(angaben.getByText('Angebotsnummer')).toBeInTheDocument();
+    expect(angaben.getByText('AN-2026-0007')).toBeInTheDocument();
   });
 
   it('laesst die Zeile des Ansprechpartners weg, wo das Angebot keinen traegt', async () => {
