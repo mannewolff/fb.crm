@@ -25,8 +25,9 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Das Aendern eines Angebots — in jedem Status (Issue #127, Kriterium 5).
  *
- * <p>Geschrieben wird das Angebot als Ganzes: Datum, Ansprechpartner, Titel (Issue #317),
- * Beschreibung, die Art und die vollstaendige Positionsliste in der gewuenschten Reihenfolge (E8).
+ * <p>Geschrieben wird das Angebot als Ganzes: Datum, „Gueltig bis" (Plan #578, E16),
+ * Ansprechpartner, Titel (Issue #317), Beschreibung, die Art und die vollstaendige Positionsliste
+ * in der gewuenschten Reihenfolge (E8). Die Angebotsnummer schreibt dieser Weg nie (Plan #578, E3).
  * Die Plaetze der Positionen vergibt der Bestand daraus lueckenlos neu (E24). Die Firma bleibt, wie
  * sie ist; der Status folgt der Art.
  *
@@ -99,15 +100,20 @@ import org.springframework.transaction.annotation.Transactional;
  * hat. Das Angebot zaehlt als Ganzes, Kopf und Positionen tragen eine Version (E9). Das handelnde
  * Konto steht danach als Urheber am Angebot (E14).
  *
+ * <p><b>„Gueltig bis" liegt nicht vor dem Angebotsdatum</b> (Plan #578, E16). Geprueft wird hier
+ * gegen das eingereichte Datum, damit die Regel auch greift, wenn nur das Angebotsdatum geaendert
+ * wird, und der Anwender die Meldung am Feld liest ({@link GueltigBisVorAngebotsdatum}). Das
+ * Fachobjekt und der CHECK der Migration halten dieselbe Regel als letzte Wachen.
+ *
  * <p><b>Die Reihenfolge der Pruefungen</b> ist Absicht: erst das Angebot und sein Stand, dann das
- * Storno, dann der Ansprechpartner, die Positionskennungen, die Rechnungsbindung beim Artwechsel,
- * die Bindung der berechneten Positionen, die Angaben nach Zielart und zuletzt die erfasste
- * Arbeitszeit. Das Storno steht vor allen uebrigen, weil es die gruendlichste Aussage ist: Am
- * stornierten Angebot geht gar keine Aenderung durch, und wer eine versucht, soll das erfahren und
- * nicht zuerst einen Fehler zu einer Angabe bekommen, deren Korrektur ihm danach nichts nuetzte.
- * Aus demselben Grund steht die Sperre aus Kriterium 8 vor den Feldpruefungen — wer bei bestehender
- * Rechnung umstellen will, soll das erfahren und nicht zuerst vier Feldfehler zu Positionen
- * bekommen, die er gar nicht aendern wollte.
+ * Storno, dann „Gueltig bis", dann der Ansprechpartner, die Positionskennungen, die
+ * Rechnungsbindung beim Artwechsel, die Bindung der berechneten Positionen, die Angaben nach
+ * Zielart und zuletzt die erfasste Arbeitszeit. Das Storno steht vor allen uebrigen, weil es die
+ * gruendlichste Aussage ist: Am stornierten Angebot geht gar keine Aenderung durch, und wer eine
+ * versucht, soll das erfahren und nicht zuerst einen Fehler zu einer Angabe bekommen, deren
+ * Korrektur ihm danach nichts nuetzte. Aus demselben Grund steht die Sperre aus Kriterium 8 vor den
+ * Feldpruefungen — wer bei bestehender Rechnung umstellen will, soll das erfahren und nicht zuerst
+ * vier Feldfehler zu Positionen bekommen, die er gar nicht aendern wollte.
  */
 /*
  * PMD.TooManyMethods: Fuenf Pruefungen, die Freigabe entfallender Positionen, vier Uebersetzer
@@ -159,6 +165,7 @@ public class AngebotAendernUseCase {
    * @throws AngebotGeaendert wenn das Angebot inzwischen einen anderen Stand hat als den
    *     vorgelegten (Plan #415, E1)
    * @throws AngebotStorniert wenn das Angebot storniert ist (Kriterium 10)
+   * @throws GueltigBisVorAngebotsdatum wenn „Gueltig bis" vor dem eingereichten Angebotsdatum liegt
    * @throws AnsprechpartnerNichtWaehlbar wenn der gewaehlte Ansprechpartner nicht zur Wahl steht
    * @throws PositionenNichtWaehlbar wenn eine Positionskennung nicht zu diesem Angebot gehoert oder
    *     zweimal eingereicht wurde
@@ -180,6 +187,7 @@ public class AngebotAendernUseCase {
     if (angebot.storniert()) {
       throw new AngebotStorniert();
     }
+    pruefeGueltigBis(daten);
     wahl.pruefe(angebot.firmaId(), daten.ansprechpartnerId(), angebot.ansprechpartnerId());
     pruefeKennungen(daten.positionen(), angebot.positionen());
     pruefeArt(angebotId, daten.intern(), angebot.intern());
@@ -199,12 +207,23 @@ public class AngebotAendernUseCase {
             .umgestellt(daten.intern(), jetzt)
             .geaendert(
                 daten.angebotDatum(),
+                daten.gueltigBis(),
                 daten.ansprechpartnerId(),
                 daten.titel(),
                 daten.beschreibung(),
                 positionen,
                 jetzt)
             .durch(daten.geaendertVon()));
+  }
+
+  /*
+   * „Gueltig bis" gegen das eingereichte Angebotsdatum (E16) — beide kommen aus der Einreichung,
+   * die Maske schickt das Angebot als Ganzes. Die Frage selbst beantwortet die Einreichung.
+   */
+  private static void pruefeGueltigBis(final AngebotDaten daten) {
+    if (daten.gueltigBisVorAngebotsdatum()) {
+      throw new GueltigBisVorAngebotsdatum();
+    }
   }
 
   /*

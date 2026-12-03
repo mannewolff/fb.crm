@@ -54,6 +54,7 @@ public abstract class AbstractIntegrationTest {
           "ansprechpartner",
           "eigene_angaben",
           "rechnung_einstellungen",
+          "angebot_einstellungen",
           "briefbogen",
           "account");
 

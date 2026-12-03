@@ -139,7 +139,7 @@ class AngebotTest {
     // When
     final List<Angebot> uebergaenge =
         List.of(
-            angelegt.geaendert(ANGEBOTSDATUM, 8L, "Wartung", null, List.of(), JETZT),
+            angelegt.geaendert(ANGEBOTSDATUM, null, 8L, "Wartung", null, List.of(), JETZT),
             angelegt.statusWeiter(JETZT),
             aufStand(Angebotsstatus.ABGEGEBEN).statusZurueck(JETZT),
             angelegt.abgerechnet(JETZT),
@@ -265,7 +265,7 @@ class AngebotTest {
     // When
     final Angebot geaendert =
         angebot(status)
-            .geaendert(neuesDatum, 9L, "Wartung", "Betreuung", List.of(PAUSCHALE), JETZT);
+            .geaendert(neuesDatum, null, 9L, "Wartung", "Betreuung", List.of(PAUSCHALE), JETZT);
 
     // Then
     assertThat(geaendert)
@@ -287,7 +287,7 @@ class AngebotTest {
     // When
     final Angebot geaendert =
         angebot(Angebotsstatus.ANGELEGT)
-            .geaendert(ANGEBOTSDATUM, null, "Wartung", null, List.of(), JETZT);
+            .geaendert(ANGEBOTSDATUM, null, null, "Wartung", null, List.of(), JETZT);
 
     // Then
     assertThat(geaendert)
@@ -514,7 +514,7 @@ class AngebotTest {
     // When
     final Angebot geaendert =
         angebot(status)
-            .geaendert(ANGEBOTSDATUM, 9L, "Wartung", "Betreuung", List.of(PAUSCHALE), JETZT);
+            .geaendert(ANGEBOTSDATUM, null, 9L, "Wartung", "Betreuung", List.of(PAUSCHALE), JETZT);
 
     // Then
     assertThat(geaendert.intern()).isEqualTo(status.intern());
@@ -647,7 +647,7 @@ class AngebotTest {
     // When
     final Angebot geaendert =
         angebot(Angebotsstatus.ANGELEGT)
-            .geaendert(ANGEBOTSDATUM, 9L, "Wartung", "Betreuung", List.of(PAUSCHALE), JETZT);
+            .geaendert(ANGEBOTSDATUM, null, 9L, "Wartung", "Betreuung", List.of(PAUSCHALE), JETZT);
 
     // Then
     assertThat(geaendert.titel()).isEqualTo("Wartung");
@@ -658,7 +658,7 @@ class AngebotTest {
     // When — #314, Kriterium 4: ein Angebot von vor dem Titel bekommt ihn beim Aendern.
     final Angebot geaendert =
         mitTitel(null)
-            .geaendert(ANGEBOTSDATUM, 9L, "Wartung", "Betreuung", List.of(PAUSCHALE), JETZT);
+            .geaendert(ANGEBOTSDATUM, null, 9L, "Wartung", "Betreuung", List.of(PAUSCHALE), JETZT);
 
     // Then
     assertThat(geaendert.titel()).isEqualTo("Wartung");
@@ -669,7 +669,7 @@ class AngebotTest {
     // When — getrimmt und geprueft wird im Konstruktor (E1).
     final Angebot geaendert =
         angebot(Angebotsstatus.ANGELEGT)
-            .geaendert(ANGEBOTSDATUM, 9L, "  Wartung  ", null, List.of(), JETZT);
+            .geaendert(ANGEBOTSDATUM, null, 9L, "  Wartung  ", null, List.of(), JETZT);
 
     // Then
     assertThat(geaendert.titel()).isEqualTo("Wartung");
@@ -681,7 +681,7 @@ class AngebotTest {
     assertThatThrownBy(
             () ->
                 angebot(Angebotsstatus.ANGELEGT)
-                    .geaendert(ANGEBOTSDATUM, 9L, "   ", null, List.of(), JETZT))
+                    .geaendert(ANGEBOTSDATUM, null, 9L, "   ", null, List.of(), JETZT))
         .isInstanceOf(IllegalArgumentException.class);
   }
 
@@ -877,10 +877,152 @@ class AngebotTest {
 
     // When
     final Angebot geaendert =
-        angebot.geaendert(ANGEBOTSDATUM, 9L, "Wartung", null, List.of(), JETZT);
+        angebot.geaendert(ANGEBOTSDATUM, null, 9L, "Wartung", null, List.of(), JETZT);
 
     // Then
     assertThat(geaendert.storniert()).isTrue();
     assertThat(geaendert.stornoGrund()).isEqualTo("Auftrag zurueckgezogen");
+  }
+
+  /*
+   * Das Angebot aus angebot(status) mit Angebotsnummer und „Gueltig bis" — ueber den vollen
+   * Konstruktor, den der Bestand beim Lesen nimmt (Plan #578, E2).
+   */
+  private static Angebot mitDokumentangaben(
+      final Angebotsstatus status,
+      final @Nullable String angebotsnummer,
+      final @Nullable LocalDate gueltigBis) {
+    final Angebot angebot = aufStand(status);
+    return new Angebot(
+        angebot.id(),
+        angebot.firmaId(),
+        angebot.ansprechpartnerId(),
+        angebot.intern(),
+        angebot.status(),
+        angebot.storniert(),
+        angebot.stornoGrund(),
+        angebot.angebotDatum(),
+        angebotsnummer,
+        gueltigBis,
+        angebot.titel(),
+        angebot.beschreibung(),
+        angebot.positionen(),
+        angebot.createdAt(),
+        angebot.updatedAt(),
+        angebot.version(),
+        angebot.geaendertVon());
+  }
+
+  @Test
+  void konstruktor_givenGueltigBisVorDemAngebotsdatum_thenIllegalArgumentException() {
+    // When / Then — Plan #578, E16: Das Fachobjekt haelt die Regel selbst, damit kein Weg an ihr
+    // vorbeifuehrt; die Datenbank haelt sie als CHECK angebot_gueltig_bis.
+    assertThatThrownBy(
+            () -> mitDokumentangaben(Angebotsstatus.ANGELEGT, null, ANGEBOTSDATUM.minusDays(1)))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("2026-09-19")
+        .hasMessageContaining("2026-09-20");
+  }
+
+  @Test
+  void konstruktor_givenGueltigBisAmAngebotsdatum_thenAllowed() {
+    // When — derselbe Tag liegt nicht vor dem Angebotsdatum (#504, Kriterium 9).
+    final Angebot angebot = mitDokumentangaben(Angebotsstatus.ANGELEGT, null, ANGEBOTSDATUM);
+
+    // Then
+    assertThat(angebot.gueltigBis()).isEqualTo(ANGEBOTSDATUM);
+  }
+
+  @Test
+  void konstruktor_givenGueltigBisNachDemAngebotsdatumUndEineNummer_thenKeepsBoth() {
+    // When
+    final Angebot angebot =
+        mitDokumentangaben(Angebotsstatus.ABGEGEBEN, "AN-2026-0001", ANGEBOTSDATUM.plusDays(30));
+
+    // Then
+    assertThat(angebot.angebotsnummer()).isEqualTo("AN-2026-0001");
+    assertThat(angebot.gueltigBis()).isEqualTo(LocalDate.of(2026, 10, 20));
+  }
+
+  @Test
+  void konstruktorInBisherigerForm_thenHasNeitherNummerNorGueltigBis() {
+    // When — E2: Der Konstruktor in bisheriger Form bleibt fuer seine Aufrufer.
+    final Angebot angebot = angebot(Angebotsstatus.ANGELEGT);
+
+    // Then
+    assertThat(angebot.angebotsnummer()).isNull();
+    assertThat(angebot.gueltigBis()).isNull();
+  }
+
+  @Test
+  void geaendert_thenTakesGueltigBisAndKeepsTheNummer() {
+    // Given — ein Angebot mit Nummer und „Gueltig bis"
+    final Angebot angebot =
+        mitDokumentangaben(Angebotsstatus.ANGELEGT, "AN-2026-0001", ANGEBOTSDATUM.plusDays(10));
+
+    // When — das Datum wird geaendert und „Gueltig bis" auf einen anderen Tag gelegt
+    final LocalDate neuesDatum = ANGEBOTSDATUM.plusDays(2);
+    final Angebot geaendert =
+        angebot.geaendert(
+            neuesDatum, neuesDatum.plusDays(14), 8L, "Wartung", null, List.of(), JETZT);
+
+    // Then — die Nummer schreibt der Aenderungsweg nicht (E3)
+    assertThat(geaendert.gueltigBis()).isEqualTo(LocalDate.of(2026, 10, 6));
+    assertThat(geaendert.angebotsnummer()).isEqualTo("AN-2026-0001");
+  }
+
+  @Test
+  void geaendert_givenNoGueltigBis_thenClearsIt() {
+    // Given
+    final Angebot angebot =
+        mitDokumentangaben(Angebotsstatus.ANGELEGT, null, ANGEBOTSDATUM.plusDays(10));
+
+    // When — #504, Kriterium 9: das Datum laesst sich wieder leeren
+    final Angebot geaendert =
+        angebot.geaendert(ANGEBOTSDATUM, null, 8L, "Wartung", null, List.of(), JETZT);
+
+    // Then
+    assertThat(geaendert.gueltigBis()).isNull();
+  }
+
+  @Test
+  void geaendert_givenANewAngebotsdatumAfterGueltigBis_thenIllegalArgumentException() {
+    // Given — E16: Die Regel gilt auch, wenn nur das Angebotsdatum geaendert wird.
+    final LocalDate gueltigBis = ANGEBOTSDATUM.plusDays(1);
+    final Angebot angebot = mitDokumentangaben(Angebotsstatus.ANGELEGT, null, gueltigBis);
+
+    // When / Then
+    assertThatThrownBy(
+            () ->
+                angebot.geaendert(
+                    gueltigBis.plusDays(1), gueltigBis, 8L, "Wartung", null, List.of(), JETZT))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void jederUebergangOhneAenderung_thenKeepsNummerAndGueltigBis() {
+    // Given — Status, Art, Storno und Urheber lassen beide Angaben unberuehrt (Plan #578, E2).
+    final Angebot angebot =
+        mitDokumentangaben(Angebotsstatus.ABGEGEBEN, "AN-2026-0007", ANGEBOTSDATUM.plusDays(30));
+
+    // When
+    final List<Angebot> uebergaenge =
+        List.of(
+            angebot.statusWeiter(JETZT),
+            angebot.statusZurueck(JETZT),
+            angebot.abgerechnet(JETZT),
+            angebot.abgerechnet(JETZT).wiederOffen(JETZT),
+            angebot.umgestellt(true, JETZT),
+            angebot.storniert("Kunde abgesprungen", JETZT),
+            angebot.storniert(null, JETZT).stornoZurueckgenommen(JETZT),
+            angebot.durch(31L));
+
+    // Then
+    assertThat(uebergaenge)
+        .allSatisfy(
+            uebergang -> {
+              assertThat(uebergang.angebotsnummer()).isEqualTo("AN-2026-0007");
+              assertThat(uebergang.gueltigBis()).isEqualTo(LocalDate.of(2026, 10, 20));
+            });
   }
 }

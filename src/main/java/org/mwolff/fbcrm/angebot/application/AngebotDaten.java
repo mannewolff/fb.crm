@@ -20,6 +20,8 @@ import org.jspecify.annotations.Nullable;
  * der Art haengt (E7). Vollstaendig macht sie {@link AngebotAendernUseCase}.
  *
  * @param angebotDatum Datum des Angebots
+ * @param gueltigBis bis wann das Angebot gilt, oder {@code null}; nie vor dem Angebotsdatum (Plan
+ *     #578, E16)
  * @param ansprechpartnerId Kennung des Ansprechpartners bei der Firma, oder {@code null}
  * @param titel die einzeilige Benennung des Angebots; der Aenderungsweg traegt immer einen (Issue
  *     #317)
@@ -32,6 +34,7 @@ import org.jspecify.annotations.Nullable;
  */
 public record AngebotDaten(
     LocalDate angebotDatum,
+    @Nullable LocalDate gueltigBis,
     @Nullable Long ansprechpartnerId,
     String titel,
     @Nullable String beschreibung,
@@ -43,5 +46,14 @@ public record AngebotDaten(
   /** Nimmt die Positionen als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public AngebotDaten {
     positionen = List.copyOf(positionen);
+  }
+
+  /**
+   * Ob „Gueltig bis" vor dem Angebotsdatum dieser Einreichung liegt (Plan #578, E16).
+   *
+   * <p>Derselbe Tag liegt nicht davor; ohne „Gueltig bis" ist die Antwort {@code false}.
+   */
+  public boolean gueltigBisVorAngebotsdatum() {
+    return gueltigBis != null && gueltigBis.isBefore(angebotDatum);
   }
 }

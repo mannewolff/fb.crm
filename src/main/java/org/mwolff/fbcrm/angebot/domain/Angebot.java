@@ -14,9 +14,14 @@ import org.mwolff.fbcrm.common.Identifiable;
  * Ein Angebot — die Mappe zu einem Angebot, das ausserhalb des Tools entsteht (Issue #127).
  *
  * <p>Es haelt fest, fuer welche Firma, mit welchem Ansprechpartner, was genau (Beschreibung und
- * Positionen) und wie weit es gediehen ist ({@link Angebotsstatus}). Es ist kein Beleg: keine
- * Nummer, kein Dokument, keine Gueltigkeit. In jedem Status laesst es sich aendern; nur die Firma
- * bleibt die, bei der es angelegt wurde.
+ * Positionen) und wie weit es gediehen ist ({@link Angebotsstatus}). In jedem Status laesst es sich
+ * aendern; nur die Firma bleibt die, bei der es angelegt wurde.
+ *
+ * <p><b>Angebotsnummer und „Gueltig bis"</b> (Plan #578, E2, E3, E16): Beide sind freiwillig. Die
+ * Nummer entsteht beim ersten Erzeugen eines Angebotsdokuments und bleibt; kein Uebergang dieses
+ * Objekts setzt oder aendert sie, geschrieben wird sie allein ueber {@code
+ * AngebotRepository.vergibNummer}. „Gueltig bis" aendert nur {@link #geaendert} und liegt nie vor
+ * dem Angebotsdatum.
  *
  * <p><b>Zwei Arten, eine Mappe</b> (Issue #226, Kriterium 1 von #207): Dasselbe Objekt haelt auch
  * die eigene interne Arbeit fest. Das Kennzeichen {@link #intern} sagt, welche von beiden, und es
@@ -52,6 +57,9 @@ import org.mwolff.fbcrm.common.Identifiable;
  * @param stornoGrund warum storniert wurde, hoechstens 2000 Zeichen und ohne Leerraum am Rand, oder
  *     {@code null} fuer ein Storno ohne Grund und fuer jedes nicht stornierte Angebot (E4)
  * @param angebotDatum Datum des Angebots; beim Anlegen der Tag der Anlage, danach aenderbar
+ * @param angebotsnummer die Angebotsnummer, oder {@code null}, solange kein Angebotsdokument
+ *     erzeugt wurde (Plan #578, E2); der Aenderungsweg schreibt sie nie (E3)
+ * @param gueltigBis bis wann das Angebot gilt, oder {@code null}; nie vor dem Angebotsdatum (E16)
  * @param titel die einzeilige Benennung des Angebots, hoechstens 200 Zeichen und ohne Leerraum am
  *     Rand, oder {@code null} fuer ein Angebot von vor Issue #316
  * @param beschreibung der Text des Angebots, oder {@code null}
@@ -72,6 +80,8 @@ public record Angebot(
     boolean storniert,
     @Nullable String stornoGrund,
     LocalDate angebotDatum,
+    @Nullable String angebotsnummer,
+    @Nullable LocalDate gueltigBis,
     @Nullable String titel,
     @Nullable String beschreibung,
     List<Angebotsposition> positionen,
@@ -111,9 +121,13 @@ public record Angebot(
    * und hoechstens 2000 Zeichen lang. Die Datenbank haelt dieselben Zusagen als die vier CHECKs aus
    * {@code V25__angebot_storno.sql}.
    *
+   * <p><b>„Gueltig bis" liegt nicht vor dem Angebotsdatum</b> (Plan #578, E16); derselbe Tag ist
+   * erlaubt. Die Datenbank haelt dieselbe Zusage als CHECK {@code angebot_gueltig_bis}.
+   *
    * @throws IllegalArgumentException wenn Kennzeichen und Status nicht zueinander passen, der Titel
    *     leer oder laenger als 200 Zeichen ist, das Storno nicht zum Status oder der Grund nicht zum
-   *     Storno passt oder der Grund leer oder laenger als 2000 Zeichen ist
+   *     Storno passt, der Grund leer oder laenger als 2000 Zeichen ist oder „Gueltig bis" vor dem
+   *     Angebotsdatum liegt
    */
   public Angebot {
     if (intern != status.intern()) {
@@ -131,7 +145,61 @@ public record Angebot(
       throw new IllegalArgumentException("Aus dem Status " + status + " wird nicht storniert");
     }
     stornoGrund = gepruefterStornoGrund(storniert, stornoGrund);
+    if (gueltigBis != null && gueltigBis.isBefore(angebotDatum)) {
+      throw new IllegalArgumentException(
+          "Gueltig bis " + gueltigBis + " liegt vor dem Angebotsdatum " + angebotDatum);
+    }
     positionen = List.copyOf(positionen);
+  }
+
+  /**
+   * Ein Angebot ohne Angebotsnummer und ohne „Gueltig bis" — der Konstruktor in der Form von vor
+   * Plan #578 (E2).
+   *
+   * <p>Er bleibt fuer die Aufrufer, die beide Angaben nicht kennen: das Anlegen eines frischen
+   * Angebots und die Testdoppel der anderen Module.
+   *
+   * @throws IllegalArgumentException aus denselben Gruenden wie der kompakte Konstruktor
+   */
+  /*
+   * Fuenfzehn Parameter, weil das Angebot ohne die beiden Angaben fuenfzehn Komponenten traegt; der
+   * Konstruktor erspart jeder Stelle, die sie nicht kennt, die zwei leeren Angaben (Plan #578, E2).
+   */
+  @SuppressWarnings("PMD.ExcessiveParameterList")
+  public Angebot(
+      final @Nullable Long id,
+      final long firmaId,
+      final @Nullable Long ansprechpartnerId,
+      final boolean intern,
+      final Angebotsstatus status,
+      final boolean storniert,
+      final @Nullable String stornoGrund,
+      final LocalDate angebotDatum,
+      final @Nullable String titel,
+      final @Nullable String beschreibung,
+      final List<Angebotsposition> positionen,
+      final Instant createdAt,
+      final Instant updatedAt,
+      final long version,
+      final @Nullable Long geaendertVon) {
+    this(
+        id,
+        firmaId,
+        ansprechpartnerId,
+        intern,
+        status,
+        storniert,
+        stornoGrund,
+        angebotDatum,
+        null,
+        null,
+        titel,
+        beschreibung,
+        positionen,
+        createdAt,
+        updatedAt,
+        version,
+        geaendertVon);
   }
 
   /*
@@ -173,9 +241,11 @@ public record Angebot(
    * Das Angebot mit neuen Angaben — in jedem Status (Kriterium 5).
    *
    * <p>Der Titel kommt auf diesem Weg immer mit (Issue #317); getrimmt und geprueft wird er im
-   * Konstruktor (E1).
+   * Konstruktor (E1). Ebenso „Gueltig bis" (Plan #578, E16): {@code null} leert es, und ob es vor
+   * dem Datum liegt, prueft der Konstruktor. Die Angebotsnummer bleibt, wie sie ist (E3).
    *
    * @param neuesDatum Datum des Angebots
+   * @param neuesGueltigBis bis wann das Angebot gilt, oder {@code null}
    * @param neuerAnsprechpartnerId Kennung des Ansprechpartners, oder {@code null}
    * @param neuerTitel die einzeilige Benennung des Angebots
    * @param neueBeschreibung Text des Angebots, oder {@code null}
@@ -184,6 +254,7 @@ public record Angebot(
    */
   public Angebot geaendert(
       final LocalDate neuesDatum,
+      final @Nullable LocalDate neuesGueltigBis,
       final @Nullable Long neuerAnsprechpartnerId,
       final String neuerTitel,
       final @Nullable String neueBeschreibung,
@@ -198,6 +269,8 @@ public record Angebot(
         storniert,
         stornoGrund,
         neuesDatum,
+        angebotsnummer,
+        neuesGueltigBis,
         neuerTitel,
         neueBeschreibung,
         neuePositionen,
@@ -226,6 +299,8 @@ public record Angebot(
         storniert,
         stornoGrund,
         angebotDatum,
+        angebotsnummer,
+        gueltigBis,
         titel,
         beschreibung,
         positionen,
@@ -323,6 +398,8 @@ public record Angebot(
         storniert,
         stornoGrund,
         angebotDatum,
+        angebotsnummer,
+        gueltigBis,
         titel,
         beschreibung,
         positionen,
@@ -386,6 +463,8 @@ public record Angebot(
         neuStorniert,
         grund,
         angebotDatum,
+        angebotsnummer,
+        gueltigBis,
         titel,
         beschreibung,
         positionen,
@@ -405,6 +484,8 @@ public record Angebot(
         storniert,
         stornoGrund,
         angebotDatum,
+        angebotsnummer,
+        gueltigBis,
         titel,
         beschreibung,
         positionen,

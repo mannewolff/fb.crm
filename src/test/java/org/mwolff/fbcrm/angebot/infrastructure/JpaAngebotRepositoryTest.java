@@ -9,6 +9,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jakarta.persistence.Column;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -30,6 +31,7 @@ import org.mwolff.fbcrm.angebot.domain.Angebotsposition;
 import org.mwolff.fbcrm.angebot.domain.Angebotsstatus;
 import org.mwolff.fbcrm.common.Abrechnungsmodus;
 import org.mwolff.fbcrm.common.Einheit;
+import org.springframework.data.jpa.repository.Query;
 
 /**
  * Die Uebersetzung zwischen Angebot und Zeilen — in beide Richtungen.
@@ -53,6 +55,12 @@ class JpaAngebotRepositoryTest {
   private static final Instant GEAENDERT = Instant.parse("2026-09-27T10:30:00Z");
   private static final String TITEL = "Website-Relaunch";
   private static final String BESCHREIBUNG = "Neugestaltung der Website";
+
+  /** Eine vergebene Angebotsnummer (Plan #578, E2). */
+  private static final String NUMMER = "AN-2026-0001";
+
+  /** Ein „Gueltig bis" dreissig Tage nach dem Angebotsdatum. */
+  private static final LocalDate GUELTIG_BIS = ANGEBOTSDATUM.plusDays(30);
 
   /**
    * Das Leistungsjahr der ersten Position — bewusst nicht das Jahr des Angebotsdatums: Die Spalte
@@ -987,5 +995,164 @@ class JpaAngebotRepositoryTest {
               assertThat(angebot.storniert()).isFalse();
               assertThat(angebot.stornoGrund()).isNull();
             });
+  }
+
+  /*
+   * Dasselbe Angebot mit Angebotsnummer und „Gueltig bis" (Plan #578, E2) — ueber den vollen
+   * Konstruktor, den der Bestand beim Lesen nimmt.
+   */
+  private static Angebot mitDokumentangaben(
+      final Angebot angebot, final @Nullable String nummer, final @Nullable LocalDate gueltigBis) {
+    return new Angebot(
+        angebot.id(),
+        angebot.firmaId(),
+        angebot.ansprechpartnerId(),
+        angebot.intern(),
+        angebot.status(),
+        angebot.storniert(),
+        angebot.stornoGrund(),
+        angebot.angebotDatum(),
+        nummer,
+        gueltigBis,
+        angebot.titel(),
+        angebot.beschreibung(),
+        angebot.positionen(),
+        angebot.createdAt(),
+        angebot.updatedAt(),
+        angebot.version(),
+        angebot.geaendertVon());
+  }
+
+  @Test
+  void nummer_isMappedReadOnly() throws NoSuchFieldException {
+    // When — Plan #578, E3: Die Spalte steht ausserhalb des Schutzes aus #411. Weder das Anlegen
+    // noch das Speichern der Maske schreibt sie; das tut allein vergibNummer.
+    final Column spalte =
+        AngebotEntity.class.getDeclaredField("nummer").getAnnotation(Column.class);
+
+    // Then
+    assertThat(spalte)
+        .satisfies(
+            s -> assertThat(s.name()).isEqualTo("nummer"),
+            s -> assertThat(s.insertable()).isFalse(),
+            s -> assertThat(s.updatable()).isFalse());
+  }
+
+  @Test
+  void vergibNummer_thenWritesOnlyTheNummerWithoutChangingTheStand() throws NoSuchMethodException {
+    // Given — E3: ein natives UPDATE allein auf die Nummer, ohne version, updated_at und
+    // geaendert_von; die offene Maske eines anderen bleibt damit speicherbar (#504, Kriterium 19).
+    when(angebote.vergibNummer(11L, NUMMER)).thenReturn(1);
+
+    // When
+    final boolean vergeben = repository.vergibNummer(11L, NUMMER);
+
+    // Then — die Nummer steht, und die Zeile wurde nicht als Ganzes geschrieben.
+    assertThat(vergeben).isTrue();
+    verify(angebote).vergibNummer(11L, NUMMER);
+    verify(angebote, never()).saveAndFlush(any());
+    final Query abfrage =
+        SpringDataAngebotRepository.class
+            .getDeclaredMethod("vergibNummer", long.class, String.class)
+            .getAnnotation(Query.class);
+    assertThat(abfrage.nativeQuery()).isTrue();
+    assertThat(abfrage.value())
+        .containsIgnoringWhitespaces("UPDATE angebot SET nummer = :nummer")
+        .containsIgnoringWhitespaces("WHERE id = :id AND nummer IS NULL")
+        .doesNotContainIgnoringCase("version")
+        .doesNotContainIgnoringCase("updated_at")
+        .doesNotContainIgnoringCase("geaendert_von");
+  }
+
+  @Test
+  void vergibNummer_givenTheAngebotAlreadyCarriesANummer_thenNoEffect() {
+    // Given — die Bedingung „nummer IS NULL" trifft keine Zeile: Ein Angebot behaelt seine Nummer
+    // (#504, Kriterium 6).
+    when(angebote.vergibNummer(11L, "AN-2026-0002")).thenReturn(0);
+
+    // When / Then
+    assertThat(repository.vergibNummer(11L, "AN-2026-0002")).isFalse();
+    verify(angebote, never()).saveAndFlush(any());
+  }
+
+  @Test
+  void save_afterVergibNummer_thenTheReturnedAngebotCarriesTheNummerAndTheColumnIsNotWritten() {
+    // Given — E3: Das Angebot traegt die vergebene Nummer, die Maske speichert danach eine
+    // Aenderung. Die Zeile antwortet, wie saveAndFlush sie zurueckgibt.
+    when(angebote.vergibNummer(11L, NUMMER)).thenReturn(1);
+    repository.vergibNummer(11L, NUMMER);
+    when(angebote.saveAndFlush(any(AngebotEntity.class)))
+        .thenAnswer(aufruf -> aufruf.getArgument(0));
+    when(positionen.findByAngebot(11L)).thenReturn(List.of());
+    when(positionen.saveAll(any())).thenAnswer(aufruf -> aufruf.getArgument(0));
+    final Angebot geaendert =
+        mitDokumentangaben(angebot(List.of(KONZEPTION)), NUMMER, null)
+            .geaendert(
+                ANGEBOTSDATUM, null, 8L, "Neuer Titel", null, List.of(KONZEPTION), GEAENDERT);
+
+    // When
+    final Angebot gespeichert = repository.save(geaendert);
+
+    // Then — die Antwort traegt die Nummer, und geschrieben wurde sie nur ueber vergibNummer: Die
+    // Spalte der Zeile ist nur lesend abgebildet (siehe nummer_isMappedReadOnly).
+    assertThat(gespeichert.angebotsnummer()).isEqualTo(NUMMER);
+    assertThat(gespeichert.titel()).isEqualTo("Neuer Titel");
+    verify(angebote).saveAndFlush(gespeicherte.capture());
+    assertThat(gespeicherte.getValue().getNummer()).isEqualTo(NUMMER);
+    verify(angebote).vergibNummer(11L, NUMMER);
+  }
+
+  @Test
+  void save_thenWritesGueltigBisAndReadsItBack() {
+    // Given — E2: „Gueltig bis" ist eine gewoehnliche Spalte.
+    when(angebote.saveAndFlush(any(AngebotEntity.class)))
+        .thenAnswer(aufruf -> aufruf.getArgument(0));
+    when(positionen.findByAngebot(11L)).thenReturn(List.of());
+    when(positionen.saveAll(any())).thenAnswer(aufruf -> aufruf.getArgument(0));
+
+    // When
+    final Angebot gespeichert =
+        repository.save(mitDokumentangaben(angebot(List.of()), null, GUELTIG_BIS));
+
+    // Then
+    verify(angebote).saveAndFlush(gespeicherte.capture());
+    assertThat(gespeicherte.getValue().getGueltigBis()).isEqualTo(GUELTIG_BIS);
+    assertThat(gespeichert.gueltigBis()).isEqualTo(GUELTIG_BIS);
+    assertThat(gespeichert.angebotsnummer()).isNull();
+  }
+
+  @Test
+  void findById_thenTranslatesNummerAndGueltigBisBack() {
+    // Given
+    when(angebote.findById(11L))
+        .thenReturn(
+            Optional.of(
+                AngebotEntity.aus(mitDokumentangaben(angebot(List.of()), NUMMER, GUELTIG_BIS))));
+    when(positionen.findByAngebot(11L)).thenReturn(List.of());
+
+    // When / Then
+    assertThat(repository.findById(11L))
+        .hasValueSatisfying(
+            angebot -> {
+              assertThat(angebot.angebotsnummer()).isEqualTo(NUMMER);
+              assertThat(angebot.gueltigBis()).isEqualTo(GUELTIG_BIS);
+            });
+  }
+
+  @Test
+  void nummerVergeben_thenAsksRegardlessOfUpperAndLowerCase() throws NoSuchMethodException {
+    // Given — wie bei der Rechnungsnummer sind „AN-1" und „an-1" dieselbe Nummer (E2); der
+    // Vergleich laeuft ueber lower(nummer) wie der Index angebot_nummer_lower_key.
+    when(angebote.nummerVergeben("an-2026-0001")).thenReturn(true);
+    when(angebote.nummerVergeben("AN-2026-0099")).thenReturn(false);
+
+    // When / Then
+    assertThat(repository.nummerVergeben("an-2026-0001")).isTrue();
+    assertThat(repository.nummerVergeben("AN-2026-0099")).isFalse();
+    final Query abfrage =
+        SpringDataAngebotRepository.class
+            .getDeclaredMethod("nummerVergeben", String.class)
+            .getAnnotation(Query.class);
+    assertThat(abfrage.value()).containsIgnoringWhitespaces("lower(a.nummer) = lower(:nummer)");
   }
 }

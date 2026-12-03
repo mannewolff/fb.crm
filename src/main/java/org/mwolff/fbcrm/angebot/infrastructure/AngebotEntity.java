@@ -35,6 +35,15 @@ import org.mwolff.fbcrm.common.infrastructure.GefuehrteZeile;
  * <p>{@code storniert} und {@code storno_grund} stehen ebenso neben dem Status und nicht in ihm
  * (Issue #333, Plan #332 E1): Der Status behaelt den Wert, aus dem storniert wurde. Die Zusagen
  * dazu halten die vier CHECKs aus {@code V25__angebot_storno.sql}.
+ *
+ * <p><b>Die Angebotsnummer ist nur lesend abgebildet</b> (Plan #578, E3; {@code
+ * V45__angebotsdokument.sql}): {@code insertable = false, updatable = false}. Geschrieben wird sie
+ * allein ueber {@link SpringDataAngebotRepository#vergibNummer(long, String)}, ohne den Stand der
+ * Zeile zu beruehren — so weist das Vergeben die offene Maske eines anderen nicht ab, und das
+ * Speichern der Maske ueberschreibt keine inzwischen vergebene Nummer (#504, Kriterium 19). {@link
+ * #aus(Angebot)} uebernimmt die Nummer trotzdem aus dem Fachobjekt: Die Antwort von {@code save}
+ * traegt sie dann, ohne dass die Spalte geschrieben wird. {@code gueltig_bis} ist eine gewoehnliche
+ * Spalte; den CHECK gegen das Angebotsdatum haelt die Migration.
  */
 @Entity
 @Table(name = "angebot")
@@ -65,6 +74,12 @@ class AngebotEntity extends GefuehrteZeile {
 
   @Column(name = "angebot_datum", nullable = false)
   private LocalDate angebotDatum;
+
+  @Column(name = "nummer", length = 50, insertable = false, updatable = false)
+  private @Nullable String nummer;
+
+  @Column(name = "gueltig_bis")
+  private @Nullable LocalDate gueltigBis;
 
   @Column(name = "titel", length = 200)
   private @Nullable String titel;
@@ -108,6 +123,8 @@ class AngebotEntity extends GefuehrteZeile {
     this.storniert = angebot.storniert();
     this.stornoGrund = angebot.stornoGrund();
     this.angebotDatum = angebot.angebotDatum();
+    this.nummer = angebot.angebotsnummer();
+    this.gueltigBis = angebot.gueltigBis();
     this.titel = angebot.titel();
     this.beschreibung = angebot.beschreibung();
   }
@@ -142,6 +159,14 @@ class AngebotEntity extends GefuehrteZeile {
 
   LocalDate getAngebotDatum() {
     return angebotDatum;
+  }
+
+  @Nullable String getNummer() {
+    return nummer;
+  }
+
+  @Nullable LocalDate getGueltigBis() {
+    return gueltigBis;
   }
 
   @Nullable String getTitel() {

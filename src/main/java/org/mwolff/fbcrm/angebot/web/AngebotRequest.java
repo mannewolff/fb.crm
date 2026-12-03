@@ -29,7 +29,12 @@ import org.mwolff.fbcrm.angebot.application.AngebotDaten;
  * und 3). Gemessen wird der eingereichte Text, nicht der getrimmte — die Maske sendet ihn getrimmt,
  * und so messen Maske, Anfrage und Spalte denselben Text (Plan #315, E7).
  *
+ * <p>{@code gueltigBis} darf fehlen (Plan #578, E16); ob es vor dem Angebotsdatum liegt, prueft der
+ * Anwendungsfall und meldet es am Feld {@code gueltigBis}. Das Feld steht nur hier und nicht in
+ * {@link AngebotAnlegenRequest}: Ein frisches Angebot hat kein „Gueltig bis".
+ *
  * @param angebotDatum Datum des Angebots
+ * @param gueltigBis bis wann das Angebot gilt, oder {@code null}
  * @param titel die einzeilige Benennung des Angebots, hoechstens 200 Zeichen
  * @param ansprechpartnerId Kennung des Ansprechpartners bei der Firma, oder {@code null}
  * @param beschreibung der Text des Angebots, oder {@code null}
@@ -38,6 +43,7 @@ import org.mwolff.fbcrm.angebot.application.AngebotDaten;
  */
 public record AngebotRequest(
     @NotNull LocalDate angebotDatum,
+    @Nullable LocalDate gueltigBis,
     @NotBlank @Size(max = 200) String titel,
     @Nullable Long ansprechpartnerId,
     @Nullable String beschreibung,
@@ -53,6 +59,7 @@ public record AngebotRequest(
   AngebotDaten daten(final long version, final long konto) {
     return new AngebotDaten(
         angebotDatum,
+        gueltigBis,
         ansprechpartnerId,
         titel,
         beschreibung,

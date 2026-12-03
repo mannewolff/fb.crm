@@ -70,4 +70,26 @@ public interface AngebotRepository {
    * <p>Ein Loeschen gibt es nicht: Ein Angebot, aus dem nichts wird, bleibt liegen (Issue #127).
    */
   Angebot save(Angebot angebot);
+
+  /**
+   * Vergibt dem Angebot seine Angebotsnummer, sofern es noch keine traegt (Plan #578, E3).
+   *
+   * <p>Der einzige Weg, auf dem die Nummer in den Bestand kommt: {@link #save(Angebot)} schreibt
+   * sie nicht. Das Vergeben aendert weder den Stand des Angebots noch Zeitpunkt und Urheber der
+   * letzten Aenderung — eine offene Maske bleibt speicherbar (#504, Kriterium 19).
+   *
+   * @param id Kennung des Angebots
+   * @param nummer die zu vergebende Angebotsnummer
+   * @return {@code true}, wenn die Nummer vergeben wurde; {@code false}, wenn das Angebot schon
+   *     eine traegt — dann bleibt sie (Kriterium 6)
+   */
+  boolean vergibNummer(long id, String nummer);
+
+  /**
+   * Ob ein Angebot diese Angebotsnummer schon traegt, ohne Ruecksicht auf Gross- und
+   * Kleinschreibung (Plan #578, E2).
+   *
+   * @param nummer die zu pruefende Angebotsnummer
+   */
+  boolean nummerVergeben(String nummer);
 }

@@ -25,6 +25,9 @@ import org.mwolff.fbcrm.angebot.domain.Angebotsstatus;
  * @param storniert ob das Angebot storniert ist (Issue #334)
  * @param stornoGrund warum storniert wurde, oder {@code null} — ohne Grund oder ohne Storno
  * @param angebotDatum Datum des Angebots
+ * @param angebotsnummer die Angebotsnummer, oder {@code null}, solange kein Angebotsdokument
+ *     erzeugt wurde (Plan #578, E2)
+ * @param gueltigBis bis wann das Angebot gilt, oder {@code null}
  * @param titel die einzeilige Benennung des Angebots, oder {@code null} fuer ein Angebot von vor
  *     dieser Aenderung (Issue #316)
  * @param beschreibung der Text des Angebots, oder {@code null}
@@ -45,6 +48,8 @@ public record AngebotResponse(
     boolean storniert,
     @Nullable String stornoGrund,
     LocalDate angebotDatum,
+    @Nullable String angebotsnummer,
+    @Nullable LocalDate gueltigBis,
     @Nullable String titel,
     @Nullable String beschreibung,
     List<AngebotPositionResponse> positionen,
@@ -65,6 +70,8 @@ public record AngebotResponse(
         angebot.storniert(),
         angebot.stornoGrund(),
         angebot.angebotDatum(),
+        angebot.angebotsnummer(),
+        angebot.gueltigBis(),
         angebot.titel(),
         angebot.beschreibung(),
         angebot.positionen().stream().map(AngebotPositionResponse::of).toList(),

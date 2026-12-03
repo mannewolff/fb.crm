@@ -6,6 +6,7 @@ import java.util.Optional;
 import org.mwolff.fbcrm.angebot.domain.Angebotsstatus;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -13,7 +14,9 @@ import org.springframework.data.repository.query.Param;
  * Spring-Data-Zugriff auf {@code angebot}.
  *
  * <p>Gelesen wird ein Angebot ueber seine Kennung, ueber seine Firma oder ueber seinen Status,
- * geschrieben als Ganzes.
+ * geschrieben als Ganzes — bis auf die Angebotsnummer, die allein {@link #vergibNummer(long,
+ * String)} schreibt (Plan #578, E3). Jede Abfrage bindet ihre Werte als Parameter und setzt nichts
+ * zusammen (CLAUDE-security.md).
  */
 interface SpringDataAngebotRepository extends JpaRepository<AngebotEntity, Long> {
 
@@ -50,4 +53,39 @@ interface SpringDataAngebotRepository extends JpaRepository<AngebotEntity, Long>
   @Lock(LockModeType.PESSIMISTIC_WRITE)
   @Query("select a from AngebotEntity a where a.id = :id")
   Optional<AngebotEntity> sperreUndLies(@Param("id") long id);
+
+  /**
+   * Vergibt dem Angebot seine Nummer, sofern es noch keine traegt (Plan #578, E3).
+   *
+   * <p>Ein natives {@code UPDATE} allein auf {@code nummer}: {@code version}, {@code updated_at}
+   * und {@code geaendert_von} bleiben, wie sie sind — die Nummer zaehlt nicht zu dem Stand, den der
+   * Schutz aus #411 prueft (#504, Kriterium 19). Die Bedingung {@code nummer IS NULL} haelt, dass
+   * ein Angebot seine Nummer behaelt (Kriterium 6): Traegt es schon eine, aendert der Aufruf
+   * nichts. {@code clearAutomatically}, damit ein spaeteres Lesen im selben Zug die Nummer sieht
+   * und nicht die zuvor geladene Zeile.
+   *
+   * @param id Kennung des Angebots
+   * @param nummer die zu vergebende Angebotsnummer
+   * @return die Zahl der geaenderten Zeilen — 1, wenn die Nummer vergeben wurde, sonst 0
+   */
+  @Modifying(flushAutomatically = true, clearAutomatically = true)
+  @Query(
+      value = "UPDATE angebot SET nummer = :nummer WHERE id = :id AND nummer IS NULL",
+      nativeQuery = true)
+  int vergibNummer(@Param("id") long id, @Param("nummer") String nummer);
+
+  /**
+   * Ob ein Angebot diese Nummer schon traegt (Plan #578, E2).
+   *
+   * <p>Verglichen wird ueber {@code lower(…)} wie im eindeutigen Index {@code
+   * angebot_nummer_lower_key}: „AN-1" und „an-1" sind dieselbe Nummer — wie bei der Rechnung.
+   *
+   * @param nummer die zu pruefende Angebotsnummer
+   */
+  @Query(
+      """
+      select count(a) > 0 from AngebotEntity a
+      where lower(a.nummer) = lower(:nummer)
+      """)
+  boolean nummerVergeben(@Param("nummer") String nummer);
 }

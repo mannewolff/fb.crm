@@ -113,6 +113,9 @@ class AngebotAendernUseCaseTest {
   /** Die Bezeichnung, mit der eine neue Position eingereicht wird. */
   private static final String NEUE_ARBEIT = "Umbau der Ablage";
 
+  /** Das Angebotsdatum aus dem Szenario „Gültig bis vor dem Angebotsdatum" (#504, Kriterium 9). */
+  private static final LocalDate ZWEITER_NOVEMBER = LocalDate.of(2026, 11, 2);
+
   @Mock private AngebotRepository angebote;
   @Mock private AnsprechpartnerRepository personen;
 
@@ -262,7 +265,15 @@ class AngebotAendernUseCaseTest {
       final boolean intern,
       final List<Positionsangabe> positionen) {
     return new AngebotDaten(
-        NEUES_DATUM, ansprechpartnerId, NEUER_TITEL, NEUER_TEXT, intern, positionen, GELESEN, BEN);
+        NEUES_DATUM,
+        null,
+        ansprechpartnerId,
+        NEUER_TITEL,
+        NEUER_TEXT,
+        intern,
+        positionen,
+        GELESEN,
+        BEN);
   }
 
   /** Dieselben Angaben auf einem frei gewaehlten Stand und von einem frei gewaehlten Konto. */
@@ -270,6 +281,7 @@ class AngebotAendernUseCaseTest {
     final AngebotDaten vorlage = daten(null, angaben(Angebotsdoppel.KONZEPTION));
     return new AngebotDaten(
         vorlage.angebotDatum(),
+        vorlage.gueltigBis(),
         vorlage.ansprechpartnerId(),
         vorlage.titel(),
         vorlage.beschreibung(),
@@ -1337,6 +1349,7 @@ class AngebotAendernUseCaseTest {
         new AngebotDaten(
             LocalDate.of(2027, 1, 15),
             null,
+            null,
             NEUER_TITEL,
             NEUER_TEXT,
             false,
@@ -1488,6 +1501,7 @@ class AngebotAendernUseCaseTest {
         new AngebotDaten(
             LocalDate.of(2026, 10, 15),
             null,
+            null,
             "KI-Workshop II",
             NEUER_TEXT,
             false,
@@ -1574,5 +1588,133 @@ class AngebotAendernUseCaseTest {
     assertThat(geaendert.positionen())
         .extracting(Angebotsposition::id, Angebotsposition::leistungsmonat)
         .containsExactly(tuple(Angebotsdoppel.KONZEPTION_ID, Month.FEBRUARY));
+  }
+
+  /*
+   * Das Angebot aus dem Doppel mit Angebotsdatum, Angebotsnummer und „Gueltig bis" (Plan #578, E2)
+   * — ueber den vollen Konstruktor, den der Bestand beim Lesen nimmt.
+   */
+  private static Angebot gespeichert(
+      final LocalDate datum, final @Nullable String nummer, final @Nullable LocalDate gueltigBis) {
+    final Angebot angebot =
+        Angebotsdoppel.angebot(ANGEBOT, Angebotsdoppel.FIRMA, Angebotsstatus.ANGELEGT, datum);
+    return new Angebot(
+        angebot.id(),
+        angebot.firmaId(),
+        angebot.ansprechpartnerId(),
+        angebot.intern(),
+        angebot.status(),
+        angebot.storniert(),
+        angebot.stornoGrund(),
+        angebot.angebotDatum(),
+        nummer,
+        gueltigBis,
+        angebot.titel(),
+        angebot.beschreibung(),
+        angebot.positionen(),
+        angebot.createdAt(),
+        angebot.updatedAt(),
+        angebot.version(),
+        angebot.geaendertVon());
+  }
+
+  /*
+   * Die Angaben der Maske mit Angebotsdatum und „Gueltig bis" — ohne Ansprechpartner, damit die
+   * Wahl hier keine Person nachschlaegt; die Positionen bleiben, wie sie waren.
+   */
+  private static AngebotDaten mitDaten(
+      final LocalDate datum, final @Nullable LocalDate gueltigBis) {
+    return new AngebotDaten(
+        datum,
+        gueltigBis,
+        null,
+        NEUER_TITEL,
+        NEUER_TEXT,
+        false,
+        angaben(Angebotsdoppel.KONZEPTION, Angebotsdoppel.SCHULUNG),
+        GELESEN,
+        BEN);
+  }
+
+  @Test
+  @DisplayName("Szenario: Gültig bis vor dem Angebotsdatum")
+  void gueltigBisVorDemAngebotsdatum() {
+    // Given — ein Angebot hat das Angebotsdatum 02.11.2026
+    angebotIst(gespeichert(ZWEITER_NOVEMBER, null, null));
+
+    // When — in der Maske „Angebot bearbeiten" steht als „Gültig bis" der 01.11.2026
+    final AngebotDaten aenderung = mitDaten(ZWEITER_NOVEMBER, LocalDate.of(2026, 11, 1));
+
+    // Then — nicht gespeichert, und die Meldung steht am Feld „Gültig bis"
+    assertThatThrownBy(() -> useCase.aendere(ANGEBOT, aenderung))
+        .asInstanceOf(InstanceOfAssertFactories.type(GueltigBisVorAngebotsdatum.class))
+        .satisfies(
+            fehler ->
+                assertThat(fehler.felder())
+                    .containsExactly(
+                        entry(
+                            GueltigBisVorAngebotsdatum.FELD,
+                            List.of(GueltigBisVorAngebotsdatum.MELDUNG))));
+    assertThat(GueltigBisVorAngebotsdatum.FELD).isEqualTo("gueltigBis");
+    verify(angebote).findById(ANGEBOT);
+    verifyNoMoreInteractions(angebote);
+  }
+
+  @Test
+  void aendere_givenOnlyTheAngebotsdatumMovesBehindGueltigBis_thenRejectsAndWritesNothing() {
+    // Given — E16: Die Regel gilt auch, wenn nur das Angebotsdatum geaendert wird. „Gueltig bis"
+    // steht unveraendert auf dem 10.11.2026.
+    final LocalDate gueltigBis = LocalDate.of(2026, 11, 10);
+    angebotIst(gespeichert(ZWEITER_NOVEMBER, null, gueltigBis));
+
+    // When / Then
+    assertThatThrownBy(
+            () -> useCase.aendere(ANGEBOT, mitDaten(LocalDate.of(2026, 11, 11), gueltigBis)))
+        .isInstanceOf(GueltigBisVorAngebotsdatum.class);
+    verify(angebote).findById(ANGEBOT);
+    verifyNoMoreInteractions(angebote);
+  }
+
+  @Test
+  void aendere_givenGueltigBisOnTheAngebotsdatum_thenSavesItAndKeepsTheNummer() {
+    // Given — ein Angebot mit vergebener Nummer
+    angebotIst(gespeichert(ZWEITER_NOVEMBER, "AN-2026-0001", null));
+
+    // When — derselbe Tag liegt nicht vor dem Angebotsdatum
+    final Angebot geaendert = aendere(mitDaten(ZWEITER_NOVEMBER, ZWEITER_NOVEMBER));
+
+    // Then — „Gueltig bis" steht, die Nummer bleibt (E3)
+    assertThat(geaendert.gueltigBis()).isEqualTo(ZWEITER_NOVEMBER);
+    assertThat(geaendert.angebotsnummer()).isEqualTo("AN-2026-0001");
+  }
+
+  @Test
+  void aendere_givenNoGueltigBis_thenClearsIt() {
+    // Given — #504, Kriterium 9: „Gueltig bis" laesst sich wieder leeren.
+    angebotIst(gespeichert(ZWEITER_NOVEMBER, null, LocalDate.of(2026, 12, 1)));
+
+    // When
+    final Angebot geaendert = aendere(mitDaten(ZWEITER_NOVEMBER, null));
+
+    // Then
+    assertThat(geaendert.gueltigBis()).isNull();
+  }
+
+  @Test
+  void aendere_givenAStornoedAngebotAndGueltigBisBeforeTheDate_thenTheStornoComesFirst() {
+    // Given — #504, Kriterium 11: Am stornierten Angebot ist „Gueltig bis" gesperrt wie der Titel.
+    angebotIst(gespeichert(ZWEITER_NOVEMBER, null, null).storniert(null, JETZT));
+
+    // When / Then
+    assertThatThrownBy(
+            () -> useCase.aendere(ANGEBOT, mitDaten(ZWEITER_NOVEMBER, LocalDate.of(2026, 11, 1))))
+        .isInstanceOf(AngebotStorniert.class);
+  }
+
+  @Test
+  void gueltigBisVorAngebotsdatum_thenCarriesTheSentenceOfTheMask() {
+    // When / Then — der Satz, den die Maske am Feld zeigt.
+    assertThat(GueltigBisVorAngebotsdatum.MELDUNG)
+        .isEqualTo("„Gültig bis“ darf nicht vor dem Angebotsdatum liegen.");
   }
 }

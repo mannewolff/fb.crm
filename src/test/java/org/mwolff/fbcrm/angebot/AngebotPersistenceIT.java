@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.time.Month;
 import java.time.Year;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
@@ -153,7 +154,7 @@ class AngebotPersistenceIT extends AbstractIntegrationTest {
   private Angebot geschriebenMit(final Angebot angebot, final List<Angebotsposition> positionen) {
     return geschrieben(
         angebot.geaendert(
-            ANGEBOTSDATUM, ansprechpartnerId, TITEL, BESCHREIBUNG, positionen, ANGELEGT));
+            ANGEBOTSDATUM, null, ansprechpartnerId, TITEL, BESCHREIBUNG, positionen, ANGELEGT));
   }
 
   /** Dasselbe Angebot mit einem anderen Titel — {@code null} fuer ein Angebot von vor #316. */
@@ -379,7 +380,8 @@ class AngebotPersistenceIT extends AbstractIntegrationTest {
     // Given — Ansprechpartner und Beschreibung sind optional.
     final Angebot gespeichert =
         geschrieben(
-            angebot(List.of()).geaendert(ANGEBOTSDATUM, null, TITEL, null, List.of(), ANGELEGT));
+            angebot(List.of())
+                .geaendert(ANGEBOTSDATUM, null, null, TITEL, null, List.of(), ANGELEGT));
 
     // Then
     assertThat(gelesen(gespeichert.requireId()))
@@ -632,5 +634,120 @@ class AngebotPersistenceIT extends AbstractIntegrationTest {
               assertThat(angebot.storniert()).isFalse();
               assertThat(angebot.stornoGrund()).isNull();
             });
+  }
+
+  /** Stand, Zeitpunkt und Urheber der Zeile, wie die Datenbank sie fuehrt (Plan #415). */
+  private Map<String, Object> standDerZeile(final long id) {
+    return jdbc.queryForMap(
+        "SELECT version, updated_at, geaendert_von FROM angebot WHERE id = ?", Long.valueOf(id));
+  }
+
+  private @Nullable String nummerDerZeile(final long id) {
+    return jdbc.queryForObject(
+        "SELECT nummer FROM angebot WHERE id = ?", String.class, Long.valueOf(id));
+  }
+
+  private boolean vergeben(final long id, final String nummer) {
+    return Boolean.TRUE.equals(
+        transaktion.execute(status -> Boolean.valueOf(repository.vergibNummer(id, nummer))));
+  }
+
+  private boolean nummerVergeben(final String nummer) {
+    return Boolean.TRUE.equals(
+        transaktion.execute(status -> Boolean.valueOf(repository.nummerVergeben(nummer))));
+  }
+
+  @Test
+  void vergibNummer_thenSetsTheNummerAndLeavesStandZeitpunktAndUrheber() {
+    // Given — Plan #578, E3: Die Nummer zaehlt nicht zum Stand, den der Schutz aus #411 prueft.
+    final long id = geschrieben(angebot(List.of(KONZEPTION))).requireId();
+    final Map<String, Object> vorher = standDerZeile(id);
+
+    // When
+    final boolean vergeben = vergeben(id, "AN-2026-0001");
+
+    // Then
+    assertThat(vergeben).isTrue();
+    assertThat(standDerZeile(id)).isEqualTo(vorher);
+    assertThat(gelesen(id))
+        .hasValueSatisfying(
+            angebot -> assertThat(angebot.angebotsnummer()).isEqualTo("AN-2026-0001"));
+  }
+
+  @Test
+  void vergibNummer_givenTheAngebotAlreadyCarriesANummer_thenItKeepsIt() {
+    // Given — #504, Kriterium 6: Ein Angebot behaelt seine Nummer.
+    final long id = geschrieben(angebot(List.of(KONZEPTION))).requireId();
+    vergeben(id, "AN-2026-0001");
+
+    // When
+    final boolean vergeben = vergeben(id, "AN-2026-0002");
+
+    // Then
+    assertThat(vergeben).isFalse();
+    assertThat(nummerDerZeile(id)).isEqualTo("AN-2026-0001");
+  }
+
+  @Test
+  void save_ofAMaskOpenedBeforeVergibNummer_thenSucceedsAndLeavesTheNummer() {
+    // Given — #504, Kriterium 19: Die Maske wurde vor dem Erzeugen des Dokuments geoeffnet.
+    final Angebot offen = geschrieben(angebot(List.of(KONZEPTION)));
+    final long id = offen.requireId();
+    vergeben(id, "AN-2026-0001");
+
+    // When — das Speichern der Maske wird nicht abgewiesen
+    geschrieben(
+        offen.geaendert(
+            ANGEBOTSDATUM, null, ansprechpartnerId, "Neuer Titel", null, List.of(), ANGELEGT));
+
+    // Then — und laesst die inzwischen vergebene Nummer unberuehrt.
+    assertThat(nummerDerZeile(id)).isEqualTo("AN-2026-0001");
+    assertThat(gelesen(id))
+        .hasValueSatisfying(angebot -> assertThat(angebot.titel()).isEqualTo("Neuer Titel"));
+  }
+
+  @Test
+  void save_afterVergibNummer_thenTheReturnedAngebotCarriesTheNummer() {
+    // Given — E3: das Angebot nach dem Vergeben gelesen und danach geaendert
+    final long id = geschrieben(angebot(List.of(KONZEPTION))).requireId();
+    vergeben(id, "AN-2026-0001");
+    final Angebot gelesen = gelesen(id).orElseThrow();
+
+    // When
+    final Angebot gespeichert =
+        geschrieben(
+            gelesen.geaendert(
+                ANGEBOTSDATUM, null, ansprechpartnerId, "Neuer Titel", null, List.of(), ANGELEGT));
+
+    // Then
+    assertThat(gespeichert.angebotsnummer()).isEqualTo("AN-2026-0001");
+    assertThat(nummerDerZeile(id)).isEqualTo("AN-2026-0001");
+  }
+
+  @Test
+  void nummerVergeben_thenAnswersRegardlessOfUpperAndLowerCase() {
+    // Given
+    final long id = geschrieben(angebot(List.of(KONZEPTION))).requireId();
+    vergeben(id, "AN-2026-0001");
+
+    // When / Then — E2: „AN-1" und „an-1" sind dieselbe Nummer.
+    assertThat(nummerVergeben("an-2026-0001")).isTrue();
+    assertThat(nummerVergeben("AN-2026-0002")).isFalse();
+  }
+
+  @Test
+  void save_withGueltigBis_thenReadsItBack() {
+    // Given
+    final Angebot gespeichert = geschrieben(angebot(List.of(KONZEPTION)));
+    final LocalDate gueltigBis = ANGEBOTSDATUM.plusDays(30);
+
+    // When
+    geschrieben(
+        gespeichert.geaendert(
+            ANGEBOTSDATUM, gueltigBis, ansprechpartnerId, TITEL, null, List.of(), ANGELEGT));
+
+    // Then
+    assertThat(gelesen(gespeichert.requireId()))
+        .hasValueSatisfying(angebot -> assertThat(angebot.gueltigBis()).isEqualTo(gueltigBis));
   }
 }

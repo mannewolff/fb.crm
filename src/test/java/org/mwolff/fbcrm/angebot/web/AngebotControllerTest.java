@@ -42,6 +42,7 @@ import org.mwolff.fbcrm.angebot.application.AngebotStatusUseCase;
 import org.mwolff.fbcrm.angebot.application.AngebotStorniert;
 import org.mwolff.fbcrm.angebot.application.AngebotStornoUseCase;
 import org.mwolff.fbcrm.angebot.application.AnsprechpartnerNichtWaehlbar;
+import org.mwolff.fbcrm.angebot.application.GueltigBisVorAngebotsdatum;
 import org.mwolff.fbcrm.angebot.application.KeinStornoVorhanden;
 import org.mwolff.fbcrm.angebot.application.KennzeichenNichtAenderbar;
 import org.mwolff.fbcrm.angebot.application.Kundenangaben;
@@ -1268,5 +1269,91 @@ class AngebotControllerTest {
         .andExpect(jsonPath("$.status").value("BESTELLT"))
         .andExpect(jsonPath("$.version").value(STAND + 1))
         .andExpect(jsonPath("$.geaendertVon").value(ANGEMELDET));
+  }
+
+  @Test
+  void aendern_withGueltigBis_thenPassesItOnAndTheAnswerCarriesNummerAndGueltigBis()
+      throws Exception {
+    // Given — Plan #578, E16: „Gueltig bis" kommt ueber den Aenderungsweg; die Antwort traegt dazu
+    // die Angebotsnummer (E2).
+    final Angebot angebot = angebot(Angebotsstatus.ABGEGEBEN);
+    when(aendern.aendere(eq(ANGEBOT), daten.capture()))
+        .thenReturn(
+            new Angebot(
+                angebot.id(),
+                angebot.firmaId(),
+                angebot.ansprechpartnerId(),
+                angebot.intern(),
+                angebot.status(),
+                angebot.storniert(),
+                angebot.stornoGrund(),
+                angebot.angebotDatum(),
+                "AN-2026-0001",
+                LocalDate.of(2026, 10, 31),
+                angebot.titel(),
+                angebot.beschreibung(),
+                angebot.positionen(),
+                angebot.createdAt(),
+                angebot.updatedAt(),
+                angebot.version(),
+                angebot.geaendertVon()));
+
+    // When
+    mockMvc
+        .perform(
+            put("/api/angebote/{id}", Long.valueOf(ANGEBOT))
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"titel":"Wartung","angebotDatum":"2026-09-25","gueltigBis":"2026-10-31",
+                     "positionen":[]}
+                    """))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.angebotsnummer").value("AN-2026-0001"))
+        // Das Datum selbst: Der eigenstaendig gebaute MockMvc dieses Tests schreibt LocalDate als
+        // Liste; das Textformat ist Sache der Jackson-Konfiguration von Spring Boot.
+        .andExpect(jsonPath("$.gueltigBis").isNotEmpty());
+
+    // Then
+    assertThat(daten.getValue().gueltigBis()).isEqualTo(LocalDate.of(2026, 10, 31));
+  }
+
+  @Test
+  void aendern_withoutGueltigBis_thenPassesNullAndTheAnswerCarriesNeither() throws Exception {
+    // Given — „Gueltig bis" ist freiwillig, und ein Angebot ohne Dokument hat keine Nummer.
+    aendernAntwortet();
+
+    // When
+    mockMvc
+        .perform(
+            put("/api/angebote/{id}", Long.valueOf(ANGEBOT))
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(RUMPF))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.angebotsnummer").value(nullValue()))
+        .andExpect(jsonPath("$.gueltigBis").value(nullValue()));
+
+    // Then
+    assertThat(daten.getValue().gueltigBis()).isNull();
+  }
+
+  @Test
+  void aendern_withGueltigBisBeforeTheAngebotsdatum_thenAnswers422AtTheFieldGueltigBis()
+      throws Exception {
+    // Given — #504, Kriterium 9: Die Maske sagt am Feld „Gültig bis", warum nicht gespeichert wird.
+    when(aendern.aendere(eq(ANGEBOT), daten.capture())).thenThrow(new GueltigBisVorAngebotsdatum());
+
+    // When / Then
+    mockMvc
+        .perform(
+            put("/api/angebote/{id}", Long.valueOf(ANGEBOT))
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(RUMPF))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(
+            jsonPath("$.fieldErrors.gueltigBis[0]").value(GueltigBisVorAngebotsdatum.MELDUNG));
   }
 }

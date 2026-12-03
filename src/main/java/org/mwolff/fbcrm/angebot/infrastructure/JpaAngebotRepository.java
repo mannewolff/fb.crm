@@ -130,6 +130,16 @@ class JpaAngebotRepository implements AngebotRepository {
     return toDomain(zeile, fortgeschrieben(angebotId, angebot.positionen()));
   }
 
+  @Override
+  public boolean vergibNummer(final long id, final String nummer) {
+    return angebote.vergibNummer(id, nummer) == 1;
+  }
+
+  @Override
+  public boolean nummerVergeben(final String nummer) {
+    return angebote.nummerVergeben(nummer);
+  }
+
   /*
    * Die Positionszeilen des Angebots auf den Stand der eingereichten Liste bringen. Der Platz
    * entsteht aus der Stelle in der Liste (E24); die Reihenfolge der zurueckgegebenen Zeilen ist die
@@ -185,6 +195,8 @@ class JpaAngebotRepository implements AngebotRepository {
         zeile.isStorniert(),
         zeile.getStornoGrund(),
         zeile.getAngebotDatum(),
+        zeile.getNummer(),
+        zeile.getGueltigBis(),
         zeile.getTitel(),
         zeile.getBeschreibung(),
         positionszeilen.stream().map(JpaAngebotRepository::toDomain).toList(),

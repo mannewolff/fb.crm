@@ -1040,6 +1040,7 @@ class AngebotIT extends AbstractIntegrationTest {
     return angebot
         .geaendert(
             angebot.angebotDatum(),
+            angebot.gueltigBis(),
             angebot.ansprechpartnerId(),
             titel,
             angebot.beschreibung(),
