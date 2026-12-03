@@ -4,8 +4,9 @@ import java.time.Instant;
 import org.jspecify.annotations.Nullable;
 
 /**
- * Der Stand einer der beiden Einzelzeilen — Rechnungseinstellungen und Briefbogen —, wie ihn {@code
- * If-Match} vorlegt (#411, Kriterium 4; Plan #415, E1, E11, E14).
+ * Der Stand einer der Einzelzeilen — Rechnungseinstellungen, Briefbogen und seit Plan #578 die
+ * Einstellungen zur Angebotsnummer —, wie ihn {@code If-Match} vorlegt (#411, Kriterium 4; Plan
+ * #415, E1, E11, E14).
  *
  * <p>Getrennt von {@link Rechnungseinstellungen} und {@link Briefbogen}: Beide werden beim Stellen
  * und Drucken gelesen, wie sie im Augenblick sind, und loesen dort keine Abweisung aus (E10). Der

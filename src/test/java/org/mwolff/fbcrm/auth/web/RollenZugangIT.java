@@ -130,6 +130,8 @@ class RollenZugangIT extends AbstractIntegrationTest {
         List.of(
             new Weg(HttpMethod.GET, "/api/rechnung/einstellungen"),
             new Weg(HttpMethod.PUT, "/api/rechnung/einstellungen"),
+            new Weg(HttpMethod.GET, "/api/angebot/einstellungen"),
+            new Weg(HttpMethod.PUT, "/api/angebot/einstellungen"),
             new Weg(HttpMethod.GET, "/api/eigene-angaben"),
             new Weg(HttpMethod.PUT, "/api/eigene-angaben"),
             new Weg(HttpMethod.GET, "/api/briefpapier"),
@@ -196,6 +198,7 @@ class RollenZugangIT extends AbstractIntegrationTest {
     "/api/angebote/1/anlagen/1/inhalt",
     "/api/briefpapier/probedruck",
     "/api/rechnung/einstellungen",
+    "/api/angebot/einstellungen",
     "/api/eigene-angaben",
     "/api/briefpapier"
   })

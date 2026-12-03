@@ -1,8 +1,6 @@
 package org.mwolff.fbcrm.rechnung.application;
 
 import java.time.Clock;
-import java.time.LocalDate;
-import org.mwolff.fbcrm.common.Geschaeftszone;
 import org.mwolff.fbcrm.rechnung.domain.Nummernkreis;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
@@ -25,10 +23,11 @@ import org.springframework.transaction.annotation.Transactional;
  * nicht aus {@code Instant.now()} — sonst waeren sie im Test nicht festzuhalten (CLAUDE-java.md
  * §6.2). Das Jahr rechnet gegen die Geschaeftszone (E12).
  *
- * <p><b>Vor dem Schreiben steht eine Pruefung</b> (#160, Kriterium 19; Plan #169, E16): Ergaebe die
- * eingereichte Nummer mit dem eingereichten Muster eine Rechnungsnummer, die eine Rechnung schon
- * traegt — auch eine nachgetragene (#254, Kriterium 5) —, wird abgewiesen. Ohne sie koennte der
- * Anwender den Zaehler widerspruchsfrei auf eine Zahl setzen, an der das naechste Stellen
+ * <p><b>Vor dem Schreiben steht eine Pruefung</b> (#160, Kriterium 19; Plan #169, E16), seit Plan
+ * #578 (E20) in {@link Nummernvorgabe} mit den Einstellungen zur Angebotsnummer geteilt: Ergaebe
+ * die eingereichte Nummer mit dem eingereichten Muster eine Rechnungsnummer, die eine Rechnung
+ * schon traegt — auch eine nachgetragene (#254, Kriterium 5) —, wird abgewiesen. Ohne sie koennte
+ * der Anwender den Zaehler widerspruchsfrei auf eine Zahl setzen, an der das naechste Stellen
  * unvermeidlich scheitern muesste — und er erfuehre es an einer Maske, an der die Ursache nicht
  * steht.
  *
@@ -76,15 +75,13 @@ public class RechnungseinstellungenPflegenUseCase {
       final long version,
       final long konto) {
     RechnungseinstellungenGeaendert.pruefe(bestand.stand(), version, konto);
-    final int jahr = LocalDate.now(clock.withZone(Geschaeftszone.ZONE)).getYear();
-    final int zaehlerjahr = einstellungen.nummerMuster().zaehlerjahr(jahr);
-    // Gefragt wird mit dem Zaehlerjahr und nicht mit dem Kalenderjahr: Traegt das Muster ein Jahr,
-    // sind beide gleich; traegt es keines, steht in der Nummer ohnehin keines (Nummernmuster).
-    final String wuerdeEntstehen =
-        einstellungen.nummerMuster().rechnungsnummer(naechsteNummer, zaehlerjahr);
-    if (rechnungsnummern.vergeben(wuerdeEntstehen)) {
-      throw new NaechsteNummerSchonVergeben(wuerdeEntstehen);
-    }
+    final int zaehlerjahr =
+        Nummernvorgabe.pruefe(
+            einstellungen.nummerMuster(),
+            naechsteNummer,
+            clock,
+            rechnungsnummern::vergeben,
+            NaechsteNummerSchonVergeben::new);
     final Zeilenstand gespeichert =
         bestand.speichere(einstellungen, clock.instant(), version, konto);
     nummernkreis.setze(zaehlerjahr, naechsteNummer);

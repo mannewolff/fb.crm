@@ -43,9 +43,10 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  *
  * <ol>
  *   <li>{@code /api/mitarbeitende/**} nur C-Level, mit jeder Methode, auch lesend.
- *   <li>Die Einstellungen — {@code /api/eigene-angaben}, {@code /api/briefpapier/**} und {@code
- *       /api/rechnung/einstellungen}: {@code GET} fuer C-Level und ReadOnly, jede andere Methode
- *       nur fuer C-Level. Employee erreicht sie gar nicht.
+ *   <li>Die Einstellungen — {@code /api/eigene-angaben}, {@code /api/briefpapier/**}, {@code
+ *       /api/rechnung/einstellungen} und {@code /api/angebot/einstellungen}: {@code GET} fuer
+ *       C-Level und ReadOnly, jede andere Methode nur fuer C-Level. Employee erreicht sie gar
+ *       nicht.
  *   <li>{@code POST}, {@code PUT} und {@code DELETE} unter {@code /api/**} nur fuer C-Level und
  *       Employee. Kein solcher Aufruf ausserhalb von {@code /api/auth} und {@code /api/setup} liest
  *       nur; die Methode ist damit ein tragfaehiges Kennzeichen fuer „schreibt", und ein kuenftig
@@ -71,9 +72,15 @@ public class SecurityConfig {
   /** Alle Wege der API. */
   private static final String API = "/api/**";
 
-  /** Die Einstellungen (A2, Stufe 2; E1 rechnet den Briefbogen dazu). */
+  /**
+   * Die Einstellungen (A2, Stufe 2; E1 rechnet den Briefbogen dazu, Plan #578, E15 die
+   * Angebotsnummer).
+   */
   private static final String[] EINSTELLUNGEN = {
-    "/api/eigene-angaben", "/api/briefpapier/**", "/api/rechnung/einstellungen"
+    "/api/eigene-angaben",
+    "/api/briefpapier/**",
+    "/api/rechnung/einstellungen",
+    "/api/angebot/einstellungen"
   };
 
   private final AuthProperties properties;
