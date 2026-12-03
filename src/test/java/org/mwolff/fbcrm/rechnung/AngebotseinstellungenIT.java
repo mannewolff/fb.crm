@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mwolff.fbcrm.AbstractIntegrationTest;
 import org.mwolff.fbcrm.Stand;
+import org.mwolff.fbcrm.angebot.web.AngebotResponse;
 import org.mwolff.fbcrm.auth.Anmeldung;
 import org.mwolff.fbcrm.auth.Konten;
 import org.mwolff.fbcrm.auth.domain.AccountRepository;
@@ -25,6 +27,7 @@ import org.mwolff.fbcrm.auth.domain.SecretHasher;
 import org.mwolff.fbcrm.common.Geschaeftszone;
 import org.mwolff.fbcrm.rechnung.domain.Angebotsnummernkreis;
 import org.mwolff.fbcrm.rechnung.domain.Nummernkreis;
+import org.mwolff.fbcrm.rechnung.web.AngebotsdokumentResponse;
 import org.mwolff.fbcrm.rechnung.web.AngebotseinstellungenResponse;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.web.client.TestRestTemplate;
@@ -342,5 +345,102 @@ class AngebotseinstellungenIT extends AbstractIntegrationTest {
     assertThat(antwort.getBody()).contains("\"fieldErrors\"").contains("\"naechsteNummer\"");
     assertThat(lies().version()).isZero();
     assertThat(zeile("angebot_nummernkreis")).isEmpty();
+  }
+
+  @Test
+  void geaendertesMusterGiltErstFuerDieNaechsteNummer() {
+    // Given — ein Angebot hat seine Nummer nach der Vorgabe bekommen (Kriterium 17, Satz 2).
+    final long firmaId = dokumentfaehigeFirma();
+    final long erstes = angebotMitPosition(firmaId);
+    final long zweites = angebotMitPosition(firmaId);
+    final String alte = "AN-%d-0001".formatted(Integer.valueOf(laufendesJahr()));
+    assertThat(erzeugeDokument(erstes).angebotsnummer()).isEqualTo(alte);
+
+    // When — Muster und naechste Nummer aendern sich.
+    assertThat(schreibe(cLevel, "A{JJ}-{NNN}", 5).getStatusCode()).isEqualTo(HttpStatus.OK);
+
+    // Then — die vergebene bleibt, das naechste Angebot bekommt die neue Form.
+    final String neue = "A%02d-005".formatted(Integer.valueOf(laufendesJahr() % 100));
+    assertThat(erzeugeDokument(zweites).angebotsnummer()).isEqualTo(neue);
+    assertThat(erzeugeDokument(erstes).angebotsnummer()).isEqualTo(alte);
+    assertThat(angebotsnummer(erstes)).isEqualTo(alte);
+    assertThat(angebotsnummer(zweites)).isEqualTo(neue);
+  }
+
+  /** Eigene Angaben und eine Firma in Deutschland, mit allem, was ein Angebotsdokument braucht. */
+  private long dokumentfaehigeFirma() {
+    final Map<String, Object> eigene = new LinkedHashMap<>();
+    eigene.put("name", "Manfred Wolff");
+    eigene.put("strasse", "Am Deich 2");
+    eigene.put("plz", "28199");
+    eigene.put("ort", "Bremen");
+    eigene.put("land", "DE");
+    assertThat(
+            rest.exchange(
+                    "/api/eigene-angaben",
+                    HttpMethod.PUT,
+                    new HttpEntity<>(eigene, Stand.aktuell(cLevel, jdbc, "eigene_angaben", 1L)),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    final Map<String, Object> firma = new LinkedHashMap<>();
+    firma.put("name", "Adler AG");
+    firma.put("strasse", "Hauptstrasse 1");
+    firma.put("plz", "28195");
+    firma.put("ort", "Bremen");
+    firma.put("land", "DE");
+    rest.exchange("/api/firmen", HttpMethod.POST, new HttpEntity<>(firma, employee), String.class);
+    return Objects.requireNonNull(
+            jdbc.queryForObject("SELECT id FROM firma WHERE name = 'Adler AG'", Long.class))
+        .longValue();
+  }
+
+  /** Ein angelegtes Angebot mit einer Position. */
+  private long angebotMitPosition(final long firmaId) {
+    final long angebotId =
+        Objects.requireNonNull(
+                rest.exchange(
+                        "/api/firmen/" + firmaId + "/angebote",
+                        HttpMethod.POST,
+                        new HttpEntity<>(Map.of("titel", "Website-Relaunch"), employee),
+                        AngebotResponse.class)
+                    .getBody())
+            .id();
+    final Map<String, Object> position = new LinkedHashMap<>();
+    position.put("bezeichnung", "Beratung");
+    position.put("abrechnungsmodus", "AUFWAND");
+    position.put("menge", "10.00");
+    position.put("einheit", "STUNDE");
+    position.put("einzelpreis", "100.00");
+    final Map<String, Object> rumpf = new LinkedHashMap<>();
+    rumpf.put("angebotDatum", LocalDate.now(Geschaeftszone.ZONE).toString());
+    rumpf.put("titel", "Website-Relaunch");
+    rumpf.put("positionen", List.of(position));
+    assertThat(
+            rest.exchange(
+                    "/api/angebote/" + angebotId,
+                    HttpMethod.PUT,
+                    new HttpEntity<>(rumpf, Stand.aktuell(employee, jdbc, "angebot", angebotId)),
+                    String.class)
+                .getStatusCode())
+        .isEqualTo(HttpStatus.OK);
+    return angebotId;
+  }
+
+  private AngebotsdokumentResponse erzeugeDokument(final long angebotId) {
+    final ResponseEntity<AngebotsdokumentResponse> antwort =
+        rest.exchange(
+            "/api/angebote/" + angebotId + "/dokument",
+            HttpMethod.POST,
+            new HttpEntity<>(null, Stand.aktuell(employee, jdbc, "angebot", angebotId)),
+            AngebotsdokumentResponse.class);
+    assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    return Objects.requireNonNull(antwort.getBody());
+  }
+
+  private String angebotsnummer(final long angebotId) {
+    return Objects.requireNonNull(
+        jdbc.queryForObject(
+            "SELECT nummer FROM angebot WHERE id = ?", String.class, Long.valueOf(angebotId)));
   }
 }

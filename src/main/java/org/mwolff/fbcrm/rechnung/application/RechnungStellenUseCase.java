@@ -247,7 +247,7 @@ public class RechnungStellenUseCase {
                   nummer,
                   satz.steuersatz(),
                   satz.zahlungszielTage(),
-                  empfaengerAus(firma),
+                  empfaengerAus(firma, null),
                   absenderAus(eigene),
                   jetzt)
               .durch(konto));
@@ -306,9 +306,10 @@ public class RechnungStellenUseCase {
   /*
    * Die Firma fuehrt das Land als Kuerzel. Gedruckt wird der deutsche Name, die E-Rechnung braucht
    * das Kuerzel; die Kopie haelt beides (Plan #461, E10). Die USt-IdNr. des Kunden kommt immer mit,
-   * gleich ob mit oder ohne Grund (Plan #544, E5): Was gedruckt wird, entscheidet der Beleg.
+   * gleich ob mit oder ohne Grund (Plan #544, E5): Was gedruckt wird, entscheidet der Beleg. Den
+   * Ansprechpartner traegt nur das Angebotsdokument (Plan #578, E9); die Rechnung uebergibt null.
    */
-  private static Belegempfaenger empfaengerAus(final Firma firma) {
+  static Belegempfaenger empfaengerAus(final Firma firma, final @Nullable String ansprechpartner) {
     final Anschrift anschrift = firma.anschrift();
     return new Belegempfaenger(
         firma.name(),
@@ -317,16 +318,17 @@ public class RechnungStellenUseCase {
             anschrift.plz(),
             anschrift.ort(),
             Laenderliste.name(anschrift.land())),
-        null,
+        ansprechpartner,
         anschrift.land(),
         firma.umsatzsteuerId());
   }
 
   /*
    * Der Name ist an den eigenen Angaben @Nullable, weil sie nach und nach entstehen; auf einem
-   * Beleg steht er fest. Dass er da ist, hat Belegpflichtangaben unmittelbar davor geprueft.
+   * Beleg steht er fest. Dass er da ist, hat Belegpflichtangaben unmittelbar davor geprueft — beim
+   * Angebotsdokument Angebotspflichtangaben (Plan #578, E12).
    */
-  private static Belegabsender absenderAus(final EigeneAngaben eigene) {
+  static Belegabsender absenderAus(final EigeneAngaben eigene) {
     return new Belegabsender(
         Objects.requireNonNull(eigene.name()),
         eigene.berufsbezeichnung(),
