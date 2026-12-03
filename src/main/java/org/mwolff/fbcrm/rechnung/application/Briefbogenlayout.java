@@ -31,10 +31,24 @@ import org.mwolff.fbcrm.rechnung.domain.Randmasse;
  * Hoehe hoeher, auch wenn die Zeile mangels Angaben leer bleibt. So bleibt die Randpruefung eine
  * Funktion ueber Raendern und Schaltern allein.
  *
+ * <p><b>Das Angebot</b> (Plan #578, E8) setzt der Briefbogen wie die Kupferwolke: Ueberschrift,
+ * „Gültig bis", Anrede, Titel fett und Beschreibung, auf die Breite der Tabelle umbrochen, ohne
+ * Einleitungssatz und Zahlungsziel; eine lange Beschreibung laeuft auf die Folgeseite, und die
+ * Tabelle beginnt unter ihr.
+ *
  * <p><b>Was fehlt, hinterlaesst keine Luecke</b>, wie bei der Kupferwolke. Fehlt der eigene Name —
  * im Probedruck moeglich, auf einer gestellten Rechnung nicht —, fallen Absenderzeile und
  * Namenszeile weg, und unter dem Gruss bleibt keine Hoehe fuer ihn reserviert (E14).
  */
+/*
+ * PMD.TooManyMethods: Wie beim Rechnungslayout ist der Satz eine Folge benannter Schritte —
+ * Anschrift, Einleitung, Einleitung des Angebots, Lauftext, Schluss, Steuer- und Bankzeile, dazu
+ * die Setzhilfen und die beiden Einstiege fuer Beleg und Probedruck. Die Schwelle der Regel liegt
+ * bei zehn Methoden; sie zu halten hiesse, die Schritte zu wenigen grossen Methoden
+ * zusammenzuziehen — schlechter zu lesen und zu aendern als ihre Folge an einer Stelle (Plan #578,
+ * E8).
+ */
+@SuppressWarnings("PMD.TooManyMethods")
 public final class Briefbogenlayout {
 
   // --- Blatt (A4 in ganzen Punkten) ---
@@ -250,11 +264,7 @@ public final class Briefbogenlayout {
               Belegschreibweisen.gefuellt(
                   name, eigene.strasse(), Belegschreibweisen.ortszeile(eigene))));
     }
-    final Anschrift firma = daten.empfaenger().anschrift();
-    final List<String> oben = new ArrayList<>();
-    oben.add(daten.empfaenger().firma());
-    oben.addAll(Belegschreibweisen.gefuellt(firma.strasse()));
-    final int nachOben = stapel(EMPFAENGER_OBEN, oben);
+    final int nachOben = stapel(EMPFAENGER_OBEN, Belegschreibweisen.empfaengerzeilenOben(daten));
     stapel(nachOben - ABSATZ, Belegschreibweisen.empfaengerzeilenUnten(daten));
   }
 
@@ -276,6 +286,10 @@ public final class Briefbogenlayout {
         GROESSE_KLEIN,
         Ausrichtung.RECHTS,
         Belegschreibweisen.ortUndDatum(daten.absender().anschrift().ort(), daten.rechnungDatum()));
+    final @Nullable Angebotskopf angebot = daten.angebot();
+    if (angebot != null) {
+      return angebotseinleitung(angebot, beginn - ABSTAND_TITEL);
+    }
     final @Nullable Stornobezug bezug = daten.stornobezug();
     int hoehe = beginn - ABSTAND_TITEL;
     elemente.add(
@@ -308,11 +322,67 @@ public final class Briefbogenlayout {
   }
 
   /**
-   * Zahlungsziel, Gruss und — wenn es ihn gibt — der Name; zerrissen wird der Block nicht. Eine
-   * Stornorechnung nennt kein Zahlungsziel, ihr Gruss steht an seiner Stelle.
+   * Ueberschrift, „Gültig bis", Anrede, Titel und Beschreibung des Angebots (Plan #578, E8).
+   *
+   * @param titel die Grundlinie der Ueberschrift
+   * @return die Hoehe der oberen Linie der Tabelle, unter der letzten Zeile
+   */
+  private int angebotseinleitung(final Angebotskopf angebot, final int titel) {
+    elemente.add(
+        new Druckelement.Text(
+            tabelle.seite(),
+            links,
+            titel,
+            Schrift.FETT,
+            GROESSE_TEXT,
+            SCHWARZ,
+            Ausrichtung.LINKS,
+            "Angebot " + daten.nummer()));
+    int hoehe = titel;
+    final @Nullable String gueltigBis = angebot.gueltigBisZeile();
+    if (gueltigBis != null) {
+      hoehe -= ZEILE;
+      text(links, hoehe, GROESSE_TEXT, Ausrichtung.LINKS, gueltigBis);
+    }
+    hoehe -= ABSTAND_ANREDE;
+    text(links, hoehe, GROESSE_TEXT, Ausrichtung.LINKS, Belegschreibweisen.ANREDE);
+    hoehe = lauftext(angebot.titel(), Schrift.FETT, hoehe - ABSTAND_EINLEITUNG);
+    final @Nullable String beschreibung = angebot.gesetzteBeschreibung();
+    if (beschreibung != null) {
+      hoehe = lauftext(beschreibung, Schrift.NORMAL, hoehe - ZEILE);
+    }
+    return tabelle.tabellenbeginn(daten, hoehe + ZEILE - ABSTAND_TABELLE);
+  }
+
+  /**
+   * Ein umbrochener Lauftext am linken Rand, der ueber die Seite laufen darf.
+   *
+   * @return die Grundlinie, an der eine weitere Zeile stuende
+   */
+  private int lauftext(final String text, final Schrift schrift, final int erste) {
+    return tabelle.textzeilen(
+        tabelle.zeilenImSatzspiegel(text, GROESSE_TEXT),
+        erste,
+        ZEILE,
+        (zeile, hoehe) ->
+            elemente.add(
+                new Druckelement.Text(
+                    tabelle.seite(),
+                    links,
+                    hoehe,
+                    schrift,
+                    GROESSE_TEXT,
+                    SCHWARZ,
+                    Ausrichtung.LINKS,
+                    zeile)));
+  }
+
+  /**
+   * Zahlungsziel, Gruss und — wenn es ihn gibt — der Name; zerrissen wird der Block nicht.
+   * Stornorechnung und Angebot nennen kein Zahlungsziel, ihr Gruss steht an seiner Stelle.
    */
   private void schluss(final int tabelleUnten) {
-    final boolean mitZahlungsziel = daten.stornobezug() == null;
+    final boolean mitZahlungsziel = daten.stornobezug() == null && daten.angebot() == null;
     final int tiefe = (mitZahlungsziel ? ABSTAND_GRUSS : 0) + (name == null ? 0 : ABSTAND_NAME);
     int hoehe = tabelle.platzFuer(tabelleUnten - ABSTAND_NACH_TABELLE, tiefe);
     if (mitZahlungsziel) {

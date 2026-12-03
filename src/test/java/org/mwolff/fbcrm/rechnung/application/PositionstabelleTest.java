@@ -7,6 +7,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.ObjIntConsumer;
 import java.util.stream.IntStream;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
@@ -535,5 +536,239 @@ class PositionstabelleTest {
     assertThat(text("Stunden Leistung 1").seite()).isEqualTo(seite);
     assertThat(text(HINWEIS_EU).seite()).isEqualTo(seite);
     assertThat(text("USt-IdNr.: DE123456789").seite()).isEqualTo(seite);
+  }
+
+  // --- Textzeilen vor der Tabelle (Plan #578, E8) ---
+
+  /** Der Zeilenabstand des Lauftexts auf beiden Layouts. */
+  private static final int ZEILE = 13;
+
+  /** Setzt eine Textzeile wie ein Layout: auf der laufenden Seite der Tabelle, am linken Rand. */
+  private ObjIntConsumer<String> setzerFuer(final Positionstabelle tabelle) {
+    return (zeile, grundlinie) ->
+        elemente.add(
+            new Druckelement.Text(
+                tabelle.seite(),
+                71,
+                grundlinie,
+                Schrift.NORMAL,
+                11,
+                SCHWARZ,
+                Ausrichtung.LINKS,
+                zeile));
+  }
+
+  private static List<String> zeilen(final int anzahl) {
+    return IntStream.rangeClosed(1, anzahl).mapToObj(nummer -> "Absatz " + nummer).toList();
+  }
+
+  @Test
+  void textzeilen_givenZeilenMitPlatz_thenStehenSieUntereinanderUndDieNaechsteGrundlinieKommt() {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    final int naechste = tabelle.textzeilen(zeilen(3), 500, ZEILE, setzerFuer(tabelle));
+
+    // Then
+    assertThat(texte())
+        .extracting(Druckelement.Text::text, Druckelement.Text::seite, Druckelement.Text::y)
+        .containsExactly(
+            tuple("Absatz 1", 1, 500), tuple("Absatz 2", 1, 487), tuple("Absatz 3", 1, 474));
+    assertThat(naechste).isEqualTo(461);
+  }
+
+  @Test
+  void textzeilen_givenEineLeereZeile_thenBleibtSieLeerUndBelegtIhreHoehe() {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    final int naechste =
+        tabelle.textzeilen(List.of("Oben", "", "Unten"), 500, ZEILE, setzerFuer(tabelle));
+
+    // Then — kein leerer Text auf dem Blatt, die dritte Zeile zwei Zeilen tiefer.
+    assertThat(texte())
+        .extracting(Druckelement.Text::text, Druckelement.Text::y)
+        .containsExactly(tuple("Oben", 500), tuple("Unten", 474));
+    assertThat(naechste).isEqualTo(461);
+  }
+
+  @Test
+  void textzeilen_givenGrundlinieGenauAufDerInhaltsuntergrenze_thenBleibtSieAufDerSeite() {
+    // Given — die zweite Zeile faellt genau auf die Inhaltsuntergrenze 100.
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    tabelle.textzeilen(zeilen(2), 113, ZEILE, setzerFuer(tabelle));
+
+    // Then
+    assertThat(text("Absatz 2")).extracting(Druckelement.Text::seite).isEqualTo(1);
+    assertThat(neueBlaetter).isEmpty();
+  }
+
+  @Test
+  void textzeilen_givenGrundlinieEinenPunktUnterDerInhaltsuntergrenze_thenGehtSieAufsNeueBlatt() {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    final int naechste = tabelle.textzeilen(zeilen(3), 112, ZEILE, setzerFuer(tabelle));
+
+    // Then — der Rueckruf legt das neue Blatt an, die Zeile beginnt oben auf ihm.
+    assertThat(neueBlaetter).containsExactly(2);
+    assertThat(texte())
+        .extracting(Druckelement.Text::text, Druckelement.Text::seite, Druckelement.Text::y)
+        .containsExactly(
+            tuple("Absatz 1", 1, 112), tuple("Absatz 2", 2, 780), tuple("Absatz 3", 2, 767));
+    assertThat(naechste).isEqualTo(754);
+  }
+
+  @Test
+  void textzeilen_givenEineBeschreibungUeberDieErsteSeite_thenBeginntDieTabelleUnterIhr() {
+    // Given — vierzig Zeilen ab 467: neunundzwanzig passen bis 103 auf Seite eins, die uebrigen
+    // elf stehen auf Seite zwei von 780 bis 650.
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+    final int naechste = tabelle.textzeilen(zeilen(40), OBEN, ZEILE, setzerFuer(tabelle));
+
+    // When — die Tabelle 32 Punkte unter der letzten Zeile, wie unter dem Einleitungssatz.
+    tabelle.setze(
+        daten(positionen(1)), tabelle.tabellenbeginn(daten(positionen(1)), naechste - 19));
+
+    // Then
+    assertThat(text("Absatz 29")).extracting(Druckelement.Text::seite).isEqualTo(1);
+    assertThat(text("Absatz 30"))
+        .extracting(Druckelement.Text::seite, Druckelement.Text::y)
+        .containsExactly(2, 780);
+    assertThat(text("Absatz 40").y()).isEqualTo(650);
+    assertThat(text("Anzahl"))
+        .extracting(Druckelement.Text::seite, Druckelement.Text::y)
+        .containsExactly(2, 605);
+    assertThat(neueBlaetter).containsExactly(2);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    // zwei Positionen: Kopfzeile 18 und die erste mit 16 — 154 haelt die Untergrenze 120 genau
+    "2, Leistung, 154, 1, 154",
+    "2, Leistung, 153, 2, 780",
+    // eine einzige Position legt dazu die 50 des Summenblocks zurueck
+    "1, Leistung, 204, 1, 204",
+    "1, Leistung, 203, 2, 780",
+  })
+  void tabellenbeginn_givenSoVielPlatz_thenBeginntDieTabelleDortOderOben(
+      final int anzahl, final String text, final int oben, final int seite, final int beginn) {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+    final List<Druckposition> positionen =
+        IntStream.rangeClosed(1, anzahl)
+            .mapToObj(nummer -> position(Einheit.PAUSCHAL, text + " " + nummer))
+            .toList();
+
+    // When
+    final int ergebnis = tabelle.tabellenbeginn(daten(positionen), oben);
+
+    // Then
+    assertThat(ergebnis).isEqualTo(beginn);
+    assertThat(tabelle.seite()).isEqualTo(seite);
+  }
+
+  @Test
+  void tabellenbeginn_givenEineZweizeiligeErstePosition_thenZaehlenBeideZeilen() {
+    // Given — die erste Position bricht in der Spalte auf zwei Zeilen um: 18 und 32 ueber 120.
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+    final List<Druckposition> positionen =
+        List.of(
+            position(Einheit.PAUSCHAL, "Ein Positionstext, der in der Spalte Position umbricht"),
+            position(Einheit.PAUSCHAL, "Kurz"));
+
+    // When / Then
+    assertThat(tabelle.tabellenbeginn(daten(positionen), 170)).isEqualTo(170);
+    assertThat(tabelle.tabellenbeginn(daten(positionen), 169)).isEqualTo(780);
+  }
+
+  @Test
+  void tabellenbeginn_givenKeinePosition_thenGenuegtPlatzFuerKopfzeileUndSummenblock() {
+    // Given — 18 fuer die Kopfzeile und 50 fuer den Summenblock ueber 120.
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When / Then
+    assertThat(tabelle.tabellenbeginn(daten(List.of()), 188)).isEqualTo(188);
+    assertThat(tabelle.seite()).isEqualTo(1);
+    assertThat(tabelle.tabellenbeginn(daten(List.of()), 187)).isEqualTo(780);
+  }
+
+  @Test
+  void tabellenbeginn_givenAHinweis_thenZaehltDerSummenblockOhneMehrwertsteuer() {
+    // Given — eine Position, dahinter die Summenzeile „Gesamtbetrag" und der Hinweis: 18, 16 und
+    // 34 ueber 120.
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+    final RechnungDruckdaten daten =
+        ohneMehrwertsteuer(positionen(1), "Nicht im Inland steuerbare Leistung", null);
+
+    // When / Then
+    assertThat(tabelle.tabellenbeginn(daten, 188)).isEqualTo(188);
+    assertThat(tabelle.seite()).isEqualTo(1);
+    assertThat(tabelle.tabellenbeginn(daten, 187)).isEqualTo(780);
+  }
+
+  // --- Umbruch des Lauftexts im Satzspiegel ---
+
+  @Test
+  void zeilenImSatzspiegel_givenZweiAbsaetzeMitLeerzeile_thenBleibtDieLeerzeileEineLeereZeile() {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    final List<String> zeilen =
+        tabelle.zeilenImSatzspiegel("Erster Absatz.\n\nZweiter Absatz.", 11);
+
+    // Then
+    assertThat(zeilen).containsExactly("Erster Absatz.", "", "Zweiter Absatz.");
+  }
+
+  @Test
+  void zeilenImSatzspiegel_givenWindowsZeilenendenUndTabulator_thenBleibtKeinSteuerzeichen() {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    final List<String> zeilen = tabelle.zeilenImSatzspiegel("Eins\r\nZwei\tDrei\u0085Vier\n", 11);
+
+    // Then — ein Zeilenende am Schluss setzt keine leere Zeile mehr.
+    assertThat(zeilen).containsExactly("Eins", "Zwei Drei", "Vier");
+    assertThat(String.join("", zeilen).codePoints()).noneMatch(Character::isISOControl);
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    // die Breite der Tabelle 432; in Groesse 11 fasst sie 71 Zeichen, in Groesse 10 deren 78
+    "11, 71, 1",
+    "11, 72, 2",
+    "10, 78, 1",
+    "10, 79, 2",
+  })
+  void zeilenImSatzspiegel_givenEinWortDieserLaenge_thenSoVieleZeilen(
+      final int groesse, final int laenge, final int anzahl) {
+    // Given
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    final List<String> zeilen = tabelle.zeilenImSatzspiegel("x".repeat(laenge), groesse);
+
+    // Then
+    assertThat(zeilen).hasSize(anzahl);
+  }
+
+  @Test
+  void zeilenImSatzspiegel_givenMehrereWorte_thenBrichtErAnDerWortgrenzeUm() {
+    // Given — 70 Zeichen und ein Wort mit zwei: zusammen 73, eins zu viel fuer die Zeile.
+    final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
+
+    // When
+    final List<String> zeilen = tabelle.zeilenImSatzspiegel("y".repeat(70) + " zz", 11);
+
+    // Then
+    assertThat(zeilen).containsExactly("y".repeat(70), "zz");
   }
 }

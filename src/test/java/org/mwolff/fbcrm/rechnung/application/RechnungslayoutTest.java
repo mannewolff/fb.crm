@@ -952,4 +952,214 @@ class RechnungslayoutTest {
     // Then
     assertThat(inhalte(elemente)).noneMatch(inhalt -> inhalt.startsWith("USt-IdNr.:"));
   }
+
+  // --- Das Angebot (Plan #578, E8, E9; #504, Kriterien 2 bis 4) ---
+
+  private static final String TITEL = "Einführung KI-Werkzeuge";
+
+  /** Ein Titel mit 200 Zeichen, der Hoechstlaenge am Angebot. */
+  private static final String LANGER_TITEL = "Beratung ".repeat(22) + "KI";
+
+  /** Das Angebot AN-2026-0007 vom 02.11.2026 mit den Positionen der Vorlage. */
+  private static RechnungDruckdaten angebotsdaten(
+      final Belegempfaenger empfaenger,
+      final @Nullable LocalDate gueltigBis,
+      final String titel,
+      final @Nullable String beschreibung) {
+    return new RechnungDruckdaten(
+        ABSENDER,
+        empfaenger,
+        "AN-2026-0007",
+        LocalDate.of(2026, 11, 2),
+        null,
+        POSITIONEN,
+        new BigDecimal("1760.00"),
+        new BigDecimal("19"),
+        new BigDecimal("334.40"),
+        new BigDecimal("2094.40"),
+        0,
+        null,
+        null,
+        null,
+        null,
+        new Angebotskopf(gueltigBis, titel, beschreibung));
+  }
+
+  private static RechnungDruckdaten angebotsdaten(
+      final @Nullable LocalDate gueltigBis,
+      final String titel,
+      final @Nullable String beschreibung) {
+    return angebotsdaten(EMPFAENGER, gueltigBis, titel, beschreibung);
+  }
+
+  /** Die geschaetzte Breite einer Zeile in Groesse 11, nach der Regel der Positionstabelle. */
+  private static int geschaetzteBreite(final Druckelement.Text zeile) {
+    return zeile.text().length() * 11 * 11 / 20;
+  }
+
+  @Test
+  void setze_givenAngebotskopfMitGueltigBis_thenNenntDasDokumentNummerUndBeideDaten() {
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(
+            angebotsdaten(LocalDate.of(2026, 11, 30), TITEL, "Workshop und Begleitung."));
+
+    // Then — die Ueberschrift an der Stelle des Rechnungstitels, „Gültig bis" eine Zeile
+    // darunter, die Anrede um diese Zeile tiefer, Ort und Datum mit dem Angebotsdatum.
+    assertThat(text(elemente, "Angebot AN-2026-0007"))
+        .extracting(Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(550, Schrift.FETT);
+    assertThat(text(elemente, "Gültig bis: 30.11.2026"))
+        .extracting(Druckelement.Text::x, Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(71, 537, Schrift.NORMAL);
+    assertThat(text(elemente, "Bremen, 02.11.2026").y()).isEqualTo(604);
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(510);
+    assertThat(inhalte(elemente)).noneMatch(inhalt -> inhalt.startsWith("Rechnung "));
+  }
+
+  @Test
+  void setze_givenAngebotskopf_thenFolgenTitelFettUndBeschreibungUndDieTabelleDarunter() {
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(
+            angebotsdaten(LocalDate.of(2026, 11, 30), TITEL, "Workshop und Begleitung."));
+
+    // Then — der Titel im Abstand des Einleitungssatzes unter der Anrede, nach einer Leerzeile
+    // die Beschreibung, die obere Linie der Tabelle 32 Punkte darunter bei 428.
+    assertThat(text(elemente, TITEL))
+        .extracting(Druckelement.Text::y, Druckelement.Text::schrift, Druckelement.Text::groesse)
+        .containsExactly(486, Schrift.FETT, 11);
+    assertThat(text(elemente, "Workshop und Begleitung."))
+        .extracting(Druckelement.Text::y, Druckelement.Text::schrift, Druckelement.Text::farbe)
+        .containsExactly(460, Schrift.NORMAL, new Farbe(36, 53, 57));
+    assertThat(text(elemente, "Anzahl").y()).isEqualTo(415);
+  }
+
+  @Test
+  void setze_givenAngebotskopfOhneGueltigBis_thenFehltDieZeileUndDieAnredeBleibtOben() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(angebotsdaten(null, TITEL, null));
+
+    // Then — ohne Beschreibung beginnt die Tabelle 32 Punkte unter dem Titel.
+    assertThat(inhalte(elemente)).noneMatch(inhalt -> inhalt.startsWith("Gültig bis"));
+    assertThat(grundlinien(elemente, "Sehr geehrte Damen und Herren,", TITEL))
+        .containsExactly(523, 499);
+    assertThat(text(elemente, "Anzahl").y()).isEqualTo(454);
+  }
+
+  @Test
+  void setze_givenEineLeereBeschreibung_thenStehtSieWieKeine() {
+    // When
+    final List<Druckelement> leer = Rechnungslayout.setze(angebotsdaten(null, TITEL, " "));
+    final List<Druckelement> ohne = Rechnungslayout.setze(angebotsdaten(null, TITEL, null));
+
+    // Then
+    assertThat(leer).isEqualTo(ohne);
+  }
+
+  @Test
+  void setze_givenEineBeschreibungMitZweiAbsaetzenUndLeerzeile_thenStehenBeideOhneErsatzzeichen() {
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(
+            angebotsdaten(null, TITEL, "Erster Absatz.\r\n\r\nZweiter Absatz.\n"));
+
+    // Then — die Leerzeile bleibt eine leere Zeile, kein Steuerzeichen und kein Fragezeichen.
+    assertThat(grundlinien(elemente, TITEL, "Erster Absatz.", "Zweiter Absatz."))
+        .containsExactly(499, 473, 447);
+    assertThat(inhalte(elemente))
+        .noneMatch(inhalt -> inhalt.contains("?"))
+        .noneMatch(inhalt -> inhalt.codePoints().anyMatch(Character::isISOControl));
+  }
+
+  @Test
+  void setze_givenEinenTitelMit200Zeichen_thenStehtJedeZeileImSatzspiegel() {
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(angebotsdaten(null, LANGER_TITEL, null));
+
+    // Then — der Titel bricht in fetten Zeilen um, keine reicht ueber die Tabellenkante 503.
+    final List<Druckelement.Text> titelzeilen =
+        texte(elemente).stream().filter(gesetzt -> gesetzt.text().startsWith("Beratung")).toList();
+    assertThat(titelzeilen)
+        .hasSizeGreaterThan(1)
+        .allMatch(zeile -> zeile.schrift() == Schrift.FETT);
+    assertThat(titelzeilen)
+        .allSatisfy(
+            zeile -> assertThat(zeile.x() + geschaetzteBreite(zeile)).isLessThanOrEqualTo(503));
+    assertThat(String.join(" ", titelzeilen.stream().map(Druckelement.Text::text).toList()))
+        .isEqualTo(LANGER_TITEL);
+  }
+
+  @Test
+  void setze_givenEinenLangenTitel_thenRueckenDieFolgendenBloeckeUmSeineZeilen() {
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(angebotsdaten(null, LANGER_TITEL, null));
+
+    // Then — drei Zeilen Titel ab 499: die Tabelle beginnt zwei Zeilen tiefer als bei einem
+    // einzeiligen.
+    assertThat(text(elemente, "Anzahl").y()).isEqualTo(454 - 2 * 13);
+  }
+
+  @Test
+  void setze_givenAngebotskopf_thenWederEinleitungssatzNochZahlungszielAberGrussUndName() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(angebotsdaten(null, TITEL, null));
+
+    // Then
+    assertThat(inhalte(elemente))
+        .noneMatch(inhalt -> inhalt.startsWith("Für meine Leistungen"))
+        .noneMatch(inhalt -> inhalt.startsWith("Bitte überweisen"))
+        .containsSubsequence("Gesamtbetrag brutto", "Mit freundlichen Grüßen", "Max Mustermann");
+    assertThat(text(elemente, "Mit freundlichen Grüßen").y() - 16)
+        .isEqualTo(
+            text(
+                    elemente,
+                    gesetzt -> gesetzt.text().equals("Max Mustermann") && gesetzt.groesse() == 11)
+                .y());
+  }
+
+  @Test
+  void setze_givenEineBeschreibungUeberDieErsteSeite_thenBeginntDieTabelleUnterIhrAufSeiteZwei() {
+    // Given — vierzig Absaetze
+    final String beschreibung =
+        String.join(
+            "\n", IntStream.rangeClosed(1, 40).mapToObj(nummer -> "Absatz " + nummer).toList());
+
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(angebotsdaten(null, TITEL, beschreibung));
+
+    // Then — Seite zwei beginnt mit dem Randstreifen, die Tabelle steht unter dem letzten Absatz.
+    assertThat(text(elemente, "Absatz 1").seite()).isEqualTo(1);
+    assertThat(text(elemente, "Absatz 40").seite()).isEqualTo(2);
+    assertThat(elemente)
+        .filteredOn(element -> element.seite() == 2)
+        .first()
+        .isInstanceOf(Druckelement.Flaeche.class);
+    assertThat(text(elemente, "Anzahl")).extracting(Druckelement.Text::seite).isEqualTo(2);
+    assertThat(text(elemente, "Anzahl").y()).isLessThan(text(elemente, "Absatz 40").y());
+  }
+
+  @Test
+  void setze_givenAngebotskopfUndAnsprechpartner_thenStehtZHdUnterDerFirma() {
+    // Given
+    final Belegempfaenger mitPerson =
+        new Belegempfaenger(
+            "Franz Mustermann GmbH",
+            new Anschrift("Muster-Str. 24", "28217", "Bremen", null),
+            "Frau Anna Huber",
+            null);
+
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(angebotsdaten(mitPerson, null, TITEL, null));
+
+    // Then
+    assertThat(
+            grundlinien(
+                elemente, "Franz Mustermann GmbH", "z. Hd. Frau Anna Huber", "Muster-Str. 24"))
+        .containsExactly(639, 626, 613);
+  }
 }

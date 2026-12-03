@@ -792,4 +792,216 @@ class BriefbogenlayoutTest {
     // Then
     assertThat(inhalte(elemente)).noneMatch(inhalt -> inhalt.startsWith("USt-IdNr.:"));
   }
+
+  // --- Das Angebot (Plan #578, E8, E9; #504, Kriterien 2 bis 4) ---
+
+  private static final String TITEL = "Einführung KI-Werkzeuge";
+
+  /** Ein Titel mit 200 Zeichen, der Hoechstlaenge am Angebot. */
+  private static final String LANGER_TITEL = "Beratung ".repeat(22) + "KI";
+
+  /** Das Angebot AN-2026-0007 vom 02.11.2026 mit einer Position. */
+  private static RechnungDruckdaten angebotsdaten(
+      final Belegempfaenger empfaenger,
+      final @Nullable LocalDate gueltigBis,
+      final String titel,
+      final @Nullable String beschreibung) {
+    final RechnungDruckdaten rechnung = daten(1);
+    return new RechnungDruckdaten(
+        ABSENDER,
+        empfaenger,
+        "AN-2026-0007",
+        LocalDate.of(2026, 11, 2),
+        null,
+        rechnung.positionen(),
+        rechnung.netto(),
+        rechnung.steuersatz(),
+        rechnung.steuer(),
+        rechnung.brutto(),
+        0,
+        null,
+        null,
+        null,
+        null,
+        new Angebotskopf(gueltigBis, titel, beschreibung));
+  }
+
+  private static RechnungDruckdaten angebotsdaten(
+      final @Nullable LocalDate gueltigBis,
+      final String titel,
+      final @Nullable String beschreibung) {
+    return angebotsdaten(EMPFAENGER, gueltigBis, titel, beschreibung);
+  }
+
+  @Test
+  void setze_givenAngebotskopfMitGueltigBis_thenNenntDasDokumentNummerUndBeideDaten() {
+    // When — bei der Vorgabe beginnt der Inhalt bei 563, die Ueberschrift steht 54 Punkte darunter.
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(
+            angebotsdaten(LocalDate.of(2026, 11, 30), TITEL, "Workshop und Begleitung."),
+            bogen(VORGABE));
+
+    // Then
+    assertThat(text(elemente, "Angebot AN-2026-0007"))
+        .extracting(Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(509, Schrift.FETT);
+    assertThat(text(elemente, "Gültig bis: 30.11.2026"))
+        .extracting(Druckelement.Text::x, Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(71, 496, Schrift.NORMAL);
+    assertThat(text(elemente, "Bremen, 02.11.2026").y()).isEqualTo(563);
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(469);
+    assertThat(inhalte(elemente)).noneMatch(inhalt -> inhalt.startsWith("Rechnung "));
+  }
+
+  @Test
+  void setze_givenAngebotskopf_thenFolgenTitelFettUndBeschreibungUndDieTabelleDarunter() {
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(
+            angebotsdaten(LocalDate.of(2026, 11, 30), TITEL, "Workshop und Begleitung."),
+            bogen(VORGABE));
+
+    // Then — Titel 24 unter der Anrede, nach einer Leerzeile die Beschreibung, die obere Linie der
+    // Tabelle 32 darunter bei 387.
+    assertThat(text(elemente, TITEL))
+        .extracting(
+            Druckelement.Text::x,
+            Druckelement.Text::y,
+            Druckelement.Text::schrift,
+            Druckelement.Text::farbe)
+        .containsExactly(71, 445, Schrift.FETT, SCHWARZ);
+    assertThat(text(elemente, "Workshop und Begleitung."))
+        .extracting(Druckelement.Text::x, Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(71, 419, Schrift.NORMAL);
+    assertThat(text(elemente, "Anzahl").y()).isEqualTo(374);
+  }
+
+  @Test
+  void setze_givenAngebotskopfOhneGueltigBis_thenFehltDieZeileUndDieAnredeBleibtOben() {
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(angebotsdaten(null, TITEL, null), bogen(VORGABE));
+
+    // Then — ohne Beschreibung beginnt die Tabelle 32 Punkte unter dem Titel, wie auf der
+    // Rechnung unter dem Einleitungssatz.
+    assertThat(inhalte(elemente)).noneMatch(inhalt -> inhalt.startsWith("Gültig bis"));
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(482);
+    assertThat(text(elemente, TITEL).y()).isEqualTo(458);
+    assertThat(text(elemente, "Anzahl").y())
+        .isEqualTo(text(Briefbogenlayout.setze(daten(1), bogen(VORGABE)), "Anzahl").y());
+  }
+
+  @Test
+  void setze_givenEineLeereBeschreibung_thenStehtSieWieKeine() {
+    // When / Then
+    assertThat(Briefbogenlayout.setze(angebotsdaten(null, TITEL, ""), bogen(VORGABE)))
+        .isEqualTo(Briefbogenlayout.setze(angebotsdaten(null, TITEL, null), bogen(VORGABE)));
+  }
+
+  @Test
+  void setze_givenEineBeschreibungMitZweiAbsaetzenUndLeerzeile_thenStehenBeideOhneErsatzzeichen() {
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(
+            angebotsdaten(null, TITEL, "Erster Absatz.\n\nZweiter Absatz."), bogen(VORGABE));
+
+    // Then
+    assertThat(text(elemente, "Erster Absatz.").y()).isEqualTo(432);
+    assertThat(text(elemente, "Zweiter Absatz.").y()).isEqualTo(406);
+    assertThat(inhalte(elemente))
+        .noneMatch(inhalt -> inhalt.contains("?"))
+        .noneMatch(inhalt -> inhalt.codePoints().anyMatch(Character::isISOControl));
+  }
+
+  @Test
+  void setze_givenEinenTitelMit200Zeichen_thenStehtJedeZeileImSatzspiegel() {
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(angebotsdaten(null, LANGER_TITEL, null), bogen(VORGABE));
+
+    // Then — keine Zeile reicht ueber die Tabellenkante 503, geschaetzt nach der Regel der
+    // Positionstabelle; die Tabelle rueckt um die beiden weiteren Zeilen nach unten.
+    final List<Druckelement.Text> titelzeilen =
+        texte(elemente).stream().filter(gesetzt -> gesetzt.text().startsWith("Beratung")).toList();
+    assertThat(titelzeilen).hasSize(3).allMatch(zeile -> zeile.schrift() == Schrift.FETT);
+    assertThat(titelzeilen)
+        .allSatisfy(
+            zeile ->
+                assertThat(zeile.x() + zeile.text().length() * 11 * 11 / 20)
+                    .isLessThanOrEqualTo(503));
+    assertThat(String.join(" ", titelzeilen.stream().map(Druckelement.Text::text).toList()))
+        .isEqualTo(LANGER_TITEL);
+    assertThat(text(elemente, "Anzahl").y()).isEqualTo(413 - 2 * 13);
+  }
+
+  @Test
+  void setze_givenAngebotskopf_thenWederEinleitungssatzNochZahlungszielAberGrussUndName() {
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(angebotsdaten(null, TITEL, null), bogen(VORGABE));
+
+    // Then
+    assertThat(inhalte(elemente))
+        .noneMatch(inhalt -> inhalt.startsWith("Für meine Leistungen"))
+        .noneMatch(inhalt -> inhalt.startsWith("Bitte überweisen"))
+        .containsSubsequence("Gesamtbetrag brutto", "Mit freundlichen Grüßen", "Max Mustermann");
+  }
+
+  @Test
+  void setze_givenAngebotskopfUndKnappenPlatz_thenReserviertDerSchlussKeinZahlungsziel() {
+    // Given — ein unterer Rand von 86,4 mm (245 Punkte, mit der Steuer- und Bankzeile 275): Der
+    // Gruss steht bei 302, der Name bei 286 noch ueber der Untergrenze. Mit der Hoehe des
+    // Zahlungsziels darunter reichte der Block bis 244 und muesste auf Seite zwei.
+    final Briefbogen knapp = bogen(new Randmasse(250, 200, 985, 864, 200, 200));
+
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(angebotsdaten(null, TITEL, null), knapp);
+
+    // Then
+    assertThat(text(elemente, "Mit freundlichen Grüßen"))
+        .extracting(Druckelement.Text::seite, Druckelement.Text::y)
+        .containsExactly(1, 302);
+  }
+
+  @Test
+  void setze_givenEineBeschreibungUeberDieErsteSeite_thenBeginntDieTabelleUnterIhrAufSeiteZwei() {
+    // Given
+    final String beschreibung =
+        String.join(
+            "\n", IntStream.rangeClosed(1, 40).mapToObj(nummer -> "Absatz " + nummer).toList());
+
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(angebotsdaten(null, TITEL, beschreibung), bogen(VORGABE));
+
+    // Then — die Folgeseite beginnt an ihrem oberen Rand 785.
+    assertThat(text(elemente, "Absatz 1").seite()).isEqualTo(1);
+    assertThat(text(elemente, "Absatz 40")).extracting(Druckelement.Text::seite).isEqualTo(2);
+    assertThat(aufSeite(elemente, 2).getFirst()).isInstanceOf(Druckelement.Text.class);
+    assertThat(texte(aufSeite(elemente, 2)).getFirst().y()).isEqualTo(785);
+    assertThat(text(elemente, "Anzahl").seite()).isEqualTo(2);
+    assertThat(text(elemente, "Anzahl").y()).isLessThan(text(elemente, "Absatz 40").y());
+  }
+
+  @Test
+  void setze_givenAngebotskopfUndAnsprechpartner_thenStehtZHdUnterDerFirma() {
+    // Given
+    final Belegempfaenger mitPerson =
+        new Belegempfaenger(
+            "Franz Mustermann GmbH",
+            new Anschrift("Muster-Str. 24", "28217", "Bremen", "Deutschland"),
+            "Frau Anna Huber",
+            null);
+
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(angebotsdaten(mitPerson, null, TITEL, null), bogen(VORGABE));
+
+    // Then — im Anschriftfeld eine Zeile unter der Firma, die Strasse rueckt um sie nach unten.
+    assertThat(text(elemente, "z. Hd. Frau Anna Huber").y())
+        .isEqualTo(text(elemente, "Franz Mustermann GmbH").y() - 13);
+    assertThat(text(elemente, "Muster-Str. 24").y())
+        .isEqualTo(text(elemente, "Franz Mustermann GmbH").y() - 26);
+  }
 }

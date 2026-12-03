@@ -36,6 +36,13 @@ import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
  * unten. Der Einleitungssatz entfaellt — ueber negativen Positionen waere er sachlich falsch —, und
  * der Satz zum Zahlungsziel fehlt; der Gruss rueckt an seine Stelle. Positionstabelle, Kopf und
  * Fuss bleiben, wie sie sind, die Minuszeichen schreibt {@link Belegschreibweisen}.
+ *
+ * <p><b>Das Angebot</b> traegt einen {@link Angebotskopf} (Plan #578, E8): Die Ueberschrift heisst
+ * „Angebot", darunter steht „Gültig bis", wenn es eingetragen ist, und die Anrede rueckt um diese
+ * Zeile nach unten. Im Abstand des Einleitungssatzes folgen der Titel fett und nach einer Leerzeile
+ * die Beschreibung, beide auf die Breite der Tabelle umbrochen; die Tabelle beginnt im gewohnten
+ * Abstand unter der letzten Zeile, nach einer langen Beschreibung auch erst auf einer Folgeseite.
+ * Wie bei der Stornorechnung fehlen Einleitungssatz und Zahlungsziel.
  */
 /*
  * PMD.TooManyMethods: Der Satz eines ganzen Dokuments ist eine lange Folge von Schritten, und jeder
@@ -220,8 +227,7 @@ public final class Rechnungslayout {
     randstreifen(tabelle.seite());
     kopf();
     anschrift();
-    einleitung();
-    schluss(tabelle.setze(daten, TABELLE_OBEN));
+    schluss(tabelle.setze(daten, einleitung()));
     fuss();
     return List.copyOf(elemente);
   }
@@ -281,11 +287,8 @@ public final class Rechnungslayout {
     }
     querlinie(RAND_LINKS, RAND_RECHTS, ANSCHRIFTLINIE, STRICH, LINIE);
 
-    final Anschrift firma = daten.empfaenger().anschrift();
-    final List<String> oben = new ArrayList<>();
-    oben.add(daten.empfaenger().firma());
-    oben.addAll(Belegschreibweisen.gefuellt(firma.strasse()));
-    final int nachOben = stapelLinks(EMPFAENGER_OBEN, oben);
+    final int nachOben =
+        stapelLinks(EMPFAENGER_OBEN, Belegschreibweisen.empfaengerzeilenOben(daten));
     stapelLinks(nachOben - ABSATZ, Belegschreibweisen.empfaengerzeilenUnten(daten));
 
     rechts(
@@ -297,9 +300,15 @@ public final class Rechnungslayout {
 
   /**
    * Titel, Anrede und der Satz, der die Tabelle ankuendigt; bei einer Stornorechnung Titel, Bezug
-   * und Anrede.
+   * und Anrede, beim Angebot seine eigene Einleitung.
+   *
+   * @return die Hoehe der oberen Linie der Tabelle
    */
-  private void einleitung() {
+  private int einleitung() {
+    final @Nullable Angebotskopf angebot = daten.angebot();
+    if (angebot != null) {
+      return angebotseinleitung(angebot);
+    }
     final @Nullable Stornobezug bezug = daten.stornobezug();
     if (bezug == null) {
       links(TITEL, Schrift.FETT, GROESSE_TEXT, DUNKEL, "Rechnung " + daten.nummer());
@@ -310,19 +319,56 @@ public final class Rechnungslayout {
           GROESSE_TEXT,
           DUNKEL,
           Belegschreibweisen.einleitungssatz(daten.leistungszeitraum()));
-      return;
+      return TABELLE_OBEN;
     }
     links(TITEL, Schrift.FETT, GROESSE_TEXT, DUNKEL, "Stornorechnung " + daten.nummer());
     links(TITEL - ZEILE, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, bezug.zeile());
     links(ANREDE_OBEN - ZEILE, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, Belegschreibweisen.ANREDE);
+    return TABELLE_OBEN;
   }
 
   /**
-   * Zahlungsziel, Gruss und Name; eine Unterschrift steht nicht darunter. Eine Stornorechnung nennt
-   * kein Zahlungsziel, ihr Gruss steht an seiner Stelle.
+   * Ueberschrift, „Gültig bis", Anrede, Titel und Beschreibung des Angebots (Plan #578, E8).
+   *
+   * @return die Hoehe der oberen Linie der Tabelle, unter der letzten Zeile
+   */
+  private int angebotseinleitung(final Angebotskopf angebot) {
+    links(TITEL, Schrift.FETT, GROESSE_TEXT, DUNKEL, "Angebot " + daten.nummer());
+    int hoehe = TITEL;
+    final @Nullable String gueltigBis = angebot.gueltigBisZeile();
+    if (gueltigBis != null) {
+      hoehe -= ZEILE;
+      links(hoehe, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, gueltigBis);
+    }
+    hoehe -= TITEL - ANREDE_OBEN;
+    links(hoehe, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, Belegschreibweisen.ANREDE);
+    hoehe = lauftext(angebot.titel(), Schrift.FETT, hoehe - (ANREDE_OBEN - EINLEITUNG_OBEN));
+    final @Nullable String beschreibung = angebot.gesetzteBeschreibung();
+    if (beschreibung != null) {
+      hoehe = lauftext(beschreibung, Schrift.NORMAL, hoehe - ZEILE);
+    }
+    return tabelle.tabellenbeginn(daten, hoehe + ZEILE - (EINLEITUNG_OBEN - TABELLE_OBEN));
+  }
+
+  /**
+   * Ein umbrochener Lauftext, der ueber die Seite laufen darf.
+   *
+   * @return die Grundlinie, an der eine weitere Zeile stuende
+   */
+  private int lauftext(final String text, final Schrift schrift, final int erste) {
+    return tabelle.textzeilen(
+        tabelle.zeilenImSatzspiegel(text, GROESSE_TEXT),
+        erste,
+        ZEILE,
+        (zeile, hoehe) -> links(hoehe, schrift, GROESSE_TEXT, DUNKEL, zeile));
+  }
+
+  /**
+   * Zahlungsziel, Gruss und Name; eine Unterschrift steht nicht darunter. Stornorechnung und
+   * Angebot nennen kein Zahlungsziel, ihr Gruss steht an seiner Stelle.
    */
   private void schluss(final int tabelleUnten) {
-    final boolean mitZahlungsziel = daten.stornobezug() == null;
+    final boolean mitZahlungsziel = daten.stornobezug() == null && daten.angebot() == null;
     int hoehe =
         tabelle.platzFuer(
             tabelleUnten - ABSTAND_NACH_TABELLE, mitZahlungsziel ? SCHLUSS_HOEHE : ABSTAND_NAME);

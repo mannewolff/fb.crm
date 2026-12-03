@@ -362,4 +362,76 @@ class BelegschreibweisenTest {
     // Then
     assertThat(zeilen).containsExactly("USt-IdNr.: ATU12345678");
   }
+
+  // --- Ansprechpartner auf dem Angebot (Plan #578, E9) ---
+
+  /** Ein Beleg an die Alpen GmbH mit Frau Huber als Ansprechpartnerin, wahlweise als Angebot. */
+  private static RechnungDruckdaten anFrauHuber(
+      final @Nullable String ansprechpartner, final @Nullable Angebotskopf angebot) {
+    final RechnungDruckdaten beleg =
+        anKunden(new Anschrift("Ring 1", "1010", "Wien", "Österreich"), null);
+    return new RechnungDruckdaten(
+        beleg.absender(),
+        new Belegempfaenger(
+            "Alpen GmbH", beleg.empfaenger().anschrift(), ansprechpartner, "AT", null),
+        beleg.nummer(),
+        beleg.rechnungDatum(),
+        null,
+        List.of(),
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        0,
+        null,
+        null,
+        null,
+        null,
+        angebot);
+  }
+
+  private static final Angebotskopf ANGEBOT =
+      new Angebotskopf(null, "Einführung KI-Werkzeuge", null);
+
+  @Test
+  void empfaengerzeilenOben_givenAngebotskopfUndAnsprechpartner_thenStehtZHdUnterDerFirma() {
+    // When
+    final List<String> zeilen =
+        Belegschreibweisen.empfaengerzeilenOben(anFrauHuber("Frau Anna Huber", ANGEBOT));
+
+    // Then
+    assertThat(zeilen).containsExactly("Alpen GmbH", "z. Hd. Frau Anna Huber", "Ring 1");
+  }
+
+  @Test
+  void empfaengerzeilenOben_givenAnsprechpartnerOhneAngebotskopf_thenStehtKeineZeileZHd() {
+    // Given — eine Stornorechnung kopiert den Empfaenger ihrer Ursprungsrechnung; ihr Druck
+    // bleibt, wie er war.
+
+    // When
+    final List<String> zeilen =
+        Belegschreibweisen.empfaengerzeilenOben(anFrauHuber("Frau Anna Huber", null));
+
+    // Then
+    assertThat(zeilen).containsExactly("Alpen GmbH", "Ring 1");
+  }
+
+  @Test
+  void empfaengerzeilenOben_givenAngebotskopfOhneAnsprechpartner_thenNurFirmaUndStrasse() {
+    // When
+    final List<String> zeilen = Belegschreibweisen.empfaengerzeilenOben(anFrauHuber(null, ANGEBOT));
+
+    // Then
+    assertThat(zeilen).containsExactly("Alpen GmbH", "Ring 1");
+  }
+
+  @Test
+  void empfaengerzeilenOben_givenKeineStrasse_thenLaesstSieKeineLuecke() {
+    // Given
+    final RechnungDruckdaten ohneStrasse =
+        anKunden(new Anschrift(null, "1010", "Wien", null), null);
+
+    // When / Then
+    assertThat(Belegschreibweisen.empfaengerzeilenOben(ohneStrasse)).containsExactly("Alpen GmbH");
+  }
 }

@@ -1,10 +1,9 @@
 package org.mwolff.fbcrm.rechnung.application;
 
 import java.math.BigDecimal;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.function.IntConsumer;
-import java.util.regex.Pattern;
+import java.util.function.ObjIntConsumer;
 import org.mwolff.fbcrm.rechnung.application.RechnungDruckdaten.Druckposition;
 
 /**
@@ -27,18 +26,20 @@ import org.mwolff.fbcrm.rechnung.application.RechnungDruckdaten.Druckposition;
  * eigene USt-IdNr. Was die letzte Position fuer den Block zuruecklegt, richtet sich nach der Zahl
  * dieser Zeilen, damit er mit ihr auf einer Seite bleibt.
  *
- * <p><b>Der Umbruch in der Spalte wird geschaetzt.</b> Wie breit ein Text wirklich ist, weiss nur
- * der Drucker — er hat die Schrift. Der Satz rechnet deshalb mit einer mittleren Zeichenbreite von
- * {@value #ZEICHENBREITE_ZAEHLER}/{@value #ZEICHENBREITE_NENNER} der Schriftgroesse und bricht
- * lieber eine Silbe zu frueh um als eine zu spaet.
+ * <p><b>Der Umbruch in der Spalte wird geschaetzt</b>, nach der Regel des {@link Zeilenumbruch}s.
+ *
+ * <p><b>Textzeilen vor der Tabelle</b> (Plan #578, E8): Titel und Beschreibung eines Angebots
+ * brechen nach derselben Schaetzung auf die Breite des Satzspiegels um und duerfen ueber die Seite
+ * hinauslaufen. Darum setzt auch sie die Tabelle, die die laufende Seite fuehrt; die Tabelle
+ * beginnt danach unter ihnen, und mit ihrer Kopfzeile reisst sie die erste Position nicht ab.
  */
 /*
  * PMD.TooManyMethods: Die Tabelle ist eine Folge benannter Satzschritte — Kopfzeile, Position,
  * Summenzeile, Rahmen, Seitenwechsel, Umbruch — und dazu die eine Frage, ob der Rest der Seite die
- * Untergrenze haelt. Die Schwelle der Regel liegt bei zehn Methoden. Sie zu halten hiesse, die
- * Schritte zu wenigen grossen Methoden zusammenzuziehen oder den Umbruch abzuspalten, der allein
- * fuer diese Spalte gilt — beides waere schlechter zu lesen als die Folge kleiner Schritte an einer
- * Stelle.
+ * Untergrenze haelt, dazu die Satzschritte fuer Textzeilen vor der Tabelle (Plan #578, E8). Die
+ * Schwelle der Regel liegt bei zehn Methoden. Den Umbruch traegt schon der {@link Zeilenumbruch};
+ * die Schwelle weiter zu halten hiesse, die Schritte zu wenigen grossen Methoden zusammenzuziehen —
+ * schlechter zu lesen als die Folge kleiner Schritte an einer Stelle.
  */
 @SuppressWarnings("PMD.TooManyMethods")
 final class Positionstabelle {
@@ -72,15 +73,6 @@ final class Positionstabelle {
 
   /** Die kraeftige Linie unter der Kopfzeile, der letzten Position und der Steuer. */
   private static final int STRICH_KRAEFTIG = 2;
-
-  /** Zaehler der geschaetzten mittleren Zeichenbreite, gemessen an der Schriftgroesse. */
-  private static final int ZEICHENBREITE_ZAEHLER = 11;
-
-  /** Nenner der geschaetzten mittleren Zeichenbreite. */
-  private static final int ZEICHENBREITE_NENNER = 20;
-
-  /** Die Wortgrenze, an der ein Positionstext umbrochen wird. */
-  private static final Pattern WORTGRENZE = Pattern.compile(" ");
 
   private final Satzspiegel ersteSeite;
 
@@ -181,6 +173,73 @@ final class Positionstabelle {
     querlinie(hoehe - DOPPELSTRICH, STRICH);
     senkrechte(rahmenOben, hoehe);
     return unterDenRahmen(hoehe - DOPPELSTRICH, unterDemBlock);
+  }
+
+  /**
+   * Wo die Tabelle beginnt, wenn Text ueber ihr steht, der ueber die Seite laufen darf (Plan #578,
+   * E8): dort, wenn ihre Kopfzeile und die erste Position die Tabellenuntergrenze halten — ist sie
+   * zugleich die letzte, mit dem Summenblock —, sonst oben auf einem neuen Blatt. So bleibt keine
+   * Kopfzeile allein am Fuss einer Seite.
+   *
+   * @param daten die Positionen und Summen
+   * @param oben die Hoehe, an der die obere Linie der Tabelle stehen soll
+   * @return die Hoehe der oberen Linie der Tabelle
+   */
+  int tabellenbeginn(final RechnungDruckdaten daten, final int oben) {
+    final List<Druckposition> positionen = daten.positionen();
+    final int summenblock =
+        summenblockHoehe(daten.steuerhinweis() == null, unterDemSummenblock(daten).size());
+    final int erste =
+        positionen.isEmpty()
+            ? 0
+            : umbrochen(positionstext(positionen.getFirst()), spiegel()).size() * ZEILENHOEHE;
+    final int reserve = positionen.size() > 1 ? 0 : summenblock;
+    if (haeltDieUntergrenze(
+        oben - KOPFZEILE_HOEHE - erste - reserve, spiegel().tabelleUntergrenze())) {
+      return oben;
+    }
+    return seitenwechsel();
+  }
+
+  /**
+   * Setzt Textzeilen untereinander auf die laufende Seite; eine Zeile, deren Grundlinie die
+   * Inhaltsuntergrenze nicht mehr haelt, beginnt oben auf einem neuen Blatt (Plan #578, E8). Eine
+   * leere Zeile belegt ihre Hoehe, gesetzt wird sie nicht.
+   *
+   * @param zeilen die Zeilen in ihrer Reihenfolge
+   * @param erste die Grundlinie der ersten Zeile
+   * @param abstand der Abstand von Grundlinie zu Grundlinie
+   * @param setzer setzt eine Zeile an ihrer Grundlinie auf die laufende Seite
+   * @return die Grundlinie, an der eine weitere Zeile stuende
+   */
+  int textzeilen(
+      final List<String> zeilen,
+      final int erste,
+      final int abstand,
+      final ObjIntConsumer<String> setzer) {
+    int hoehe = erste;
+    for (final String zeile : zeilen) {
+      if (!haeltDieUntergrenze(hoehe, spiegel().inhaltUntergrenze())) {
+        hoehe = seitenwechsel();
+      }
+      if (!zeile.isEmpty()) {
+        setzer.accept(zeile, hoehe);
+      }
+      hoehe -= abstand;
+    }
+    return hoehe;
+  }
+
+  /**
+   * Bricht einen Lauftext in Absaetzen auf die Breite des Satzspiegels der laufenden Seite um (Plan
+   * #578, E8), nach der Regel des {@link Zeilenumbruch}s.
+   *
+   * @param text der Text, etwa Titel oder Beschreibung eines Angebots
+   * @param groesse die Schriftgroesse, in der er gesetzt wird
+   * @return die Zeilen in ihrer Reihenfolge
+   */
+  List<String> zeilenImSatzspiegel(final String text, final int groesse) {
+    return Zeilenumbruch.inAbsaetzen(text, spiegel().rechts() - spiegel().links(), groesse);
   }
 
   /**
@@ -372,33 +431,7 @@ final class Positionstabelle {
 
   /** Bricht den Text auf die Breite der Spalte „Position" im genannten Satzspiegel um. */
   private static List<String> umbrochen(final String text, final Satzspiegel spiegel) {
-    final int spalte = spiegel.positionsbreite() - 2 * INNENABSTAND;
-    final int hoechstens =
-        spalte * ZEICHENBREITE_NENNER / (GROESSE_TABELLE * ZEICHENBREITE_ZAEHLER);
-    final List<String> zeilen = new ArrayList<>();
-    final StringBuilder zeile = new StringBuilder();
-    for (final String wort : WORTGRENZE.split(text, -1)) {
-      for (final String stueck : zerlegt(wort, hoechstens)) {
-        if (!zeile.isEmpty() && zeile.length() + 1 + stueck.length() > hoechstens) {
-          zeilen.add(zeile.toString());
-          zeile.setLength(0);
-        }
-        if (!zeile.isEmpty()) {
-          zeile.append(' ');
-        }
-        zeile.append(stueck);
-      }
-    }
-    zeilen.add(zeile.toString());
-    return zeilen;
-  }
-
-  /** Ein Wort, das allein schon breiter ist als die Spalte, wird hart getrennt. */
-  private static List<String> zerlegt(final String wort, final int hoechstens) {
-    final List<String> stuecke = new ArrayList<>();
-    for (int anfang = 0; anfang < wort.length(); anfang += hoechstens) {
-      stuecke.add(wort.substring(anfang, Math.min(anfang + hoechstens, wort.length())));
-    }
-    return stuecke;
+    return Zeilenumbruch.umbrochen(
+        text, spiegel.positionsbreite() - 2 * INNENABSTAND, GROESSE_TABELLE);
   }
 }

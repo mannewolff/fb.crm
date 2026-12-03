@@ -1,6 +1,6 @@
 package org.mwolff.fbcrm.rechnung.web;
 
-import java.util.regex.Pattern;
+import org.mwolff.fbcrm.rechnung.application.Belegdateiname;
 import org.mwolff.fbcrm.rechnung.application.Rechnungsdokument;
 
 /**
@@ -15,17 +15,15 @@ import org.mwolff.fbcrm.rechnung.application.Rechnungsdokument;
  * <p><b>Warum die Nummer dabei gesaeubert wird.</b> Welche Form eine Rechnungsnummer hat, bestimmt
  * das Nummernmuster der Einstellungen, und das erlaubt freien Text zwischen den Platzhaltern — auch
  * {@code /}, etwa fuer „2026/3". Ein {@code /} im Dateinamen ist bei jedem Empfaenger ein
- * Pfadtrenner. Darum wird hier jedes Zeichen ausserhalb von Buchstaben, Ziffern, {@code -}, {@code
- * _} und {@code .} zu {@code -}.
+ * Pfadtrenner. Darum wird jedes Zeichen ausserhalb von Buchstaben, Ziffern, {@code -}, {@code _}
+ * und {@code .} zu {@code -} — nach der Regel in {@link Belegdateiname}, die auch das Angebot nutzt
+ * (Plan #578, E13).
  *
  * <p>Die Saeuberung ersetzt {@link org.mwolff.fbcrm.common.web.Anlagekopf} nicht und wird von ihm
  * nicht ersetzt: Dort geht es um die HTTP-Kopfzeile, die den Namen transportiert, hier um den Namen
  * selbst. Beides greift hintereinander.
  */
 final class Rechnungsdateiname {
-
-  /** Alles, was in einem Dateinamen nichts zu suchen hat — Pfadtrenner eingeschlossen. */
-  private static final Pattern UNERWUENSCHT = Pattern.compile("[^A-Za-z0-9._-]");
 
   private Rechnungsdateiname() {}
 
@@ -50,6 +48,6 @@ final class Rechnungsdateiname {
   }
 
   private static String name(final String vorsatz, final String nummer) {
-    return vorsatz + UNERWUENSCHT.matcher(nummer).replaceAll("-") + ".pdf";
+    return Belegdateiname.fuer(vorsatz, nummer);
   }
 }

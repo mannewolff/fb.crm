@@ -38,6 +38,10 @@ import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
  *     Grund „Geschäftskunde im EU-Ausland", sonst {@code null}
  * @param eigeneUmsatzsteuerIdBeimHinweis die eigene USt-IdNr., die unter dem Hinweis steht — nur
  *     beim Grund „Geschäftskunde im EU-Ausland", sonst {@code null}
+ * @param angebot bei einem Angebotsdokument Gueltigkeit, Titel und Beschreibung, sonst {@code null}
+ *     (Plan #578, E8); ist er gesetzt, traegt der Beleg die Ueberschrift „Angebot" mit diesen
+ *     Angaben, keinen Einleitungssatz und keinen Satz zum Zahlungsziel, und der Ansprechpartner des
+ *     Empfaengers steht unter der Firma
  */
 public record RechnungDruckdaten(
     Belegabsender absender,
@@ -54,11 +58,72 @@ public record RechnungDruckdaten(
     @Nullable Stornobezug stornobezug,
     @Nullable String steuerhinweis,
     @Nullable String kundenUmsatzsteuerId,
-    @Nullable String eigeneUmsatzsteuerIdBeimHinweis) {
+    @Nullable String eigeneUmsatzsteuerIdBeimHinweis,
+    @Nullable Angebotskopf angebot) {
 
   /** Nimmt die Positionen als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public RechnungDruckdaten {
     positionen = List.copyOf(positionen);
+  }
+
+  /**
+   * Ein Beleg, der kein Angebot ist — so bauen ihn alle Stellen, die eine Rechnung setzen (Plan
+   * #578, E8).
+   *
+   * @param absender eigene Angaben
+   * @param empfaenger Firma und Anschrift
+   * @param nummer die Rechnungsnummer
+   * @param rechnungDatum Datum der Rechnung
+   * @param leistungszeitraum Zeitraum der Leistung als Text, oder {@code null}
+   * @param positionen die Positionen in ihrer Reihenfolge
+   * @param netto Netto-Summe
+   * @param steuersatz Steuersatz in Prozent
+   * @param steuer Steuer auf die Netto-Summe
+   * @param brutto Brutto-Summe
+   * @param zahlungszielTage Zahlungsziel in Tagen
+   * @param stornobezug Nummer und Datum der aufgehobenen Rechnung, oder {@code null}
+   * @param steuerhinweis der Hinweis ohne Mehrwertsteuer, oder {@code null}
+   * @param kundenUmsatzsteuerId die gedruckte USt-IdNr. des Kunden, oder {@code null}
+   * @param eigeneUmsatzsteuerIdBeimHinweis die eigene USt-IdNr. beim Hinweis, oder {@code null}
+   */
+  /*
+   * Fuenfzehn Parameter, weil die Rechnung fuenfzehn Angaben ohne das Angebot traegt; der
+   * Konstruktor erspart jeder Stelle, die eine Rechnung setzt, die leere Angabe (Plan #578, E8).
+   */
+  @SuppressWarnings("PMD.ExcessiveParameterList")
+  public RechnungDruckdaten(
+      final Belegabsender absender,
+      final Belegempfaenger empfaenger,
+      final String nummer,
+      final LocalDate rechnungDatum,
+      final @Nullable String leistungszeitraum,
+      final List<Druckposition> positionen,
+      final BigDecimal netto,
+      final BigDecimal steuersatz,
+      final BigDecimal steuer,
+      final BigDecimal brutto,
+      final int zahlungszielTage,
+      final @Nullable Stornobezug stornobezug,
+      final @Nullable String steuerhinweis,
+      final @Nullable String kundenUmsatzsteuerId,
+      final @Nullable String eigeneUmsatzsteuerIdBeimHinweis) {
+    this(
+        absender,
+        empfaenger,
+        nummer,
+        rechnungDatum,
+        leistungszeitraum,
+        positionen,
+        netto,
+        steuersatz,
+        steuer,
+        brutto,
+        zahlungszielTage,
+        stornobezug,
+        steuerhinweis,
+        kundenUmsatzsteuerId,
+        eigeneUmsatzsteuerIdBeimHinweis,
+        null);
   }
 
   /**

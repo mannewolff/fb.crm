@@ -11,6 +11,7 @@ import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.common.Iban;
 import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
+import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 
 /**
  * Wie Betrag, Zahl und zusammengesetzte Zeilen auf dem Beleg geschrieben werden (Plan #363, E7).
@@ -113,6 +114,23 @@ public final class Belegschreibweisen {
    */
   static @Nullable String ortszeile(final Anschrift anschrift) {
     return verbunden(" ", anschrift.plz(), anschrift.ort());
+  }
+
+  /**
+   * Die Zeilen der Empfaengeranschrift ueber dem Absatz: die Firma, beim Angebot der
+   * Ansprechpartner als „z. Hd. Frau Anna Huber", und die Strasse (Plan #578, E9). Den
+   * Ansprechpartner druckt nur das Angebot: Eine Stornorechnung kopiert den Empfaenger ihrer
+   * Ursprungsrechnung, und ihr Druck bleibt, wie er war. Kupferwolke und Briefbogen setzen die
+   * Zeilen gleich.
+   *
+   * @param daten der Beleg
+   * @return die gefuellten Zeilen in ihrer Reihenfolge, die Firma zuerst
+   */
+  static List<String> empfaengerzeilenOben(final RechnungDruckdaten daten) {
+    final Belegempfaenger empfaenger = daten.empfaenger();
+    final @Nullable String zuHaenden =
+        daten.angebot() == null ? null : mit("z. Hd. ", empfaenger.ansprechpartner());
+    return gefuellt(empfaenger.firma(), zuHaenden, empfaenger.anschrift().strasse());
   }
 
   /**
