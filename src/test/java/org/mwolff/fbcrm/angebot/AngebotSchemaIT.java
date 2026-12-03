@@ -108,7 +108,7 @@ class AngebotSchemaIT extends AbstractIntegrationTest {
   }
 
   @Test
-  void migration_thenBothTablesExistAndTheNumberRangeIsGone() {
+  void migration_thenBothTablesExistBesideTheNumberRangeOfV45() {
     // When
     final Integer tabellen =
         jdbc.queryForObject(
@@ -116,8 +116,8 @@ class AngebotSchemaIT extends AbstractIntegrationTest {
                 + " AND table_name IN ('angebot', 'angebot_position', 'angebot_nummernkreis')",
             Integer.class);
 
-    // Then
-    assertThat(tabellen).isEqualTo(2);
+    // Then — den Nummernkreis nahm V11 weg, V45 legt ihn fuer die Angebotsnummer neu an (#579).
+    assertThat(tabellen).isEqualTo(3);
   }
 
   @Test

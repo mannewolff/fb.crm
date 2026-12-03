@@ -162,7 +162,7 @@ class AngebotStatusMigrationIT extends AbstractIntegrationTest {
   }
 
   @Test
-  void migration_thenTheColumnsOfTheBelegAndTheNumberRangeAreGone() {
+  void migration_thenTheColumnsOfTheBelegAndTheOldNumberRangeAreGone() {
     // When
     flywayBis("latest").migrate();
     final List<String> spalten =
@@ -171,14 +171,17 @@ class AngebotStatusMigrationIT extends AbstractIntegrationTest {
                 + " WHERE table_schema = ? AND table_name = 'angebot' ORDER BY column_name",
             String.class,
             PROBE);
-    final Integer nummernkreis =
+    final Integer alterZaehler =
         jdbc.queryForObject(
-            "SELECT count(*) FROM information_schema.tables"
-                + " WHERE table_schema = ? AND table_name = 'angebot_nummernkreis'",
+            "SELECT count(*) FROM information_schema.columns"
+                + " WHERE table_schema = ? AND table_name = 'angebot_nummernkreis'"
+                + " AND column_name = 'naechste'",
             Integer.class,
             PROBE);
 
-    // Then — version und geaendert_von kommen mit V33 hinzu (Issue #439).
+    // Then — version und geaendert_von kommen mit V33 hinzu (Issue #439); nummer und gueltig_bis
+    // bringt V45 fuer das Angebotsdokument zurueck (Issue #579), ebenso einen Nummernkreis mit
+    // der Spalte naechste_nummer. Der Zaehler von V6 (Spalte naechste) bleibt weg.
     assertThat(spalten)
         .containsExactly(
             "angebot_datum",
@@ -186,16 +189,18 @@ class AngebotStatusMigrationIT extends AbstractIntegrationTest {
             "created_at",
             "firma_id",
             "geaendert_von",
+            "gueltig_bis",
             "id",
             "intern",
             "leistungsbeschreibung",
+            "nummer",
             "status",
             "storniert",
             "storno_grund",
             "titel",
             "updated_at",
             "version");
-    assertThat(nummernkreis).isZero();
+    assertThat(alterZaehler).isZero();
   }
 
   @Test

@@ -146,7 +146,7 @@ class AngebotsdokumentMigrationIT extends AbstractIntegrationTest {
     // Then — E4: das Muster AN-{JJJJ}-{NNNN}, Stand 0; der Kreis hat noch keine Jahreszeile, und
     // eine fehlende Zeile heisst „naechste Nummer 1" (#504, Kriterium 16).
     assertThat(einstellungen)
-        .containsEntry("id", (short) 1)
+        .containsEntry("id", 1)
         .containsEntry("nummer_muster", "AN-{JJJJ}-{NNNN}")
         .containsEntry("version", 0L)
         .containsEntry("geaendert_von", null);
