@@ -1,6 +1,7 @@
 import { ThemeProvider } from '@mui/material/styles';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Traeger, Wiedervorlage as WiedervorlageDaten } from '../api/wiedervorlagen';
@@ -79,8 +80,45 @@ function standWeg(anfang: WiedervorlageDaten | null) {
   };
 }
 
+/**
+ * Eine Antwort, die erst kommt, wenn die Probe sie liefert. `liefern` wartet, bis die Karte sie
+ * ganz verarbeitet hat — eine Probe danach sieht also, was die Antwort angerichtet hat.
+ */
+function spaeteAntwort() {
+  let aufloesen!: (antwort: Response) => void;
+  const antwort = new Promise<Response>((weiter) => {
+    aufloesen = weiter;
+  });
+  return {
+    route: () => antwort,
+    liefern: async (geliefert: () => Response) => {
+      await act(async () => {
+        aufloesen(geliefert());
+        await new Promise((weiter) => setTimeout(weiter, 0));
+      });
+    },
+  };
+}
+
+/** Die Wiedervorlage der Firma — derselbe Stand (`version`), den die spaete Antwort traegt. */
+const AN_DER_FIRMA: WiedervorlageDaten = {
+  datum: '2026-12-15',
+  notiz: 'Firma anrufen',
+  gespeichertVon: 'Anna Berg',
+  version: 0,
+};
+
 function renderKarte(traeger: Traeger = ANGEBOT) {
   return renderMitTheme(<Wiedervorlage traeger={traeger} />);
+}
+
+/** Wechselt die gezeigte Karte zum genannten Traeger, wie es die Seite beim Navigieren tut. */
+function wechseln(rerender: (ui: ReactNode) => void, traeger: Traeger) {
+  rerender(
+    <ThemeProvider theme={theme}>
+      <Wiedervorlage traeger={traeger} />
+    </ThemeProvider>,
+  );
 }
 
 function datumFeld() {
@@ -626,5 +664,152 @@ describe('Wiedervorlage', () => {
       expect(screen.getByText('Nichts vorgemerkt.')).toBeInTheDocument();
     });
     expect(screen.queryByTestId('wiedervorlage-datum')).not.toBeInTheDocument();
+  });
+
+  it('eine spaete Speicherantwort des alten Traegers ueberschreibt den neuen nicht (Issue #620)', async () => {
+    const nutzer = userEvent.setup();
+    const spaet = spaeteAntwort();
+    let gesendet: unknown = null;
+    const abruf = fetchNachPfad({
+      [`GET ${WEG}`]: json(200, { wiedervorlage: null }),
+      [`POST ${WEG}`]: spaet.route,
+      [`GET ${WEG_FIRMA}`]: json(200, { wiedervorlage: AN_DER_FIRMA }),
+      [`PUT ${WEG_FIRMA}`]: (rumpf) => {
+        gesendet = alsJson(rumpf);
+        return json(200, { ...AN_DER_FIRMA, version: 1 })();
+      },
+    });
+
+    const { rerender } = renderKarte();
+    await setzenOeffnen(nutzer);
+    await nutzer.type(datumFeld(), '2026-12-09');
+    await nutzer.type(notizFeld(), NOTIZ);
+    await nutzer.click(taste('Speichern'));
+    wechseln(rerender, FIRMA);
+    expect(await screen.findByTestId('wiedervorlage-datum')).toHaveTextContent('15.12.2026');
+
+    await spaet.liefern(
+      json(201, { datum: '2026-12-09', notiz: NOTIZ, gespeichertVon: 'Ben Krause', version: 0 }),
+    );
+
+    // Die Karte der Firma zeigt weiter deren Stand, und ihre Tasten sind frei.
+    expect(screen.getByTestId('wiedervorlage-datum')).toHaveTextContent('15.12.2026');
+    expect(screen.getByTestId('wiedervorlage-notiz')).toHaveTextContent('Firma anrufen');
+    expect(screen.getByTestId('wiedervorlage-von')).toHaveTextContent(
+      'zuletzt gespeichert von Anna Berg',
+    );
+    // Erneutes Speichern legt die Daten der Firma vor, nicht die des Angebots.
+    await aendernOeffnen(nutzer);
+    expect(datumFeld()).toHaveValue('2026-12-15');
+    expect(notizFeld()).toHaveValue('Firma anrufen');
+    await nutzer.click(taste('Speichern'));
+    await waitFor(() => {
+      expect(gesendet).toEqual({ datum: '2026-12-15', notiz: 'Firma anrufen' });
+    });
+    expect(abruf).toHaveBeenCalledWith(
+      WEG_FIRMA,
+      expect.objectContaining({
+        method: 'PUT',
+        headers: expect.objectContaining({ 'If-Match': '"0"' }) as unknown,
+      }),
+    );
+  });
+
+  it('eine spaete Abweisung des alten Traegers meldet am neuen nichts', async () => {
+    const nutzer = userEvent.setup();
+    const spaet = spaeteAntwort();
+    fetchNachPfad({
+      [`GET ${WEG}`]: json(200, { wiedervorlage: UEBERFAELLIG }),
+      [`PUT ${WEG}`]: spaet.route,
+      [`GET ${WEG_FIRMA}`]: json(200, { wiedervorlage: AN_DER_FIRMA }),
+    });
+
+    const { rerender } = renderKarte();
+    await aendernOeffnen(nutzer);
+    await datumSetzen(nutzer, '2027-01-04');
+    await nutzer.click(taste('Speichern'));
+    wechseln(rerender, FIRMA);
+    expect(await screen.findByTestId('wiedervorlage-datum')).toHaveTextContent('15.12.2026');
+
+    await spaet.liefern(abweisung('veraltet', 'Anna Berg'));
+
+    expect(
+      screen.queryByText('Anna Berg hat diesen Eintrag inzwischen geändert (10:42).'),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Deine Eingaben' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Datum/)).not.toBeInTheDocument();
+    expect(taste('Ändern')).toBeEnabled();
+  });
+
+  it('ein spaeter Ausfall beim Speichern am alten Traeger meldet am neuen nichts', async () => {
+    const nutzer = userEvent.setup();
+    const spaet = spaeteAntwort();
+    fetchNachPfad({
+      [`GET ${WEG}`]: json(200, { wiedervorlage: null }),
+      [`POST ${WEG}`]: spaet.route,
+      [`GET ${WEG_FIRMA}`]: json(200, { wiedervorlage: AN_DER_FIRMA }),
+    });
+
+    const { rerender } = renderKarte();
+    await setzenOeffnen(nutzer);
+    await nutzer.type(datumFeld(), '2026-12-09');
+    await nutzer.click(taste('Speichern'));
+    wechseln(rerender, FIRMA);
+    expect(await screen.findByTestId('wiedervorlage-datum')).toHaveTextContent('15.12.2026');
+
+    await spaet.liefern(problem(503, 'Nicht erreichbar.'));
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^Datum/)).not.toBeInTheDocument();
+  });
+
+  it('ein spaetes „Erledigt" des alten Traegers raeumt den neuen nicht ab', async () => {
+    const nutzer = userEvent.setup();
+    const spaet = spaeteAntwort();
+    fetchNachPfad({
+      [`GET ${WEG}`]: json(200, { wiedervorlage: UEBERFAELLIG }),
+      [`DELETE ${WEG}`]: spaet.route,
+      [`GET ${WEG_FIRMA}`]: json(200, { wiedervorlage: AN_DER_FIRMA }),
+    });
+
+    const { rerender } = renderKarte();
+    await nutzer.click(await screen.findByRole('button', { name: 'Erledigt' }));
+    wechseln(rerender, FIRMA);
+    expect(await screen.findByTestId('wiedervorlage-datum')).toHaveTextContent('15.12.2026');
+
+    await spaet.liefern(leer(204));
+
+    expect(screen.getByTestId('wiedervorlage-datum')).toHaveTextContent('15.12.2026');
+    expect(screen.queryByText('Nichts vorgemerkt.')).not.toBeInTheDocument();
+    expect(taste('Erledigt')).toBeEnabled();
+  });
+
+  it('ein spaetes „Neu laden" des alten Traegers schreibt nichts in den neuen', async () => {
+    const nutzer = userEvent.setup();
+    const spaet = spaeteAntwort();
+    let lesen = 0;
+    fetchNachPfad({
+      [`GET ${WEG}`]: () => {
+        lesen += 1;
+        return lesen === 1 ? json(200, { wiedervorlage: UEBERFAELLIG })() : spaet.route();
+      },
+      [`PUT ${WEG}`]: abweisung('veraltet', 'Anna Berg'),
+      [`GET ${WEG_FIRMA}`]: json(200, { wiedervorlage: AN_DER_FIRMA }),
+    });
+
+    const { rerender } = renderKarte();
+    await aendernOeffnen(nutzer);
+    await nutzer.click(taste('Speichern'));
+    await nutzer.click(await screen.findByRole('button', { name: 'Neu laden' }));
+    wechseln(rerender, FIRMA);
+    expect(await screen.findByTestId('wiedervorlage-datum')).toHaveTextContent('15.12.2026');
+
+    await spaet.liefern(
+      json(200, { wiedervorlage: { ...UEBERFAELLIG, datum: '2027-02-01', version: 7 } }),
+    );
+
+    expect(screen.getByTestId('wiedervorlage-datum')).toHaveTextContent('15.12.2026');
+    expect(screen.queryByLabelText(/^Datum/)).not.toBeInTheDocument();
+    expect(taste('Ändern')).toBeEnabled();
   });
 });

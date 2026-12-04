@@ -2,7 +2,7 @@ import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 
 import {
@@ -33,7 +33,7 @@ import WeicheTaste from './WeicheTaste';
  * <b>Sie laedt selbst</b>, wie `Kommentare` und `Verlauf`: Die Wiedervorlage hat einen eigenen
  * Stand und kommt nicht mit ihrem Traeger (E7, Kriterium 15). Ein Ausfall meldet darum nur diese
  * Karte. Gelesen wird neu, sobald der Traeger wechselt; eine spaete Antwort des alten schreibt
- * nichts mehr.
+ * nichts mehr — weder vom Lesen noch vom Speichern, Erledigen oder „Neu laden" (Issue #620).
  *
  * <b>Ein einzelner Stand, keine Liste</b> (E16): Ohne Wiedervorlage steht „Nichts vorgemerkt." mit
  * „Wiedervorlage setzen"; mit Wiedervorlage stehen Datum, Notiz und „zuletzt gespeichert von
@@ -109,6 +109,21 @@ async function laden(traeger: Traeger): Promise<Gelesen> {
   }
 }
 
+/** Der Ausgang eines Schritts am Server: sein Ergebnis, oder die Ursache, an der er scheiterte. */
+type Ausgang<T> = { readonly wert: T } | { readonly ursache: unknown };
+
+/**
+ * Wartet den Schritt ab und gibt seinen Ausgang zurueck, statt zu werfen — so prueft jeder Schritt
+ * an genau einer Stelle, ob sein Traeger noch gezeigt wird, bevor er Zustand setzt (Issue #620).
+ */
+async function ausgang<T>(schritt: Promise<T>): Promise<Ausgang<T>> {
+  try {
+    return { wert: await schritt };
+  } catch (ursache: unknown) {
+    return { ursache };
+  }
+}
+
 /** Das Formular zum Setzen (ohne Wiedervorlage) oder zum Aendern der genannten. */
 function formularZu(wiedervorlage: WiedervorlageDaten | null): Formular {
   return wiedervorlage === null
@@ -152,10 +167,20 @@ export default function Wiedervorlage({ traeger }: WiedervorlageProps) {
   // Die Abweisung eines Schritts auf altem Stand, ungeprueft — die Konfliktmeldung liest sie selbst.
   const [abweisung, setzeAbweisung] = useState<unknown>(null);
   const [eigene, setzeEigene] = useState<readonly EigeneEingabe[] | null>(null);
+  /**
+   * Zaehlt die gezeigten Traeger: Jeder Wechsel und der Ausbau zaehlen weiter. Ein Schritt merkt sich
+   * den Stand beim Start und schreibt nach seiner Antwort nur, wenn er noch gilt — sonst landete die
+   * spaete Antwort des alten Traegers in der Karte des neuen, und ein erneutes Speichern legte sie
+   * dort vor (Issue #620).
+   */
+  const traegerLauf = useRef(0);
 
   useEffect(() => {
     let aktuell = true;
+    const lauf = traegerLauf;
     setzeStand('laedt');
+    // Ein Schritt am alten Traeger haelt die Tasten des neuen nicht fest.
+    setzeLaeuft(false);
     setzeFormular(null);
     setzeMeldung(null);
     setzeAbweisung(null);
@@ -174,6 +199,7 @@ export default function Wiedervorlage({ traeger }: WiedervorlageProps) {
     });
     return () => {
       aktuell = false;
+      lauf.current += 1;
     };
   }, [art, id]);
 
@@ -187,51 +213,57 @@ export default function Wiedervorlage({ traeger }: WiedervorlageProps) {
       setzeFormular(geprueft.fehler);
       return;
     }
+    const lauf = traegerLauf.current;
     setzeMeldung(null);
     setzeAbweisung(null);
     setzeLaeuft(true);
-    try {
-      const gespeichert =
-        offen.version === null
-          ? await wiedervorlageSetzen(traeger, geprueft.eingabe)
-          : await wiedervorlageAendern(traeger, offen.version, geprueft.eingabe);
-      setzeWiedervorlage(gespeichert);
+    const ergebnis = await ausgang(
+      offen.version === null
+        ? wiedervorlageSetzen(traeger, geprueft.eingabe)
+        : wiedervorlageAendern(traeger, offen.version, geprueft.eingabe),
+    );
+    if (lauf !== traegerLauf.current) {
+      return;
+    }
+    setzeLaeuft(false);
+    if ('wert' in ergebnis) {
+      setzeWiedervorlage(ergebnis.wert);
       setzeFormular(null);
-    } catch (ursache: unknown) {
-      if (istBearbeitungskonflikt(ursache)) {
-        setzeAbweisung(ursache);
-        setzeEigene(eigeneZu(offen));
-        return;
-      }
-      // Eine Feldmeldung des Servers steht am Feld, jeder andere Fehlschlag in der Karte.
-      const meldungen = feldMeldungen(ursache);
-      const datumFehler = meldungAm(meldungen, 'datum');
-      const notizFehler = meldungAm(meldungen, 'notiz');
-      setzeFormular({ ...offen, datumFehler, notizFehler });
-      if (datumFehler === undefined && notizFehler === undefined) {
-        setzeMeldung(AUSFALL_SPEICHERN);
-      }
-    } finally {
-      setzeLaeuft(false);
+      return;
+    }
+    const { ursache } = ergebnis;
+    if (istBearbeitungskonflikt(ursache)) {
+      setzeAbweisung(ursache);
+      setzeEigene(eigeneZu(offen));
+      return;
+    }
+    // Eine Feldmeldung des Servers steht am Feld, jeder andere Fehlschlag in der Karte.
+    const meldungen = feldMeldungen(ursache);
+    const datumFehler = meldungAm(meldungen, 'datum');
+    const notizFehler = meldungAm(meldungen, 'notiz');
+    setzeFormular({ ...offen, datumFehler, notizFehler });
+    if (datumFehler === undefined && notizFehler === undefined) {
+      setzeMeldung(AUSFALL_SPEICHERN);
     }
   };
 
   /** Erledigt auf dem gelesenen Stand, ohne Rueckfrage (Kriterium 5). */
   const erledigen = async (vorhanden: WiedervorlageDaten) => {
+    const lauf = traegerLauf.current;
     setzeMeldung(null);
     setzeAbweisung(null);
     setzeLaeuft(true);
-    try {
-      await wiedervorlageErledigen(traeger, vorhanden.version);
+    const ergebnis = await ausgang(wiedervorlageErledigen(traeger, vorhanden.version));
+    if (lauf !== traegerLauf.current) {
+      return;
+    }
+    setzeLaeuft(false);
+    if ('wert' in ergebnis) {
       setzeWiedervorlage(null);
-    } catch (ursache: unknown) {
-      if (istBearbeitungskonflikt(ursache)) {
-        setzeAbweisung(ursache);
-      } else {
-        setzeMeldung(AUSFALL_ERLEDIGEN);
-      }
-    } finally {
-      setzeLaeuft(false);
+    } else if (istBearbeitungskonflikt(ergebnis.ursache)) {
+      setzeAbweisung(ergebnis.ursache);
+    } else {
+      setzeMeldung(AUSFALL_ERLEDIGEN);
     }
   };
 
@@ -241,8 +273,12 @@ export default function Wiedervorlage({ traeger }: WiedervorlageProps) {
    */
   const neuLaden = async () => {
     const offen = formular;
+    const lauf = traegerLauf.current;
     setzeLaeuft(true);
     const gelesen = await laden(traeger);
+    if (lauf !== traegerLauf.current) {
+      return;
+    }
     setzeLaeuft(false);
     if (gelesen === null) {
       setzeMeldung(AUSFALL_LESEN);
