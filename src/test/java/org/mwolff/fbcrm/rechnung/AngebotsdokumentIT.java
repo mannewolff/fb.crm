@@ -470,8 +470,9 @@ class AngebotsdokumentIT extends AbstractIntegrationTest {
   }
 
   @Test
-  void speichernDerMaskeWaehrendEinerVergabe_thenNichtAbgewiesenUndDieNummerBleibt() {
-    // Given — die Maske ist auf dem Stand vor dem Erzeugen offen (Kriterium 19, Satz 4).
+  void speichernDerMaskeNachEinerVergabe_thenNichtAbgewiesenUndDieNummerBleibt() {
+    // Given — die Maske ist auf dem Stand vor dem Erzeugen offen (Kriterium 19, Satz 4); die
+    // Vergabe ist abgeschlossen, bevor sie speichert. Die Ueberlappung belegt der Fall danach.
     final long angebotId = angebotMitZweiPositionen("100.00");
     final long maskenstand = angebot(angebotId).version();
     erzeugt(angebotId);
@@ -488,6 +489,78 @@ class AngebotsdokumentIT extends AbstractIntegrationTest {
     assertThat(gespeichert.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(Objects.requireNonNull(gespeichert.getBody()).angebotsnummer()).isEqualTo(SIEBEN);
     assertThat(angebot(angebotId).angebotsnummer()).isEqualTo(SIEBEN);
+  }
+
+  /*
+   * Issue #626, Kriterium 19, Satz 4: Die Erzeugung haelt an, nachdem sie die 7 gezogen hat — die
+   * Zeile des Angebots ist gesperrt, die 7 noch nicht geschrieben. Waehrenddessen speichert Kati
+   * die Maske, die sie vor dem Erzeugen geoeffnet hat. Das Speichern wartet an der Sperre, wird
+   * danach nicht abgewiesen (die Vergabe beruehrt den Stand nicht), und es schreibt die Nummer
+   * nicht mit dem Wert zurueck, den es vor der Vergabe gelesen hat.
+   */
+  @Test
+  void speichernDerMaskeWaehrendEinerVergabe_thenNichtAbgewiesenUndDieNummerBleibt()
+      throws Exception {
+    // Given — die Maske ist auf dem Stand vor dem Erzeugen offen; die Erzeugung haelt beim
+    // Ablegen an, nach dem Ziehen der Nummer.
+    final long angebotId = angebotMitZweiPositionen("100.00");
+    final long maskenstand = angebot(angebotId).version();
+    final List<@Nullable Long> ids = positionsIds(angebotId);
+    final CountDownLatch gezogen = new CountDownLatch(1);
+    final CountDownLatch weiter = new CountDownLatch(1);
+    doAnswer(
+            aufruf -> {
+              gezogen.countDown();
+              warte(weiter);
+              return aufruf.callRealMethod();
+            })
+        .when(speicher)
+        .ablegen(anyLong(), any(InputStream.class), anyLong());
+
+    // When — Kati speichert die Maske auf ihrem Stand, waehrend die Vergabe der 7 offen ist.
+    final ResponseEntity<AngebotsdokumentResponse> erzeugung;
+    final ResponseEntity<AngebotResponse> gespeichert;
+    try (ExecutorService ausfuehrer = Executors.newFixedThreadPool(2)) {
+      final Future<ResponseEntity<AngebotsdokumentResponse>> erster =
+          ausfuehrer.submit(() -> erzeuge(angebotId, ich, AngebotsdokumentResponse.class));
+      warte(gezogen);
+      final Future<ResponseEntity<AngebotResponse>> speichern =
+          ausfuehrer.submit(
+              () ->
+                  rest.exchange(
+                      "/api/angebote/" + angebotId,
+                      HttpMethod.PUT,
+                      new HttpEntity<>(
+                          angebotsrumpf("130.00", null, null, ids), aufVersion(kati, maskenstand)),
+                      AngebotResponse.class));
+      warteAufSperrende();
+      weiter.countDown();
+      erzeugung = erster.get(GEDULD.toSeconds(), TimeUnit.SECONDS);
+      gespeichert = speichern.get(GEDULD.toSeconds(), TimeUnit.SECONDS);
+    } finally {
+      weiter.countDown();
+    }
+
+    // Then — die Erzeugung hat die 7, das Speichern geht durch.
+    assertThat(erzeugung.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    assertThat(Objects.requireNonNull(erzeugung.getBody()).angebotsnummer()).isEqualTo(SIEBEN);
+    assertThat(gespeichert.getStatusCode()).isEqualTo(HttpStatus.OK);
+
+    // Then — das Angebot traegt die 7 und Katis Preis; der Zaehler steht auf der 8.
+    final AngebotResponse nachher = angebot(angebotId);
+    assertThat(nachher.angebotsnummer()).isEqualTo(SIEBEN);
+    assertThat(nachher.version()).isGreaterThan(maskenstand);
+    final Long katisKonto =
+        jdbc.queryForObject("SELECT id FROM account WHERE email = ?", Long.class, KATI);
+    assertThat(nachher.geaendertVon()).isEqualTo(katisKonto);
+    assertThat(
+            jdbc.queryForList(
+                "SELECT einzelpreis::text FROM angebot_position"
+                    + " WHERE angebot_id = ? ORDER BY position",
+                String.class,
+                Long.valueOf(angebotId)))
+        .containsExactly("130.00", "130.00");
+    assertThat(naechsteNummer()).isEqualTo(8);
   }
 
   /*
