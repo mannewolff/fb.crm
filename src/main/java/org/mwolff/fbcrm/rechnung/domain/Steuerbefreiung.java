@@ -12,6 +12,12 @@ import org.mwolff.fbcrm.common.Laenderliste;
  * bestaetigt hat (#542, offene Frage 1); darum stehen sie an genau dieser einen Stelle.
  *
  * <p>Ohne Grund — {@code null} an der Rechnung — wird sie mit Mehrwertsteuer gestellt.
+ *
+ * <p><b>Der vierte Wert ist kein Grund, sondern eine Betriebsart</b> (Plan #608, E2, E3 und E6;
+ * fachliche Quelle #556, Kriterien 4, 5 und 9): {@link #KLEINUNTERNEHMER} schreibt das Stellen im
+ * Kleinunternehmer-Betrieb statt der Wahl des Entwurfs fest, damit Satz 0,00, Hinweis, Storno,
+ * Summenzeile und Jahresabschluss ohne eigenen Zweig folgen. Waehlen laesst er sich nicht: {@link
+ * #waehlbar()} ist fuer ihn {@code false}, und Entwurf wie Schnittstelle weisen ihn ab.
  */
 public enum Steuerbefreiung {
 
@@ -24,7 +30,15 @@ public enum Steuerbefreiung {
   AUSSERHALB_EU("Kunde außerhalb der EU", "Nicht im Inland steuerbare Leistung"),
 
   /** Eine steuerfreie Bildungsleistung an einen Kunden in Deutschland. */
-  BILDUNGSLEISTUNG("Steuerfreie Bildungsleistung", "Steuerfrei nach § 4 Nr. 21 UStG");
+  BILDUNGSLEISTUNG("Steuerfreie Bildungsleistung", "Steuerfrei nach § 4 Nr. 21 UStG"),
+
+  /**
+   * Die Betriebsart Kleinunternehmer nach § 19 UStG — kein waehlbarer Grund (Plan #608, E2). Der
+   * Hinweis ist vorlaeufig, bis die Steuerberatung ihn bestaetigt hat (#556, offene Frage 1).
+   */
+  KLEINUNTERNEHMER(
+      "Kleinunternehmer (§ 19 UStG)",
+      "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmer).");
 
   private final String bezeichnung;
   private final String hinweistext;
@@ -45,7 +59,18 @@ public enum Steuerbefreiung {
   }
 
   /**
-   * Ob der Grund zum Land des Kunden passt (#542, Kriterium 5).
+   * Ob der Entwurf diesen Wert waehlen darf (Plan #608, E2 und E6): die drei Gruende ja, die
+   * Betriebsart Kleinunternehmer nicht — sie schreibt allein das Stellen fest.
+   *
+   * @return {@code false} genau fuer {@link #KLEINUNTERNEHMER}
+   */
+  public boolean waehlbar() {
+    return this != KLEINUNTERNEHMER;
+  }
+
+  /**
+   * Ob der Grund zum Land des Kunden passt (#542, Kriterium 5); die Betriebsart Kleinunternehmer
+   * stellt nur an Kunden in Deutschland (#556, Kriterium 7).
    *
    * @param landKuerzel das Kuerzel des Landes nach ISO 3166-1 alpha-2
    * @return {@code true}, wenn mit diesem Grund an einen Kunden in diesem Land gestellt werden darf
@@ -56,7 +81,7 @@ public enum Steuerbefreiung {
     return switch (this) {
       case GESCHAEFTSKUNDE_EU -> inDerEu && !inDeutschland;
       case AUSSERHALB_EU -> !inDerEu;
-      case BILDUNGSLEISTUNG -> inDeutschland;
+      case BILDUNGSLEISTUNG, KLEINUNTERNEHMER -> inDeutschland;
     };
   }
 }

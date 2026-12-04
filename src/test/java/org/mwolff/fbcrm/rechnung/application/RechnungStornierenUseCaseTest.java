@@ -780,14 +780,10 @@ class RechnungStornierenUseCaseTest {
       final Steuerbefreiung grund, final Belegempfaenger empfaenger, final Belegabsender absender) {
     final Rechnung entwurf =
         Rechnungsdoppel.entwurf(URSPRUNG, List.of(Rechnungsdoppel.beratung("10.00")));
-    return entwurf
-        .geaendert(
-            entwurf.rechnungDatum(),
-            entwurf.leistungszeitraum(),
-            entwurf.positionen(),
-            grund,
-            JETZT)
-        .gestellt(URSPRUNGSNUMMER, new BigDecimal("19.00"), 14, empfaenger, absender, JETZT);
+    // Der Grund als wirksamer Wert beim Stellen: so auch die nicht waehlbare Betriebsart (#608,
+    // E2).
+    return entwurf.gestellt(
+        URSPRUNGSNUMMER, new BigDecimal("19.00"), 14, empfaenger, absender, JETZT, grund);
   }
 
   /** Ein Empfaenger in dem Land, zu dem der Grund passt — beim EU-Grund mit seiner USt-IdNr. */
@@ -797,7 +793,7 @@ class RechnungStornierenUseCaseTest {
       case GESCHAEFTSKUNDE_EU ->
           new Belegempfaenger("Adler GmbH", anschrift, null, "AT", "ATU12345678");
       case AUSSERHALB_EU -> new Belegempfaenger("Adler AG", anschrift, null, "CH", null);
-      case BILDUNGSLEISTUNG ->
+      case BILDUNGSLEISTUNG, KLEINUNTERNEHMER ->
           new Belegempfaenger(
               "Volkshochschule Bremen",
               new Anschrift("Hauptstrasse 1", "28195", "Bremen", "Deutschland"),

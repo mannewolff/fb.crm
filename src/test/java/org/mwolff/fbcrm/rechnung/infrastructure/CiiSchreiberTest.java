@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung.AUSSERHALB_EU;
 import static org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung.BILDUNGSLEISTUNG;
 import static org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung.GESCHAEFTSKUNDE_EU;
+import static org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung.KLEINUNTERNEHMER;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -55,6 +56,10 @@ import org.xml.sax.SAXException;
  * {@code AE}, {@code O} oder {@code E}. Der Validator prueft je Kategorie, bei {@code O} mit nur
  * Steuernummer, nur USt-IdNr. und beiden, weil dort die USt-IdNr. nicht als {@code VA} stehen darf
  * (BR-O-02) und trotzdem eine Kennung des Verkaeufers verlangt ist (BR-CO-26).
+ *
+ * <p>Die Betriebsart Kleinunternehmer (Plan #608, E8) traegt die Kategorie {@code E} mit dem
+ * Hinweis nach § 19 UStG als Befreiungsgrund und ohne Code. Der Validator prueft sie mit nur
+ * Steuernummer, nur USt-IdNr. und beiden, weil der Kleinunternehmer jede der drei fuehren darf.
  */
 class CiiSchreiberTest {
 
@@ -925,6 +930,85 @@ class CiiSchreiberTest {
     assertThat(KositPruefung.fehler(xml)).isEmpty();
   }
 
+  // --- Kleinunternehmer nach § 19 UStG (Plan #608, E8; #556, Kriterium 8) ---
+
+  @Test
+  void cii_givenKleinunternehmerWithOnlySteuernummer_thenTheValidatorReportsNoFehler() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(KLEINUNTERNEHMER, NUR_MIT_STEUERNUMMER, KUNDE));
+
+    // Then
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @Test
+  void cii_givenKleinunternehmerWithOnlyUstId_thenTheValidatorReportsNoFehler() {
+    // When
+    final byte[] xml = schreiber.cii(ohneMehrwertsteuer(KLEINUNTERNEHMER, NUR_MIT_UST_ID, KUNDE));
+
+    // Then
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @Test
+  void cii_givenKleinunternehmerWithBoth_thenTheValidatorReportsNoFehler() {
+    // When
+    final byte[] xml = schreiber.cii(ohneMehrwertsteuer(KLEINUNTERNEHMER, MIT_BEIDEN, KUNDE));
+
+    // Then
+    assertThat(KositPruefung.fehler(xml)).isEmpty();
+  }
+
+  @Test
+  void cii_givenKleinunternehmer_thenTheSteuerIsSteuerfreiWithTheHinweisAndWithoutCode() {
+    // When
+    final byte[] xml = schreiber.cii(ohneMehrwertsteuer(KLEINUNTERNEHMER, MIT_BEIDEN, KUNDE));
+
+    // Then — Kategorie E mit Satz 0, der Hinweis nach § 19 UStG als Text und kein Code.
+    assertThat(steuerbloeckeImKopf(xml))
+        .containsExactly(
+            "CalculatedAmount=0.00",
+            "TypeCode=VAT",
+            "ExemptionReason="
+                + "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmer).",
+            "BasisAmount=950.00",
+            "CategoryCode=E",
+            "RateApplicablePercent=0.00");
+    assertThat(anzahl(xml, "//ram:ExemptionReasonCode")).isZero();
+    assertThat(position(xml, 1))
+        .containsExactly("1", "Beratung", "95.00", "10", "VAT", "E", "0.00", "950.00");
+    assertThat(wert(xml, SUMMEN + "ram:TaxTotalAmount")).isEqualTo("0.00");
+    assertThat(wert(xml, SUMMEN + "ram:GrandTotalAmount")).isEqualTo("950.00");
+  }
+
+  @Test
+  void cii_givenKleinunternehmerWithBoth_thenTheVerkaeuferKeepsVaAndFc() {
+    // When
+    final byte[] xml = schreiber.cii(ohneMehrwertsteuer(KLEINUNTERNEHMER, MIT_BEIDEN, KUNDE));
+
+    // Then — die Verkaeuferkennung wie mit Mehrwertsteuer; keine ID, keine Kaeuferkennung.
+    assertThat(wert(xml, VERKAEUFER + "ram:SpecifiedTaxRegistration/ram:ID[@schemeID='VA']"))
+        .isEqualTo("DE123456789");
+    assertThat(wert(xml, VERKAEUFER + "ram:SpecifiedTaxRegistration/ram:ID[@schemeID='FC']"))
+        .isEqualTo("75/123/45678");
+    assertThat(anzahl(xml, VERKAEUFER + "ram:ID")).isZero();
+    assertThat(anzahl(xml, KAEUFER + "ram:SpecifiedTaxRegistration")).isZero();
+  }
+
+  @Test
+  void cii_givenKleinunternehmerWithOnlySteuernummer_thenItStandsAsVerkaeuferIdAndFc() {
+    // When
+    final byte[] xml =
+        schreiber.cii(ohneMehrwertsteuer(KLEINUNTERNEHMER, NUR_MIT_STEUERNUMMER, KUNDE));
+
+    // Then — BR-CO-26: ohne USt-IdNr. ist die Steuernummer die Kennung des Verkaeufers.
+    assertThat(wert(xml, VERKAEUFER + "ram:ID")).isEqualTo("75/123/45678");
+    assertThat(wert(xml, VERKAEUFER + "ram:SpecifiedTaxRegistration/ram:ID[@schemeID='FC']"))
+        .isEqualTo("75/123/45678");
+    assertThat(anzahl(xml, "//ram:SpecifiedTaxRegistration/ram:ID[@schemeID='VA']")).isZero();
+  }
+
   // --- Kein Normalsatz ohne Mehrwertsteuer (Code-Review, Issue #558) ---
 
   @ParameterizedTest
@@ -964,6 +1048,7 @@ class CiiSchreiberTest {
       case GESCHAEFTSKUNDE_EU -> IN_OESTERREICH;
       case AUSSERHALB_EU -> IN_DER_SCHWEIZ;
       case BILDUNGSLEISTUNG -> BILDUNGSEINRICHTUNG;
+      case KLEINUNTERNEHMER -> KUNDE;
     };
   }
 
@@ -972,7 +1057,7 @@ class CiiSchreiberTest {
     return switch (grund) {
       case GESCHAEFTSKUNDE_EU -> "AE";
       case AUSSERHALB_EU -> "O";
-      case BILDUNGSLEISTUNG -> "E";
+      case BILDUNGSLEISTUNG, KLEINUNTERNEHMER -> "E";
     };
   }
 

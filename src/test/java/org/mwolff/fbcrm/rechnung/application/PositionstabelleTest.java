@@ -13,11 +13,13 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mwolff.fbcrm.common.Anschrift;
 import org.mwolff.fbcrm.common.Einheit;
 import org.mwolff.fbcrm.rechnung.application.RechnungDruckdaten.Druckposition;
 import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Die Positionstabelle fuer sich: Spaltenkoepfe, Positionszeilen mit Spaltenumbruch, Seitenwechsel
@@ -446,6 +448,34 @@ class PositionstabelleTest {
         .extracting(Druckelement.Text::text)
         .doesNotContain("Gesamtbetrag netto", "Gesamtbetrag brutto", "+ 0% Mehrwertsteuer");
     assertThat(unten).isEqualTo(399);
+  }
+
+  /**
+   * Der schmalste Satzspiegel, den {@link Randgrenzen} zulaesst: Die Pruefung verlangt die Tabelle
+   * in voller Spaltenbreite (65 + 235 + 65 + 67 = 432), schmaler wird sie auf keinem Briefbogen.
+   * Die Kupferwolke steht genau in dieser Breite.
+   */
+  private static final Satzspiegel SCHMALSTER = KUPFERWOLKE;
+
+  @ParameterizedTest
+  @EnumSource(Steuerbefreiung.class)
+  void setze_givenTheHinweisOfAGrundInTheNarrowestSatzspiegel_thenItFitsIntoTheWidth(
+      final Steuerbefreiung grund) {
+    // Given — Plan #608, E3: der Hinweis nach § 19 UStG ist mit 70 Zeichen der laengste.
+    final Positionstabelle tabelle = mitRueckruf(SCHMALSTER);
+
+    // When
+    tabelle.setze(ohneMehrwertsteuer(positionen(1), grund.hinweis(), null), OBEN);
+
+    // Then — eine Zeile, rechtsbuendig unter dem Betrag, und nach der Schaetzung des Umbruchs
+    // breit genug zwischen den beiden Innenabstaenden der Tabelle.
+    final Druckelement.Text hinweis = text(grund.hinweis());
+    assertThat(hinweis.x()).isEqualTo(SCHMALSTER.rechts() - 4);
+    assertThat(hinweis.ausrichtung()).isEqualTo(Ausrichtung.RECHTS);
+    assertThat(
+            Zeilenumbruch.umbrochen(
+                grund.hinweis(), hinweis.x() - (SCHMALSTER.links() + 4), hinweis.groesse()))
+        .containsExactly(grund.hinweis());
   }
 
   @Test

@@ -243,6 +243,10 @@ public record Rechnung(
    *
    * <p>Der Hinweis entsteht hier noch nicht: Ihn schreibt erst {@link #gestellt} fest (E4).
    *
+   * <p><b>Nur ein waehlbarer Grund</b> (Plan #608, E6): Die Betriebsart {@link
+   * Steuerbefreiung#KLEINUNTERNEHMER} schreibt allein das Stellen fest; als Wahl des Entwurfs wird
+   * sie abgewiesen, auch wenn die Schnittstelle sie schon vorher abwehrt.
+   *
    * @param neuesDatum Datum der Rechnung
    * @param neuerLeistungszeitraum Zeitraum der Leistung als Text, oder {@code null}
    * @param neuePositionen die vollstaendige Positionsliste in der gewuenschten Reihenfolge
@@ -250,6 +254,7 @@ public record Rechnung(
    *     „Mit Mehrwertsteuer"
    * @param zeitpunkt Zeitpunkt der Aenderung
    * @throws RechnungszustandPasstNicht wenn die Rechnung schon gestellt ist
+   * @throws IllegalArgumentException wenn der Wert kein waehlbarer Grund ist
    */
   public Rechnung geaendert(
       final LocalDate neuesDatum,
@@ -258,6 +263,10 @@ public record Rechnung(
       final @Nullable Steuerbefreiung neueSteuerbefreiung,
       final Instant zeitpunkt) {
     nurEntwurf();
+    if (neueSteuerbefreiung != null && !neueSteuerbefreiung.waehlbar()) {
+      throw new IllegalArgumentException(
+          "Die Betriebsart " + neueSteuerbefreiung + " ist kein waehlbarer Grund.");
+    }
     return new Rechnung(
         id,
         angebotId,
@@ -311,8 +320,47 @@ public record Rechnung(
       final Belegempfaenger neuerEmpfaenger,
       final Belegabsender neuerAbsender,
       final Instant zeitpunkt) {
+    return gestellt(
+        neueNummer,
+        neuerSteuersatz,
+        neuesZahlungsziel,
+        neuerEmpfaenger,
+        neuerAbsender,
+        zeitpunkt,
+        steuerbefreiung);
+  }
+
+  /**
+   * Die gestellte Rechnung mit dem wirksamen Wert statt der Wahl des Entwurfs (Plan #608, E2;
+   * fachliche Quelle #556, Kriterien 4 und 9).
+   *
+   * <p>Im Kleinunternehmer-Betrieb ist {@link Steuerbefreiung#KLEINUNTERNEHMER} wirksam, gleich
+   * welcher Grund am Entwurf gewaehlt ist; sonst die Wahl des Entwurfs. Festgeschrieben werden der
+   * wirksame Wert, mit ihm der Satz 0,00 und sein Hinweis, ohne ihn der geltende Satz — wie beim
+   * Stellen mit der Wahl des Entwurfs. Die Wahl selbst geht dabei nicht in die gestellte Rechnung
+   * ein.
+   *
+   * @param neueNummer die gezogene Rechnungsnummer
+   * @param neuerSteuersatz der geltende Steuersatz in Prozent; mit wirksamem Wert nicht
+   *     festgeschrieben
+   * @param neuesZahlungsziel das geltende Zahlungsziel in Tagen
+   * @param neuerEmpfaenger Kopie des Empfaengers, wie er jetzt gilt
+   * @param neuerAbsender Kopie der eigenen Angaben, wie sie jetzt gelten
+   * @param zeitpunkt Zeitpunkt des Stellens
+   * @param wirksam der Grund oder die Betriebsart, die beim Stellen gilt, oder {@code null} fuer
+   *     „Mit Mehrwertsteuer"
+   * @throws RechnungszustandPasstNicht wenn die Rechnung schon gestellt ist
+   */
+  public Rechnung gestellt(
+      final String neueNummer,
+      final BigDecimal neuerSteuersatz,
+      final int neuesZahlungsziel,
+      final Belegempfaenger neuerEmpfaenger,
+      final Belegabsender neuerAbsender,
+      final Instant zeitpunkt,
+      final @Nullable Steuerbefreiung wirksam) {
     nurEntwurf();
-    final boolean ohneMehrwertsteuer = steuerbefreiung != null;
+    final boolean ohneMehrwertsteuer = wirksam != null;
     return new Rechnung(
         id,
         angebotId,
@@ -335,8 +383,8 @@ public record Rechnung(
         geloeschtVon,
         stornoZuId,
         stornoGrund,
-        steuerbefreiung,
-        steuerbefreiung == null ? null : steuerbefreiung.hinweis());
+        wirksam,
+        wirksam == null ? null : wirksam.hinweis());
   }
 
   /**

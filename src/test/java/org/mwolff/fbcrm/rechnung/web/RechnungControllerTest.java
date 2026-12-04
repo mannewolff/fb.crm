@@ -1259,8 +1259,27 @@ class RechnungControllerTest {
             put(PFAD)
                 .header(HttpHeaders.IF_MATCH, VORGELEGT)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(rumpfMitWahl("KLEINUNTERNEHMER")))
+                .content(rumpfMitWahl("NULLSATZ")))
         .andExpect(status().isBadRequest());
+
+    // Then
+    verifyNoInteractions(aendern, lesen);
+  }
+
+  @Test
+  void aendern_withKleinunternehmer_thenBadRequestWithTheMessageAtTheFieldAndNothingIsChanged()
+      throws Exception {
+    // Given — Plan #608, E6: die Betriebsart ist kein Grund; die API wehrt sie am Entwurf ab.
+    mockMvc
+        .perform(
+            put(PFAD)
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(rumpfMitWahl("KLEINUNTERNEHMER")))
+        .andExpect(status().isBadRequest())
+        .andExpect(
+            jsonPath("$.fieldErrors.steuerbefreiung[0]")
+                .value(SteuerbefreiungWaehlbarConstraint.MELDUNG));
 
     // Then
     verifyNoInteractions(aendern, lesen);

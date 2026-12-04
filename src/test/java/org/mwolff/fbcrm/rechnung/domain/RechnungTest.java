@@ -935,7 +935,10 @@ class RechnungTest {
   }
 
   @ParameterizedTest
-  @EnumSource(Steuerbefreiung.class)
+  @EnumSource(
+      value = Steuerbefreiung.class,
+      mode = EnumSource.Mode.EXCLUDE,
+      names = "KLEINUNTERNEHMER")
   void gestellt_givenAReason_thenFixesTheRateZeroAndTheNoteOfTheReason(
       final Steuerbefreiung grund) {
     // When — der Satz der Einstellungen geht hinein, festgeschrieben wird 0,00 (E2).
@@ -1022,5 +1025,85 @@ class RechnungTest {
 
     // Then
     assertThat(geloescht.steuerbefreiung()).isEqualTo(Steuerbefreiung.BILDUNGSLEISTUNG);
+  }
+
+  @Test
+  void geaendert_givenKleinunternehmer_thenRejectedAsNoSelectableReason() {
+    // Given
+    final Rechnung entwurf = entwurf(List.of(BERATUNG));
+    final List<Rechnungsposition> positionen = List.of(BERATUNG);
+
+    // When / Then — Plan #608, E6: die Betriebsart ist kein Grund, den der Entwurf waehlt.
+    assertThatThrownBy(
+            () ->
+                entwurf.geaendert(
+                    RECHNUNGSDATUM,
+                    ZEITRAUM,
+                    positionen,
+                    Steuerbefreiung.KLEINUNTERNEHMER,
+                    GESTELLT_AM))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void gestellt_givenKleinunternehmerAsTheEffectiveValue_thenFixesItInsteadOfTheChoice() {
+    // When — Plan #608, E2: der wirksame Wert ersetzt die Wahl des Entwurfs (#556, Kriterium 4).
+    final Rechnung gestellt =
+        entwurfOhneMehrwertsteuer(Steuerbefreiung.BILDUNGSLEISTUNG)
+            .gestellt(
+                "R26-0004",
+                NEUNZEHN,
+                10,
+                EMPFAENGER,
+                ABSENDER,
+                GESTELLT_AM,
+                Steuerbefreiung.KLEINUNTERNEHMER);
+
+    // Then — Satz 0,00 und der Hinweis nach § 19 UStG, kein Grund.
+    assertThat(gestellt.steuerbefreiung()).isEqualTo(Steuerbefreiung.KLEINUNTERNEHMER);
+    assertThat(gestellt.steuerhinweis())
+        .isEqualTo("Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmer).");
+    assertThat(gestellt.steuersatz()).isEqualByComparingTo("0.00").hasScaleOf(2);
+    assertThat(gestellt.brutto(gestellt.steuersatz())).isEqualByComparingTo(gestellt.netto());
+    assertThat(gestellt.zustand()).isEqualTo(Rechnungszustand.GESTELLT);
+    assertThat(gestellt.nummer()).isEqualTo("R26-0004");
+  }
+
+  @Test
+  void gestellt_givenNoEffectiveValue_thenWithMehrwertsteuerDespiteTheChoice() {
+    // When — ohne wirksamen Wert gilt der Satz der Einstellungen, auch wenn der Entwurf waehlte.
+    final Rechnung gestellt =
+        entwurfOhneMehrwertsteuer(Steuerbefreiung.AUSSERHALB_EU)
+            .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM, null);
+
+    // Then
+    assertThat(gestellt.steuerbefreiung()).isNull();
+    assertThat(gestellt.steuerhinweis()).isNull();
+    assertThat(gestellt.steuersatz()).isEqualByComparingTo(NEUNZEHN);
+  }
+
+  @Test
+  void stornorechnungZu_givenKleinunternehmer_thenCarriesItAndTheNoteOfTheOrigin() {
+    // Given
+    final Rechnung ursprung =
+        entwurf(List.of(BERATUNG))
+            .gestellt(
+                "R26-0004",
+                NEUNZEHN,
+                10,
+                EMPFAENGER,
+                ABSENDER,
+                GESTELLT_AM,
+                Steuerbefreiung.KLEINUNTERNEHMER)
+            .storniert(null, STORNIERT_AM);
+
+    // When — #556, Kriterium 12: die Stornorechnung folgt ihrer urspruenglichen Rechnung.
+    final Rechnung stornorechnung = stornorechnungZu(ursprung);
+
+    // Then
+    assertThat(stornorechnung.steuerbefreiung()).isEqualTo(Steuerbefreiung.KLEINUNTERNEHMER);
+    assertThat(stornorechnung.steuerhinweis())
+        .isEqualTo(Steuerbefreiung.KLEINUNTERNEHMER.hinweis());
+    assertThat(stornorechnung.steuersatz()).isEqualByComparingTo("0.00");
   }
 }

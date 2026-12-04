@@ -51,13 +51,14 @@ import org.springframework.stereotype.Component;
  *
  * <p><b>Ohne Mehrwertsteuer</b> (Plan #544, E10) traegt die Rechnung die Steuerkategorie ihres
  * Grundes, im Kopf und in jeder Position: {@code AE} fuer den Geschaeftskunden im EU-Ausland,
- * {@code O} fuer den Kunden ausserhalb der EU, {@code E} fuer die Bildungsleistung; ohne Grund
- * bleibt es bei {@code S}. Der festgeschriebene Hinweis steht als Befreiungsgrund (BT-120), bei
- * {@code AE} und {@code O} mit seinem Code (BT-121). Bei {@code O} steht kein Satz (BR-O-05,
- * BR-O-06) und keine USt-IdNr. als {@code VA}, weder beim Verkaeufer noch beim Kaeufer (BR-O-02);
- * die Kennung des Verkaeufers (BT-29) ist dann die Steuernummer oder, ohne sie, die eigene
- * USt-IdNr. ohne Schema, damit BR-CO-26 haelt. Die USt-IdNr. des Kaeufers (BT-48) steht allein bei
- * {@code AE}, wo BR-AE-02 sie verlangt.
+ * {@code O} fuer den Kunden ausserhalb der EU, {@code E} fuer die Bildungsleistung und fuer die
+ * Betriebsart Kleinunternehmer, deren Verkaeuferkennung bleibt wie mit Mehrwertsteuer (Plan #608,
+ * E8); ohne Grund bleibt es bei {@code S}. Der festgeschriebene Hinweis steht als Befreiungsgrund
+ * (BT-120), bei {@code AE} und {@code O} mit seinem Code (BT-121). Bei {@code O} steht kein Satz
+ * (BR-O-05, BR-O-06) und keine USt-IdNr. als {@code VA}, weder beim Verkaeufer noch beim Kaeufer
+ * (BR-O-02); die Kennung des Verkaeufers (BT-29) ist dann die Steuernummer oder, ohne sie, die
+ * eigene USt-IdNr. ohne Schema, damit BR-CO-26 haelt. Die USt-IdNr. des Kaeufers (BT-48) steht
+ * allein bei {@code AE}, wo BR-AE-02 sie verlangt.
  */
 /*
  * PMD.TooManyMethods: Jede Methode schreibt einen Abschnitt der Norm — Kopf, Position, Partei,
@@ -138,7 +139,7 @@ class CiiSchreiber implements ERechnungsschreiber {
       return switch (grund) {
         case GESCHAEFTSKUNDE_EU -> REVERSE_CHARGE;
         case AUSSERHALB_EU -> NICHT_STEUERBAR;
-        case BILDUNGSLEISTUNG -> STEUERFREI;
+        case BILDUNGSLEISTUNG, KLEINUNTERNEHMER -> STEUERFREI;
       };
     }
   }

@@ -384,10 +384,11 @@ class RechnungsbelegTest {
 
   private static Rechnung gestelltMit(
       final @Nullable Steuerbefreiung grund, final Belegabsender absender) {
+    // Der Grund als wirksamer Wert beim Stellen: so auch die nicht waehlbare Betriebsart (#608,
+    // E2).
     return Rechnungsdoppel.entwurf(2L, List.of(Rechnungsdoppel.beratung("80.00")))
-        .geaendert(
-            RECHNUNGSDATUM, null, List.of(Rechnungsdoppel.beratung("80.00")), grund, GESTELLT_AM)
-        .gestellt("0001-2026", SIEBEN, 14, EMPFAENGER_IN_OESTERREICH, absender, GESTELLT_AM);
+        .geaendert(RECHNUNGSDATUM, null, List.of(Rechnungsdoppel.beratung("80.00")), GESTELLT_AM)
+        .gestellt("0001-2026", SIEBEN, 14, EMPFAENGER_IN_OESTERREICH, absender, GESTELLT_AM, grund);
   }
 
   @Test
