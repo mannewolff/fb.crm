@@ -1,6 +1,6 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 
 import AngebotPage from './AngebotPage';
@@ -2694,5 +2694,144 @@ describe('AngebotPage — das Angebotsdokument (Issue #586; #504, Kriterien 1, 5
     expect(
       erzeugen.compareDocumentPosition(hervorgehoben[0]) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+});
+
+describe('AngebotPage — eine späte Antwort nach dem Wechsel zu einem anderen Angebot (Issue #628)', () => {
+  const ERZEUGEN = 'Angebotsdokument erzeugen';
+  const WECHSELN = 'Zu Angebot 10';
+  const TITEL_ZEHN = 'Neues Logo';
+
+  /** Angebot 9 im Status „Angelegt" — dort laesst sich ein Dokument erzeugen. */
+  const NEUN = { ...ANGEBOT, status: 'ANGELEGT' };
+  /** Ein anderes Angebot derselben Firma, erreichbar auf derselben Route. */
+  const ZEHN = { ...ANGEBOT, id: 10, titel: TITEL_ZEHN, beschreibung: null };
+
+  /** Die selbstladenden Bereiche von Angebot 10 mit leerem Bestand. */
+  const BEREICHE_ZEHN = {
+    'GET /api/angebote/10/wiedervorlage': json(200, { wiedervorlage: null }),
+    'GET /api/angebote/10/kommentare': json(200, { kommentare: [] }),
+    'GET /api/angebote/10/anlagen': json(200, { anlagen: [] }),
+    'GET /api/angebote/10/abrechnung': json(200, LEERER_STAND),
+    'GET /api/angebote/10': json(200, ZEHN),
+  };
+
+  /**
+   * Ein Weg, dessen Antwort die Probe selbst ausliefert.
+   *
+   * So steht die Antwort fuer Angebot 9 noch aus, waehrend die Ansicht schon Angebot 10 zeigt —
+   * genau die Lage des Funds.
+   */
+  function verzoegert(): {
+    readonly weg: () => Promise<Response>;
+    readonly ausliefern: (antwort: () => Response) => void;
+  } {
+    // Der Executor laeuft synchron im Konstruktor — danach ist `liefern` gesetzt.
+    let liefern: (antwort: Response) => void;
+    const ausstehend = new Promise<Response>((aufloesen) => {
+      liefern = aufloesen;
+    });
+    return {
+      weg: () => ausstehend,
+      ausliefern: (antwort) => {
+        liefern(antwort());
+      },
+    };
+  }
+
+  /** Ein Weg zu Angebot 10 von ausserhalb der Ansicht — wie ein Link im Kopf oder der Verlauf. */
+  function Wechsler() {
+    const navigate = useNavigate();
+    return (
+      <button type="button" onClick={() => void navigate('/angebote/10')}>
+        {WECHSELN}
+      </button>
+    );
+  }
+
+  function renderMitWechsel() {
+    return renderMitTheme(
+      <MemoryRouter initialEntries={['/angebote/9']}>
+        <KopfPfadProvider>
+          <Wechsler />
+          <Routes>
+            <Route path="/angebote/:angebotId" element={<AngebotPage />} />
+          </Routes>
+        </KopfPfadProvider>
+      </MemoryRouter>,
+    );
+  }
+
+  /** Zu Angebot 10 wechseln, waehrend das Dokument fuer Angebot 9 noch entsteht. */
+  async function erzeugenUndWechseln(nutzer: ReturnType<typeof userEvent.setup>) {
+    renderMitWechsel();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+    await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+    await nutzer.click(screen.getByRole('button', { name: WECHSELN }));
+    await screen.findByRole('heading', { level: 1, name: TITEL_ZEHN });
+  }
+
+  /** Was nach der spaeten Antwort stehen muss: Angebot 10 mit seinem eigenen Bearbeitungsweg. */
+  async function zeigtWeiterAngebotZehn() {
+    // Die spaete Antwort und alles, was sie anstossen koennte, laufen erst durch.
+    await vi.advanceTimersByTimeAsync(50);
+    expect(screen.getByRole('heading', { level: 1, name: TITEL_ZEHN })).toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { level: 1, name: UEBERSCHRIFT }),
+    ).not.toBeInTheDocument();
+    expect(aktionen().getByRole('link', { name: 'Bearbeiten' })).toHaveAttribute(
+      'href',
+      '/angebote/10/bearbeiten',
+    );
+  }
+
+  it('die erzeugte Nummer von Angebot 9 überschreibt die Ansicht von Angebot 10 nicht', async () => {
+    const nutzer = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    const dokument = verzoegert();
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      ...BEREICHE_ZEHN,
+      'GET /api/angebote/9': json(200, NEUN),
+      'POST /api/angebote/9/dokument': dokument.weg,
+    });
+
+    await erzeugenUndWechseln(nutzer);
+    dokument.ausliefern(
+      json(201, {
+        anlage: {
+          id: 12,
+          dateiName: 'Angebot-AN-2026-0007.pdf',
+          groesse: 4096,
+          vorschauArt: 'PDF',
+          createdAt: '2026-11-12T10:00:00Z',
+        },
+        angebotsnummer: 'AN-2026-0007',
+      }),
+    );
+
+    await zeigtWeiterAngebotZehn();
+    expect(screen.queryByText('AN-2026-0007')).not.toBeInTheDocument();
+  });
+
+  it('die Abweisung des Dokuments von Angebot 9 erscheint nicht an Angebot 10', async () => {
+    const nutzer = userEvent.setup({ advanceTimers: (ms) => vi.advanceTimersByTime(ms) });
+    const dokument = verzoegert();
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      ...BEREICHE_ZEHN,
+      'GET /api/angebote/9': json(200, NEUN),
+      'POST /api/angebote/9/dokument': dokument.weg,
+    });
+
+    await erzeugenUndWechseln(nutzer);
+    dokument.ausliefern(
+      problem(422, 'Für das Angebotsdokument fehlen Pflichtangaben.', {
+        'firma.ort': ['Diese Angabe ist für ein Angebotsdokument nötig.'],
+      }),
+    );
+
+    await zeigtWeiterAngebotZehn();
+    expect(screen.queryByTestId('angebot-pflichtangaben')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });
