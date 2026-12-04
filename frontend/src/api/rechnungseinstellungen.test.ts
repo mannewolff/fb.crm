@@ -13,6 +13,7 @@ const ANTWORT = {
   naechsteNummer: 3,
   steuersatz: 19.5,
   zahlungszielTage: 14,
+  kleinunternehmer: false,
   version: 3,
 };
 
@@ -22,6 +23,7 @@ const EINSTELLUNGEN = {
   naechsteNummer: 3,
   steuersatzInHundertsteln: 1950,
   zahlungszielTage: 14,
+  kleinunternehmer: false,
   version: 3,
 };
 
@@ -32,6 +34,13 @@ afterEach(() => {
 describe('parseRechnungseinstellungen', () => {
   it('verengt die Antwort und rechnet den Steuersatz in Hundertstel-Prozent', () => {
     expect(parseRechnungseinstellungen(ANTWORT)).toEqual(EINSTELLUNGEN);
+  });
+
+  it('liest den Schalter Kleinunternehmer (Plan #608, E1)', () => {
+    expect(parseRechnungseinstellungen({ ...ANTWORT, kleinunternehmer: true })).toEqual({
+      ...EINSTELLUNGEN,
+      kleinunternehmer: true,
+    });
   });
 
   it.each([
@@ -47,6 +56,8 @@ describe('parseRechnungseinstellungen', () => {
     ['ohne zahlungszielTage', { ...ANTWORT, zahlungszielTage: undefined }],
     ['zahlungszielTage als Wahrheitswert', { ...ANTWORT, zahlungszielTage: false }],
     ['ohne version', { ...ANTWORT, version: undefined }],
+    ['ohne kleinunternehmer', { ...ANTWORT, kleinunternehmer: undefined }],
+    ['kleinunternehmer als Zeichenkette', { ...ANTWORT, kleinunternehmer: 'true' }],
   ])('weist eine Antwort mit %s ab', (_fall, wert) => {
     expect(() => parseRechnungseinstellungen(wert)).toThrow(TypeError);
   });
@@ -68,6 +79,30 @@ describe('rechnungseinstellungenLesen', () => {
 });
 
 describe('rechnungseinstellungenPflegen', () => {
+  it('schickt den eingeschalteten Schalter Kleinunternehmer mit', async () => {
+    const fetchMock = fetchNachPfad({
+      'PUT /api/rechnung/einstellungen': json(200, { ...ANTWORT, kleinunternehmer: true, version: 4 }),
+    });
+
+    await expect(
+      rechnungseinstellungenPflegen(3, { ...EINSTELLUNGEN, kleinunternehmer: true }),
+    ).resolves.toEqual({ ...EINSTELLUNGEN, kleinunternehmer: true, version: 4 });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/rechnung/einstellungen',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          nummerMuster: '{NNNN}-{JJJJ}',
+          naechsteNummer: 3,
+          steuersatz: '19.50',
+          zahlungszielTage: 14,
+          kleinunternehmer: true,
+        }),
+      }),
+    );
+  });
+
   it('schickt den Steuersatz mit PUT als Dezimaltext mit Punkt und legt den Stand vor', async () => {
     const fetchMock = fetchNachPfad({
       'PUT /api/rechnung/einstellungen': json(200, { ...ANTWORT, version: 4 }),
@@ -89,6 +124,7 @@ describe('rechnungseinstellungenPflegen', () => {
           naechsteNummer: 3,
           steuersatz: '19.50',
           zahlungszielTage: 14,
+          kleinunternehmer: false,
         }),
       }),
     );

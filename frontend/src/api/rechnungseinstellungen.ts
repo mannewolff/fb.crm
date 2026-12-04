@@ -1,5 +1,5 @@
 import { apiJson } from './client';
-import { inHundertsteln, objekt, text, zahl } from './verengen';
+import { inHundertsteln, jaNein, objekt, text, zahl } from './verengen';
 import { dezimal } from '../lib/geld';
 
 /**
@@ -33,7 +33,7 @@ import { dezimal } from '../lib/geld';
  * neuen Stand samt erhoehter Version.
  */
 
-/** Die Rechnungseinstellungen mit ihren vier Werten (#159, Kriterium 5). */
+/** Die Rechnungseinstellungen: die vier Werte aus #159 (Kriterium 5) und der Schalter aus #556. */
 export interface Rechnungseinstellungen {
   /** Schreibweise der Rechnungsnummer, siehe `lib/nummernmuster.ts`. */
   readonly nummerMuster: string;
@@ -43,6 +43,11 @@ export interface Rechnungseinstellungen {
   readonly steuersatzInHundertsteln: number;
   /** Zahlungsziel in Tagen, ab 0. */
   readonly zahlungszielTage: number;
+  /**
+   * Ob die Betriebsart Kleinunternehmer nach § 19 UStG eingeschaltet ist (#556, Kriterium 1; Plan
+   * #608, E1). Der Steuersatz bleibt dabei gespeichert und ruht.
+   */
+  readonly kleinunternehmer: boolean;
 }
 
 /** Die Einstellungen, wie der Server sie liefert: samt dem Stand, den das Speichern vorlegt. */
@@ -59,6 +64,7 @@ export function parseRechnungseinstellungen(wert: unknown): GespeicherteRechnung
     naechsteNummer: zahl(einstellungen.naechsteNummer),
     steuersatzInHundertsteln: inHundertsteln(einstellungen.steuersatz),
     zahlungszielTage: zahl(einstellungen.zahlungszielTage),
+    kleinunternehmer: jaNein(einstellungen.kleinunternehmer),
     version: zahl(einstellungen.version),
   };
 }
@@ -90,6 +96,7 @@ export function rechnungseinstellungenPflegen(
         naechsteNummer: einstellungen.naechsteNummer,
         steuersatz: dezimal(einstellungen.steuersatzInHundertsteln, '.'),
         zahlungszielTage: einstellungen.zahlungszielTage,
+        kleinunternehmer: einstellungen.kleinunternehmer,
       },
       version,
     },

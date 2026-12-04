@@ -381,7 +381,7 @@ describe('parseRechnung', () => {
     ['Zahlungsziel als Text', { ...GESTELLT, zahlungszielTage: '14' }],
     ['Empfaenger ohne Firma', { ...GESTELLT, empfaenger: { ...EMPFAENGER, firma: null } }],
     ['Empfaenger mit Ort als Zahl', { ...GESTELLT, empfaenger: { ...EMPFAENGER, ort: 28195 } }],
-    ['unbekannter Grund', { ...ENTWURF, steuerbefreiung: 'KLEINUNTERNEHMER' }],
+    ['unbekannter Grund', { ...ENTWURF, steuerbefreiung: 'UNBEKANNT' }],
     ['Grund fehlt', { ...ENTWURF, steuerbefreiung: undefined }],
     ['Hinweis als Zahl', { ...ENTWURF, steuerhinweis: 1 }],
     ['Einstellungssatz fehlt', { ...ENTWURF, einstellungssatzInHundertsteln: undefined }],

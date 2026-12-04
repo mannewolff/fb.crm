@@ -206,12 +206,13 @@ Nummer ist wieder frei.
 ### Administration
 
 Unter „Administration" steht die Meldung oben in der Karte „Rechnung", wenn ein anderer die
-Einstellungen zur Rechnung seit dem Öffnen gespeichert hat. Muster, nächste Nummer, Steuersatz und
-Zahlungsziel bleiben in den Feldern; „Neu laden" zeigt den aktuellen Stand und die eigenen Werte
-unter „Deine Eingaben". Für die Einstellungen zum Angebot steht dieselbe Meldung oben in der Karte
-„Angebot", mit „Neu laden" und „Deine Eingaben" dort. Die beiden Karten werden getrennt gespeichert
-und getrennt geschützt: Wer die Karte „Angebot" speichert, berührt die Karte „Rechnung" nicht, und
-umgekehrt.
+Einstellungen zur Rechnung seit dem Öffnen gespeichert hat. Muster, nächste Nummer, Steuersatz,
+Zahlungsziel und der Schalter „Kleinunternehmer nach § 19 UStG" bleiben, wie man sie eingestellt
+hat; „Neu laden" zeigt den aktuellen Stand und die eigenen Werte unter „Deine Eingaben", den Schalter
+dort als „Kleinunternehmer nach § 19 UStG: ein" oder „aus". Für die Einstellungen zum Angebot
+steht dieselbe Meldung oben in der Karte „Angebot", mit „Neu laden" und „Deine Eingaben" dort.
+Die beiden Karten werden getrennt gespeichert und getrennt geschützt: Wer die Karte „Angebot"
+speichert, berührt die Karte „Rechnung" nicht, und umgekehrt.
 
 ### Eigene Angaben
 
@@ -389,7 +390,8 @@ Speichern kann hier nur ein C-Level; ReadOnly liest die Einstellungen nur.
 3. Unter dem Muster steht laufend „Nächste Rechnungsnummer:" mit der Nummer, die sich aus Muster
    und nächster Nummer im laufenden Jahr ergibt.
 4. Im Feld „Mehrwertsteuersatz in Prozent" den Steuersatz eintragen, etwa `19` oder `19,5` — eine
-   Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen.
+   Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen. Direkt darunter steht der Schalter
+   „Kleinunternehmer nach § 19 UStG" (siehe „Kleinunternehmer").
 5. Im Feld „Zahlungsziel in Tagen" die Zahl der Tage eintragen, die der Kunde bis zur Zahlung hat
    — eine ganze Zahl ab 0.
 6. „Speichern" wählen.
@@ -397,6 +399,27 @@ Speichern kann hier nur ein C-Level; ReadOnly liest die Einstellungen nur.
 Nach dem Speichern steht „Die Einstellungen sind gespeichert." über dem Formular. Was nicht
 stimmt, meldet die Seite am betroffenen Feld, und es wird nichts gespeichert. „Abbrechen" nimmt
 alle ungespeicherten Änderungen zurück auf den zuletzt gespeicherten Stand.
+
+### Kleinunternehmer
+
+Wer Kleinunternehmer nach § 19 UStG ist, berechnet auf keiner Rechnung Mehrwertsteuer. Dafür steht
+in der Karte „Rechnung" direkt unter dem Feld „Mehrwertsteuersatz in Prozent" der Schalter
+„Kleinunternehmer nach § 19 UStG". Er ist ausgeschaltet, bis ihn jemand einschaltet; wirksam wird er
+mit „Speichern".
+
+- Ist der Schalter eingeschaltet, ist das Feld „Mehrwertsteuersatz in Prozent" gesperrt und zeigt
+  den zuletzt gespeicherten Satz mit dem Hinweis „Ruht, solange der Schalter eingeschaltet ist.".
+  Der Satz bleibt gespeichert, wirkt aber auf keine Rechnung. Wer den Satz vorher geändert und
+  noch nicht gespeichert hat, sieht ihn beim Einschalten wieder auf dem gespeicherten Wert; eine
+  Meldung an diesem Feld verschwindet.
+- Nach dem Ausschalten gilt der gespeicherte Satz wieder, ohne dass man ihn neu eintragen muss.
+- Der Schalter gilt für jede Rechnung, die nach dem Speichern gestellt wird: Sie entsteht ohne
+  Mehrwertsteuer und trägt den Hinweis nach § 19 UStG. Entwürfe, die schon bestehen, rechnen sofort
+  nach dem neuen Stand. Ein Datum, ab dem der Wechsel gilt, gibt es nicht.
+- Kleinunternehmer ist eine Betriebsart und kein Grund, eine Rechnung ohne Mehrwertsteuer zu
+  stellen: In der Auswahl „Mehrwertsteuer" am Entwurf steht er nicht.
+- Speichern kann den Schalter nur ein C-Level. Wer die Einstellungen nur lesen darf, sieht, ob er
+  eingeschaltet ist, kann ihn aber nicht bedienen.
 
 ### Gestellte Rechnungen bleiben, wie sie sind
 
@@ -1048,13 +1071,14 @@ Person meldet sich danach wieder mit ihrer Adresse an.
 
 - C-Level darf alles: Kunden, Angebote, Rechnungen und Arbeitszeit bearbeiten, die eigenen Angaben,
   die Rechnungseinstellungen und die Einstellungen der Angebote ändern und in „Mitarbeitende" Konten
-  verwalten.
+  verwalten. Auch den Schalter „Kleinunternehmer nach § 19 UStG" speichert nur ein C-Level.
 - Employee darf alles Fachliche: Kunden, Angebote und Rechnungen anlegen und ändern, Rechnungen
   stellen und die Arbeitszeit bedienen. „Mitarbeitende", „Eigene Angaben" und „Administration"
   stehen einem Employee nicht offen.
 - C-Level und Employee erzeugen Angebotsdokumente.
 - ReadOnly liest alles, auch die eigenen Angaben, die Rechnungseinstellungen und die Einstellungen
-  der Angebote, und ändert nichts.
+  der Angebote, und ändert nichts. Den Schalter „Kleinunternehmer nach § 19 UStG" sieht ReadOnly mit
+  seinem Stand, bedienen kann ReadOnly ihn nicht.
   „Mitarbeitende" steht ReadOnly nicht offen. Bei Firmen, Angeboten, Rechnungen und in der
   Arbeitszeit fehlen ReadOnly die Tasten zum Anlegen, Ändern, Stellen, Stornieren, Hochladen,
   Kommentieren, Schreiben im Verlauf, Setzen, Ändern und Erledigen der Wiedervorlage und „Zeit

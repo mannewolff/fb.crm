@@ -1,5 +1,7 @@
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
+import FormControlLabel from '@mui/material/FormControlLabel';
+import Switch from '@mui/material/Switch';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import { useEffect, useState } from 'react';
@@ -70,6 +72,13 @@ import { ABSTAND_BUEHNE } from '../theme';
  * Stand des Servers und stellt die eigenen Werte daneben in {@link EigeneEingaben}, bis
  * „Verwerfen" gewaehlt wird. Die Einstellungen werden nie geloescht; der Weg zur Uebersicht fuehrt
  * darum hierher zurueck.
+ *
+ * **Der Schalter „Kleinunternehmer nach § 19 UStG"** steht direkt beim Mehrwertsteuersatz (#556,
+ * Kriterien 1 und 2; Plan #608, E16, E17). Ist er eingeschaltet — auch ungespeichert —, ruht der
+ * Satz: Das Feld ist gesperrt, zeigt den zuletzt gespeicherten Wert und geht beim Speichern
+ * unveraendert mit. Ein ungespeichert geaenderter Satz springt beim Einschalten darum auf den
+ * gespeicherten zurueck, und seine Feldmeldung verschwindet; sonst stuende ein ungueltiger Wert in
+ * einem Feld, das niemand mehr korrigieren kann. Bedienen kann den Schalter nur, wer speichern darf.
  */
 
 const AUSFALL_LESEN =
@@ -83,13 +92,17 @@ const AUSFALL_NEU_LADEN =
 /** Wohin die Konfliktmeldung fuehrt, wenn es nichts neu zu laden gibt — hierher. */
 const UEBERSICHT = '/administration';
 
-/** Die Beschriftungen der vier Felder — an der Maske und unter „Deine Eingaben" dieselben. */
+/** Die Beschriftungen der fuenf Felder — an der Maske und unter „Deine Eingaben" dieselben. */
 const BESCHRIFTUNG = {
   nummerMuster: 'Muster der Rechnungsnummer',
   naechsteNummer: 'Nächste laufende Nummer',
   steuersatz: 'Mehrwertsteuersatz in Prozent',
   zahlungszielTage: 'Zahlungsziel in Tagen',
+  kleinunternehmer: 'Kleinunternehmer nach § 19 UStG',
 } as const;
+
+/** Was das gesperrte Feld des Steuersatzes erklaert (Plan #608, E17). */
+const HILFE_STEUER_RUHT = 'Ruht, solange der Schalter eingeschaltet ist.';
 
 const HILFE_MUSTER =
   'Platzhalter: {NNNN} für die laufende Nummer — die Zahl der N ist die Mindestbreite —, ' +
@@ -112,13 +125,17 @@ const STEUER_MAX = 10_000;
 /** Eine ganze Zahl ohne Vorzeichen; alles andere ist keine. */
 const GANZE_ZAHL = /^\d+$/u;
 
-/** Die vier Felder der Karte, jedes als Zeichenkette — so, wie sie im Feld stehen. */
+/** Die vier Felder der Karte als Zeichenkette — so, wie sie im Feld stehen — und der Schalter. */
 interface Werte {
   readonly nummerMuster: string;
   readonly naechsteNummer: string;
   readonly steuersatz: string;
   readonly zahlungszielTage: string;
+  readonly kleinunternehmer: boolean;
 }
+
+/** Die Felder, die als Zeichenkette im Zustand stehen. */
+type Textfeld = Exclude<keyof Werte, 'kleinunternehmer'>;
 
 /** Der Stand vor dem Laden. Er wird nie angezeigt: Erst mit `bereit` steht das Formular. */
 const LEERE_WERTE: Werte = {
@@ -126,6 +143,7 @@ const LEERE_WERTE: Werte = {
   naechsteNummer: '',
   steuersatz: '',
   zahlungszielTage: '',
+  kleinunternehmer: false,
 };
 
 /** Was die Seite gerade weiss. */
@@ -139,6 +157,7 @@ function alsWerte(einstellungen: Rechnungseinstellungen): Werte {
     // Mit Komma, weil das Feld deutsch gelesen wird; der Punkt entsteht erst an der Systemgrenze.
     steuersatz: dezimal(einstellungen.steuersatzInHundertsteln, ','),
     zahlungszielTage: String(einstellungen.zahlungszielTage),
+    kleinunternehmer: einstellungen.kleinunternehmer,
   };
 }
 
@@ -149,7 +168,13 @@ function eigeneEingabenAus(werte: Werte): readonly EigeneEingabe[] {
     { bezeichnung: BESCHRIFTUNG.naechsteNummer, wert: werte.naechsteNummer },
     { bezeichnung: BESCHRIFTUNG.steuersatz, wert: werte.steuersatz },
     { bezeichnung: BESCHRIFTUNG.zahlungszielTage, wert: werte.zahlungszielTage },
+    { bezeichnung: BESCHRIFTUNG.kleinunternehmer, wert: werte.kleinunternehmer ? 'ein' : 'aus' },
   ];
+}
+
+/** Die Meldungen ohne die am Steuersatz — das Einschalten des Schalters raeumt sie weg (E17). */
+function ohneSteuermeldung(fehler: FieldErrors): FieldErrors {
+  return Object.fromEntries(Object.entries(fehler).filter(([feld]) => feld !== 'steuersatz'));
 }
 
 /** Eine ganze Zahl aus einem Feld — `null`, wenn dort keine steht. */
@@ -196,6 +221,7 @@ function pruefe(werte: Werte): Pruefung {
       naechsteNummer: nummer,
       steuersatzInHundertsteln: steuer,
       zahlungszielTage: ziel,
+      kleinunternehmer: werte.kleinunternehmer,
     },
   };
 }
@@ -356,12 +382,27 @@ function RechnungKarte() {
   const meldung = (feld: string) =>
     meldungAm(eigeneFehler, feld) ?? meldungAm(feldFehler, feld);
 
-  const aendere = (feld: keyof Werte) => (ereignis: { target: { value: string } }) => {
+  const aendere = (feld: Textfeld) => (ereignis: { target: { value: string } }) => {
     const wert = ereignis.target.value;
     setzeWerte((alt) => ({ ...alt, [feld]: wert }));
   };
 
+  /**
+   * Der Schalter: Einschalten setzt den Satz auf den gespeicherten zurueck und raeumt seine
+   * Feldmeldungen weg (Plan #608, E17); Ausschalten gibt das Feld mit diesem Wert wieder frei.
+   */
+  const schalte = (ein: boolean) => {
+    if (ein) {
+      setzeWerte((alt) => ({ ...alt, kleinunternehmer: true, steuersatz: gespeichert.steuersatz }));
+      setzeEigeneFehler(ohneSteuermeldung);
+      setzeFeldFehler(ohneSteuermeldung);
+    } else {
+      setzeWerte((alt) => ({ ...alt, kleinunternehmer: false }));
+    }
+  };
+
   const musterMeldung = meldung('nummerMuster');
+  const steuerMeldung = meldung('steuersatz');
   const vorschau = vorschauZu(
     werte.nummerMuster,
     werte.naechsteNummer,
@@ -425,15 +466,30 @@ function RechnungKarte() {
             fullWidth
             slotProps={{ inputLabel: { shrink: true } }}
           />
-          <TextField
-            label={BESCHRIFTUNG.steuersatz}
-            value={werte.steuersatz}
-            onChange={aendere('steuersatz')}
-            error={meldung('steuersatz') !== undefined}
-            helperText={meldung('steuersatz')}
-            fullWidth
-            slotProps={{ inputLabel: { shrink: true } }}
-          />
+          <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.75 }}>
+            <TextField
+              label={BESCHRIFTUNG.steuersatz}
+              value={werte.steuersatz}
+              onChange={aendere('steuersatz')}
+              disabled={werte.kleinunternehmer}
+              error={!werte.kleinunternehmer && steuerMeldung !== undefined}
+              helperText={werte.kleinunternehmer ? HILFE_STEUER_RUHT : steuerMeldung}
+              fullWidth
+              slotProps={{ inputLabel: { shrink: true } }}
+            />
+            <FormControlLabel
+              control={
+                <Switch
+                  checked={werte.kleinunternehmer}
+                  disabled={!darfEinstellungenAendern}
+                  onChange={(ereignis) => {
+                    schalte(ereignis.target.checked);
+                  }}
+                />
+              }
+              label={BESCHRIFTUNG.kleinunternehmer}
+            />
+          </Box>
           <TextField
             label={BESCHRIFTUNG.zahlungszielTage}
             value={werte.zahlungszielTage}

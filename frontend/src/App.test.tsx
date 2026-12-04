@@ -439,6 +439,7 @@ describe('App', () => {
         naechsteNummer: 1,
         steuersatz: 19,
         zahlungszielTage: 10,
+        kleinunternehmer: false,
         version: 0,
       }),
       'GET /api/angebot/einstellungen': json(200, {

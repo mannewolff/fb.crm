@@ -333,6 +333,40 @@ describe('JahresabschlussPage — Umsatzsteuer je Steuersatz (#287, Kriterium 6)
     ]);
   });
 
+  it('beschriftet die Zeile der Betriebsart als „Kleinunternehmer (§ 19 UStG)" neben dem Steuersatz (Plan #608, E11)', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, {
+        ...ABSCHLUSS,
+        steuerzeilen: [
+          { satz: 19, grund: null, netto: 800, umsatzsteuer: 152 },
+          { satz: 0, grund: 'KLEINUNTERNEHMER', netto: 1200, umsatzsteuer: 0 },
+        ],
+      }),
+    });
+
+    renderSeite();
+
+    expect((await datenzeilen('Umsatzsteuer je Steuersatz')).map(zellen)).toEqual([
+      ['19,0 %', '800,00 €', '152,00 €'],
+      ['Kleinunternehmer (§ 19 UStG)', '1.200,00 €', '0,00 €'],
+    ]);
+  });
+
+  it('zeigt die Karte auch mit der Zeile der Betriebsart als einziger Zeile', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, {
+        ...ABSCHLUSS,
+        steuerzeilen: [{ satz: 0, grund: 'KLEINUNTERNEHMER', netto: -300, umsatzsteuer: 0 }],
+      }),
+    });
+
+    renderSeite();
+
+    expect((await datenzeilen('Umsatzsteuer je Steuersatz')).map(zellen)).toEqual([
+      ['Kleinunternehmer (§ 19 UStG)', '-300,00 €', '0,00 €'],
+    ]);
+  });
+
   it('stellt den Kopf der Zahlenspalten rechts und den des Satzes links', async () => {
     fetchNachPfad({ [WEG]: json(200, ABSCHLUSS) });
 

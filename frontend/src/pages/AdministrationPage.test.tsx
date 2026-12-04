@@ -18,6 +18,7 @@ const EINSTELLUNGEN = {
   naechsteNummer: 3,
   steuersatz: 19,
   zahlungszielTage: 10,
+  kleinunternehmer: false,
   version: 3,
 };
 
@@ -27,6 +28,7 @@ const ANNAS_STAND = {
   naechsteNummer: 8,
   steuersatz: 7,
   zahlungszielTage: 21,
+  kleinunternehmer: false,
   version: 4,
 };
 
@@ -47,6 +49,8 @@ const MUSTER = 'Muster der Rechnungsnummer';
 const NUMMER = 'Nächste laufende Nummer';
 const STEUER = 'Mehrwertsteuersatz in Prozent';
 const ZIEL = 'Zahlungsziel in Tagen';
+const KLEINUNTERNEHMER = 'Kleinunternehmer nach § 19 UStG';
+const RUHT = 'Ruht, solange der Schalter eingeschaltet ist.';
 
 function renderSeite() {
   return renderMitTheme(
@@ -66,6 +70,15 @@ function bereich(titel: 'Rechnung' | 'Angebot') {
 
 function feld(name: string) {
   return bereich('Rechnung').getByRole('textbox', { name });
+}
+
+function schalter() {
+  return bereich('Rechnung').getByRole('checkbox', { name: KLEINUNTERNEHMER });
+}
+
+/** Der Wert, den „Deine Eingaben" neben einer Bezeichnung nennen (`dt` und `dd`). */
+function eingabeIn(eigene: HTMLElement, bezeichnung: string): Element | null {
+  return within(eigene).getByText(bezeichnung).nextElementSibling;
 }
 
 function speichern() {
@@ -381,6 +394,7 @@ describe('AdministrationPage', () => {
         naechsteNummer: 4,
         steuersatz: 19.5,
         zahlungszielTage: 14,
+        kleinunternehmer: false,
         version: 4,
       }),
     });
@@ -403,6 +417,7 @@ describe('AdministrationPage', () => {
           naechsteNummer: 4,
           steuersatz: '19.50',
           zahlungszielTage: 14,
+          kleinunternehmer: false,
         }),
       }),
     );
@@ -566,6 +581,189 @@ describe('AdministrationPage — je Rolle (Kriterien 9 und 10 von #409, Plan #41
     await screen.findByRole('textbox', { name: MUSTER });
     expect(speichern()).toBeInTheDocument();
     expect(bereich('Rechnung').getByRole('button', { name: 'Abbrechen' })).toBeInTheDocument();
+  });
+});
+
+describe('AdministrationPage — Schalter Kleinunternehmer (#556, Kriterien 1 und 2; Plan #608, E16, E17, E19)', () => {
+  it('zeigt den Schalter ausgeschaltet und das Feld des Steuersatzes bedienbar', async () => {
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
+
+    renderSeite();
+
+    expect(await screen.findByRole('checkbox', { name: KLEINUNTERNEHMER })).not.toBeChecked();
+    expect(feld(STEUER)).toBeEnabled();
+    expect(screen.queryByText(RUHT)).not.toBeInTheDocument();
+  });
+
+  it('Szenario: Der Mehrwertsteuersatz ruht', async () => {
+    // Angenommen in den Rechnungseinstellungen steht ein Mehrwertsteuersatz von 19 %
+    const nutzer = userEvent.setup();
+    const fetchMock = routen({
+      [PFAD]: json(200, EINSTELLUNGEN),
+      [SCHREIBEN]: json(200, { ...EINSTELLUNGEN, kleinunternehmer: true, version: 4 }),
+    });
+
+    renderSeite();
+    await screen.findByRole('checkbox', { name: KLEINUNTERNEHMER });
+
+    // Wenn ein C-Level den Schalter einschaltet und speichert
+    await nutzer.click(schalter());
+    await nutzer.click(speichern());
+
+    // Dann ist das Feld fuer den Mehrwertsteuersatz gesperrt und zeigt weiter 19
+    expect(await screen.findByText('Die Einstellungen sind gespeichert.')).toBeInTheDocument();
+    expect(schalter()).toBeChecked();
+    expect(feld(STEUER)).toBeDisabled();
+    expect(feld(STEUER)).toHaveValue('19,00');
+    expect(bereich('Rechnung').getByText(RUHT)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/rechnung/einstellungen',
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({
+          nummerMuster: '{NNNN}-{JJJJ}',
+          naechsteNummer: 3,
+          steuersatz: '19.00',
+          zahlungszielTage: 10,
+          kleinunternehmer: true,
+        }),
+      }),
+    );
+  });
+
+  it('sperrt das Feld schon beim ungespeicherten Einschalten und gibt es beim Ausschalten frei', async () => {
+    const nutzer = userEvent.setup();
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
+
+    renderSeite();
+    await screen.findByRole('checkbox', { name: KLEINUNTERNEHMER });
+    await nutzer.click(schalter());
+
+    expect(feld(STEUER)).toBeDisabled();
+    expect(bereich('Rechnung').getByText(RUHT)).toBeInTheDocument();
+
+    await nutzer.click(schalter());
+
+    expect(schalter()).not.toBeChecked();
+    expect(feld(STEUER)).toBeEnabled();
+    expect(screen.queryByText(RUHT)).not.toBeInTheDocument();
+  });
+
+  it('setzt einen ungespeichert ungueltig geaenderten Satz beim Einschalten zurueck, ohne Feldmeldung', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = routen({
+      [PFAD]: json(200, EINSTELLUNGEN),
+      [SCHREIBEN]: json(200, { ...EINSTELLUNGEN, kleinunternehmer: true, version: 4 }),
+    });
+
+    renderSeite();
+    await screen.findByRole('checkbox', { name: KLEINUNTERNEHMER });
+    await ersetze(nutzer, STEUER, '120');
+    await nutzer.click(speichern());
+    expect(
+      await screen.findByText(
+        'Der Steuersatz ist eine Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen.',
+      ),
+    ).toBeInTheDocument();
+
+    await nutzer.click(schalter());
+
+    expect(feld(STEUER)).toHaveValue('19,00');
+    expect(
+      screen.queryByText(
+        'Der Steuersatz ist eine Zahl von 0 bis 100 mit höchstens zwei Nachkommastellen.',
+      ),
+    ).not.toBeInTheDocument();
+
+    // Gespeichert wird der zuletzt gespeicherte Satz.
+    await nutzer.click(speichern());
+    expect(await screen.findByText('Die Einstellungen sind gespeichert.')).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/rechnung/einstellungen',
+      expect.objectContaining({
+        method: 'PUT',
+        body: expect.stringContaining('"steuersatz":"19.00"') as unknown,
+      }),
+    );
+  });
+
+  it('loescht beim Einschalten auch die Feldmeldung des Servers am Steuersatz', async () => {
+    const nutzer = userEvent.setup();
+    routen({
+      [PFAD]: json(200, EINSTELLUNGEN),
+      [SCHREIBEN]: problem(400, 'Die Eingabe ist nicht gültig.', { steuersatz: ['Der Steuersatz ist zu hoch.'] }),
+    });
+
+    renderSeite();
+    await screen.findByRole('checkbox', { name: KLEINUNTERNEHMER });
+    await nutzer.click(speichern());
+    expect(await screen.findByText('Der Steuersatz ist zu hoch.')).toBeInTheDocument();
+
+    await nutzer.click(schalter());
+
+    expect(screen.queryByText('Der Steuersatz ist zu hoch.')).not.toBeInTheDocument();
+  });
+
+  it('nimmt mit „Abbrechen" auch den Schalter auf den gespeicherten Stand zurueck', async () => {
+    const nutzer = userEvent.setup();
+    routen({ [PFAD]: json(200, EINSTELLUNGEN) });
+
+    renderSeite();
+    await screen.findByRole('checkbox', { name: KLEINUNTERNEHMER });
+    await nutzer.click(schalter());
+    await nutzer.click(bereich('Rechnung').getByRole('button', { name: 'Abbrechen' }));
+
+    expect(schalter()).not.toBeChecked();
+    expect(feld(STEUER)).toBeEnabled();
+  });
+
+  it('zeigt ReadOnly den eingeschalteten Schalter, nicht bedienbar und ohne „Speichern"', async () => {
+    alsRolle('READ_ONLY');
+    routen({ [PFAD]: json(200, { ...EINSTELLUNGEN, kleinunternehmer: true }) });
+
+    renderSeite();
+
+    const knopf = await screen.findByRole('checkbox', { name: KLEINUNTERNEHMER });
+    expect(knopf).toBeChecked();
+    expect(knopf).toBeDisabled();
+    expect(feld(STEUER)).toBeDisabled();
+    expect(feld(STEUER)).toHaveValue('19,00');
+    expect(screen.queryByRole('button', { name: 'Speichern' })).not.toBeInTheDocument();
+  });
+
+  it('nennt den Schalter unter „Deine Eingaben" nach einer Abweisung wegen gleichzeitigen Bearbeitens', async () => {
+    const nutzer = userEvent.setup();
+    routen({
+      [PFAD]: nacheinander(json(200, EINSTELLUNGEN), json(200, ANNAS_STAND)),
+      [SCHREIBEN]: abweisung('Anna'),
+    });
+
+    renderSeite();
+    await screen.findByRole('checkbox', { name: KLEINUNTERNEHMER });
+    await nutzer.click(schalter());
+    await nutzer.click(speichern());
+    await nutzer.click(await screen.findByRole('button', { name: 'Neu laden' }));
+
+    const eigene = await screen.findByRole('region', { name: 'Deine Eingaben' });
+    expect(eingabeIn(eigene, KLEINUNTERNEHMER)).toHaveTextContent(/^ein$/u);
+    // Annas Stand steht in der Maske: der Schalter aus.
+    expect(schalter()).not.toBeChecked();
+  });
+
+  it('nennt den ausgeschalteten Schalter unter „Deine Eingaben" als „aus"', async () => {
+    const nutzer = userEvent.setup();
+    routen({
+      [PFAD]: nacheinander(json(200, EINSTELLUNGEN), json(200, ANNAS_STAND)),
+      [SCHREIBEN]: abweisung('Anna'),
+    });
+
+    renderSeite();
+    await screen.findByRole('checkbox', { name: KLEINUNTERNEHMER });
+    await nutzer.click(speichern());
+    await nutzer.click(await screen.findByRole('button', { name: 'Neu laden' }));
+
+    const eigene = await screen.findByRole('region', { name: 'Deine Eingaben' });
+    expect(eingabeIn(eigene, KLEINUNTERNEHMER)).toHaveTextContent(/^aus$/u);
   });
 });
 

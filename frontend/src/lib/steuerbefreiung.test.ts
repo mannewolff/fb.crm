@@ -6,13 +6,30 @@ import {
   STEUERBEFREIUNGEN,
   steuerbefreiungAuswahl,
   steuerbefreiungName,
+  WAEHLBARE_GRUENDE,
 } from './steuerbefreiung';
 
 describe('steuerbefreiungName', () => {
-  it('nennt die drei Gruende woertlich wie das Enum `Steuerbefreiung` (Plan #544, E6)', () => {
+  it('nennt die vier Werte woertlich wie das Enum `Steuerbefreiung` (Plan #544, E6; Plan #608, E15)', () => {
     expect(steuerbefreiungName('GESCHAEFTSKUNDE_EU')).toBe('Geschäftskunde im EU-Ausland');
     expect(steuerbefreiungName('AUSSERHALB_EU')).toBe('Kunde außerhalb der EU');
     expect(steuerbefreiungName('BILDUNGSLEISTUNG')).toBe('Steuerfreie Bildungsleistung');
+    expect(steuerbefreiungName('KLEINUNTERNEHMER')).toBe('Kleinunternehmer (§ 19 UStG)');
+  });
+});
+
+describe('STEUERBEFREIUNGEN und WAEHLBARE_GRUENDE', () => {
+  it('fuehrt alle vier Werte in der Reihenfolge des Backends, die Betriebsart als letzten', () => {
+    expect(STEUERBEFREIUNGEN).toEqual([
+      'GESCHAEFTSKUNDE_EU',
+      'AUSSERHALB_EU',
+      'BILDUNGSLEISTUNG',
+      'KLEINUNTERNEHMER',
+    ]);
+  });
+
+  it('waehlbar sind nur die drei Gruende aus #542, nicht die Betriebsart', () => {
+    expect(WAEHLBARE_GRUENDE).toEqual(['GESCHAEFTSKUNDE_EU', 'AUSSERHALB_EU', 'BILDUNGSLEISTUNG']);
   });
 });
 
@@ -27,7 +44,7 @@ describe('steuerbefreiungAuswahl', () => {
 });
 
 describe('MEHRWERTSTEUER_AUSWAHL', () => {
-  it('fuehrt die vier Eintraege woertlich, „Mit Mehrwertsteuer" vorn (Kriterium 1)', () => {
+  it('fuehrt genau die vier Eintraege aus #542 woertlich, „Mit Mehrwertsteuer" vorn (Kriterium 1)', () => {
     expect(MEHRWERTSTEUER_AUSWAHL.map((eintrag) => eintrag.wort)).toEqual([
       'Mit Mehrwertsteuer',
       'Ohne: Geschäftskunde im EU-Ausland',
@@ -36,8 +53,15 @@ describe('MEHRWERTSTEUER_AUSWAHL', () => {
     ]);
     expect(MEHRWERTSTEUER_AUSWAHL.map((eintrag) => eintrag.grund)).toEqual([
       null,
-      ...STEUERBEFREIUNGEN,
+      'GESCHAEFTSKUNDE_EU',
+      'AUSSERHALB_EU',
+      'BILDUNGSLEISTUNG',
     ]);
+  });
+
+  it('bietet die Betriebsart Kleinunternehmer nicht zur Wahl an (Plan #608, E15)', () => {
+    expect(MEHRWERTSTEUER_AUSWAHL).toHaveLength(4);
+    expect(MEHRWERTSTEUER_AUSWAHL.map((eintrag) => eintrag.grund)).not.toContain('KLEINUNTERNEHMER');
   });
 });
 

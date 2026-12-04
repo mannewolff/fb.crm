@@ -198,6 +198,17 @@ describe('parseJahresabschluss', () => {
     ]);
   });
 
+  it('liest die Zeile der Betriebsart Kleinunternehmer mit ihrem Schluessel (Plan #608, E11)', () => {
+    const gelesen = parseJahresabschluss({
+      ...ABSCHLUSS,
+      steuerzeilen: [{ satz: 0, grund: 'KLEINUNTERNEHMER', netto: 1200, umsatzsteuer: 0 }],
+    });
+
+    expect(gelesen.steuerzeilen).toEqual([
+      { satzInHundertstelProzent: 0, grund: 'KLEINUNTERNEHMER', nettoInCent: 120000, umsatzsteuerInCent: 0 },
+    ]);
+  });
+
   it('liest leere Listen als leere Felder', () => {
     const gelesen = parseJahresabschluss({ ...ABSCHLUSS, steuerzeilen: [], kunden: [] });
 
@@ -213,7 +224,7 @@ describe('parseJahresabschluss', () => {
     ['laeuftNoch als Wort', { ...ABSCHLUSS, laeuftNoch: 'nein' }],
     ['Steuerzeilen ohne Liste', { ...ABSCHLUSS, steuerzeilen: {} }],
     ['einen Satz in Anfuehrungszeichen', { ...ABSCHLUSS, steuerzeilen: [{ satz: '19', grund: null, netto: 1, umsatzsteuer: 0.19 }] }],
-    ['einen unbekannten Grund', { ...ABSCHLUSS, steuerzeilen: [{ satz: 0, grund: 'KLEINUNTERNEHMER', netto: 1, umsatzsteuer: 0 }] }],
+    ['einen unbekannten Grund', { ...ABSCHLUSS, steuerzeilen: [{ satz: 0, grund: 'UNBEKANNT', netto: 1, umsatzsteuer: 0 }] }],
     ['eine Steuerzeile ohne Grund-Feld', { ...ABSCHLUSS, steuerzeilen: [{ satz: 19, netto: 1, umsatzsteuer: 0.19 }] }],
     ['einen Anteil in Anfuehrungszeichen', { ...ABSCHLUSS, kunden: [{ firmaName: 'X', netto: 1, anteil: '100.0' }] }],
     ['einen Firmennamen als Zahl', { ...ABSCHLUSS, kunden: [{ firmaName: 1, netto: 1, anteil: 100 }] }],

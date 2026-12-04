@@ -8,20 +8,36 @@
  *
  * Der Name ohne Vorsatz beschriftet Jahresabschluss, Ansicht und Meldung; die Auswahl am Entwurf
  * zeigt ihn als „Ohne: <Name>" hinter „Mit Mehrwertsteuer" (Kriterium 1).
+ *
+ * **`KLEINUNTERNEHMER` ist eine Betriebsart, kein waehlbarer Grund** (fachliche Quelle #556; Plan
+ * #608, E15): Das Stellen schreibt ihn fest, wenn der Schalter in den Rechnungseinstellungen
+ * eingeschaltet ist. Er steht hier, damit Ansicht, Jahresabschluss und Parser denselben Schluessel
+ * lesen; zur Wahl am Entwurf steht er nie — die Auswahl baut auf {@link WAEHLBARE_GRUENDE}.
  */
-export type Steuerbefreiung = 'GESCHAEFTSKUNDE_EU' | 'AUSSERHALB_EU' | 'BILDUNGSLEISTUNG';
+export type Steuerbefreiung =
+  | 'GESCHAEFTSKUNDE_EU'
+  | 'AUSSERHALB_EU'
+  | 'BILDUNGSLEISTUNG'
+  | 'KLEINUNTERNEHMER';
 
 const NAMEN: Readonly<Record<Steuerbefreiung, string>> = {
   GESCHAEFTSKUNDE_EU: 'Geschäftskunde im EU-Ausland',
   AUSSERHALB_EU: 'Kunde außerhalb der EU',
   BILDUNGSLEISTUNG: 'Steuerfreie Bildungsleistung',
+  KLEINUNTERNEHMER: 'Kleinunternehmer (§ 19 UStG)',
 };
 
-/** Die drei Gruende in der Reihenfolge des Backends. */
-export const STEUERBEFREIUNGEN: readonly Steuerbefreiung[] = [
+/** Die drei Gruende aus #542, die am Entwurf zur Wahl stehen — ohne die Betriebsart. */
+export const WAEHLBARE_GRUENDE: readonly Steuerbefreiung[] = [
   'GESCHAEFTSKUNDE_EU',
   'AUSSERHALB_EU',
   'BILDUNGSLEISTUNG',
+];
+
+/** Alle vier Werte in der Reihenfolge des Backends, die Betriebsart als letzter — zum Lesen. */
+export const STEUERBEFREIUNGEN: readonly Steuerbefreiung[] = [
+  ...WAEHLBARE_GRUENDE,
+  'KLEINUNTERNEHMER',
 ];
 
 /** Der Eintrag der Auswahl ohne Grund — die Vorgabe jeder neuen Rechnung. */
@@ -43,12 +59,12 @@ export interface Mehrwertsteuerwahl {
   readonly wort: string;
 }
 
-/** Die vier Eintraege der Auswahl, „Mit Mehrwertsteuer" vorn (Kriterium 1). */
-export const MEHRWERTSTEUER_AUSWAHL: readonly Mehrwertsteuerwahl[] = [null, ...STEUERBEFREIUNGEN].map(
+/** Die vier Eintraege der Auswahl, „Mit Mehrwertsteuer" vorn (Kriterium 1); ohne die Betriebsart. */
+export const MEHRWERTSTEUER_AUSWAHL: readonly Mehrwertsteuerwahl[] = [null, ...WAEHLBARE_GRUENDE].map(
   (grund) => ({ grund, wort: steuerbefreiungAuswahl(grund) }),
 );
 
-/** Der Grund zu einem Wert der Antwort, oder `null`, wenn er keiner der drei ist. */
+/** Der Wert zu einem Wert der Antwort, oder `null`, wenn er keiner der vier ist. */
 export function alsSteuerbefreiung(wert: unknown): Steuerbefreiung | null {
   return STEUERBEFREIUNGEN.find((grund) => grund === wert) ?? null;
 }
