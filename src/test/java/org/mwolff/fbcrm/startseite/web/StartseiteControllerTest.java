@@ -79,11 +79,15 @@ class StartseiteControllerTest {
   private static final String ADLER = "Adler AG";
   private static final String BUCHE = "Buche GmbH";
 
-  /** Die beiden offenen Rechnungen der Kennzahl „Offene Rechnungen" (Issue #285). */
+  /**
+   * Die beiden offenen Rechnungen der Kennzahl „Offene Rechnungen" (Issue #285): die geschriebene
+   * ueberfaellig, der Nachtrag ohne Faelligkeit (Plan #587, E12).
+   */
   private static final OffeneRechnungen OFFENE =
       new OffeneRechnungen(
           new BigDecimal("500.00"),
           2,
+          new BigDecimal("360.00"),
           List.of(
               new OffeneRechnung(
                   false,
@@ -91,9 +95,18 @@ class StartseiteControllerTest {
                   "R26-0007",
                   ADLER,
                   LocalDate.of(2026, 9, 30),
-                  new BigDecimal("360.00")),
+                  new BigDecimal("360.00"),
+                  LocalDate.of(2026, 10, 10),
+                  true),
               new OffeneRechnung(
-                  true, 3L, "AR-1", BUCHE, LocalDate.of(2026, 10, 1), new BigDecimal("140.00"))));
+                  true,
+                  3L,
+                  "AR-1",
+                  BUCHE,
+                  LocalDate.of(2026, 10, 1),
+                  new BigDecimal("140.00"),
+                  null,
+                  false)));
 
   @Mock private StartseiteUseCase useCase;
 
@@ -361,6 +374,7 @@ class StartseiteControllerTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.offeneRechnungen.netto").value(500.00))
         .andExpect(jsonPath("$.offeneRechnungen.anzahl").value(2))
+        .andExpect(jsonPath("$.offeneRechnungen.ueberfaelligNetto").value(360.00))
         .andExpect(jsonPath("$.offeneRechnungen.rechnungen.length()").value(2))
         .andExpect(jsonPath("$.offeneRechnungen.rechnungen[0].nachgetragen").value(false))
         .andExpect(jsonPath("$.offeneRechnungen.rechnungen[0].id").value(7))
@@ -368,11 +382,15 @@ class StartseiteControllerTest {
         .andExpect(jsonPath("$.offeneRechnungen.rechnungen[0].firmaName").value(ADLER))
         .andExpect(jsonPath("$.offeneRechnungen.rechnungen[0].rechnungDatum").exists())
         .andExpect(jsonPath("$.offeneRechnungen.rechnungen[0].netto").value(360.00))
+        .andExpect(jsonPath("$.offeneRechnungen.rechnungen[0].faelligAm").exists())
+        .andExpect(jsonPath("$.offeneRechnungen.rechnungen[0].ueberfaellig").value(true))
         .andExpect(jsonPath("$.offeneRechnungen.rechnungen[1].nachgetragen").value(true))
         .andExpect(jsonPath("$.offeneRechnungen.rechnungen[1].id").value(3))
         .andExpect(jsonPath("$.offeneRechnungen.rechnungen[1].nummer").value("AR-1"))
         .andExpect(jsonPath("$.offeneRechnungen.rechnungen[1].firmaName").value(BUCHE))
-        .andExpect(jsonPath("$.offeneRechnungen.rechnungen[1].netto").value(140.00));
+        .andExpect(jsonPath("$.offeneRechnungen.rechnungen[1].netto").value(140.00))
+        .andExpect(jsonPath("$.offeneRechnungen.rechnungen[1].faelligAm").value(nullValue()))
+        .andExpect(jsonPath("$.offeneRechnungen.rechnungen[1].ueberfaellig").value(false));
   }
 
   @Test
@@ -385,7 +403,8 @@ class StartseiteControllerTest {
         .perform(get(PFAD).param("zeitraum", "2026"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.offeneRechnungen.netto").value(500.00))
-        .andExpect(jsonPath("$.offeneRechnungen.anzahl").value(2));
+        .andExpect(jsonPath("$.offeneRechnungen.anzahl").value(2))
+        .andExpect(jsonPath("$.offeneRechnungen.ueberfaelligNetto").value(360.00));
   }
 
   @Test

@@ -277,17 +277,26 @@ public record StartseiteResponse(
    * zeigt die Summe gross und die Zahl im Wort, und die Ansicht soll dafuer keine zweite Wahrheit
    * rechnen (sie rechnet nichts, #216).
    *
+   * <p><b>„Davon ueberfaellig" steht ebenso fertig darin</b> (Plan #587, E12; #507, Kriterium 8):
+   * der Stand von heute nach deutscher Zeit, gleich welcher Zeitraum gewaehlt ist.
+   *
    * @param netto die Summe der Netto-Betraege aller offenen Rechnungen; 0,00 ohne eine solche
    * @param anzahl die Zahl dieser Rechnungen
-   * @param rechnungen diese Rechnungen selbst, aelteste zuerst; leer, wo nichts offen ist
+   * @param ueberfaelligNetto die Summe der Netto-Betraege der ueberfaelligen unter ihnen; 0,00 ohne
+   *     eine solche
+   * @param rechnungen diese Rechnungen selbst, ueberfaellige zuerst; leer, wo nichts offen ist
    */
   public record OffeneRechnungenResponse(
-      BigDecimal netto, int anzahl, List<OffeneRechnungszeile> rechnungen) {
+      BigDecimal netto,
+      int anzahl,
+      BigDecimal ueberfaelligNetto,
+      List<OffeneRechnungszeile> rechnungen) {
 
     static OffeneRechnungenResponse of(final OffeneRechnungen offene) {
       return new OffeneRechnungenResponse(
           offene.netto(),
           offene.anzahl(),
+          offene.ueberfaelligNetto(),
           offene.rechnungen().stream().map(OffeneRechnungszeile::of).toList());
     }
   }
@@ -308,6 +317,10 @@ public record StartseiteResponse(
    * @param firmaName Name der Firma, an die die Rechnung geht
    * @param rechnungDatum Datum der Rechnung
    * @param netto der Nettobetrag
+   * @param faelligAm der Tag der Faelligkeit, oder {@code null} bei der nachgetragenen Rechnung
+   *     (Plan #587, E12; #507, Kriterium 10)
+   * @param ueberfaellig ob die Rechnung heute ueberfaellig ist; die Ansicht kennzeichnet die Zeile
+   *     daran und rechnet es nicht selbst
    */
   public record OffeneRechnungszeile(
       boolean nachgetragen,
@@ -315,7 +328,9 @@ public record StartseiteResponse(
       String nummer,
       String firmaName,
       LocalDate rechnungDatum,
-      BigDecimal netto) {
+      BigDecimal netto,
+      @Nullable LocalDate faelligAm,
+      boolean ueberfaellig) {
 
     static OffeneRechnungszeile of(final OffeneRechnung rechnung) {
       return new OffeneRechnungszeile(
@@ -324,7 +339,9 @@ public record StartseiteResponse(
           rechnung.nummer(),
           rechnung.firmaName(),
           rechnung.rechnungDatum(),
-          rechnung.netto());
+          rechnung.netto(),
+          rechnung.faelligAm(),
+          rechnung.ueberfaellig());
     }
   }
 }

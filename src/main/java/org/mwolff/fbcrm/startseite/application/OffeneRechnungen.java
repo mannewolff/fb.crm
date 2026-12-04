@@ -24,11 +24,19 @@ import org.mwolff.fbcrm.rechnung.application.OffeneRechnung;
  * Cent der Rechnungsliste. Ohne eine offene Rechnung steht 0,00 da und nicht etwa nichts: Die
  * Kachel behaelt ihre Gestalt in der Reihe (Entscheidung am Issue).
  *
+ * <p><b>„Davon ueberfaellig" steht als Betrag daneben</b> (Plan #587, E12; #507, Kriterium 8): die
+ * Summe der Netto-Betraege der heute ueberfaelligen Rechnungen, ebenso nach {@link Geldrechnung}
+ * und ebenso 0,00 ohne eine solche. Welche ueberfaellig ist, steht schon an der Zeile; hier wird
+ * nur summiert, und die Ansicht rechnet nichts (#216).
+ *
  * @param netto die Summe der Netto-Betraege aller offenen Rechnungen; 0,00 ohne eine solche
  * @param anzahl die Zahl dieser Rechnungen
- * @param rechnungen diese Rechnungen selbst, aelteste zuerst
+ * @param ueberfaelligNetto die Summe der Netto-Betraege der ueberfaelligen unter ihnen; 0,00 ohne
+ *     eine solche
+ * @param rechnungen diese Rechnungen selbst, ueberfaellige zuerst
  */
-public record OffeneRechnungen(BigDecimal netto, int anzahl, List<OffeneRechnung> rechnungen) {
+public record OffeneRechnungen(
+    BigDecimal netto, int anzahl, BigDecimal ueberfaelligNetto, List<OffeneRechnung> rechnungen) {
 
   /** Nimmt die Liste als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public OffeneRechnungen {
@@ -38,11 +46,16 @@ public record OffeneRechnungen(BigDecimal netto, int anzahl, List<OffeneRechnung
   /**
    * Die Kennzahl aus den offenen Rechnungen, wie die Rechnung sie liefert.
    *
-   * @param offene die offenen Rechnungen beider Arten, aelteste zuerst; auch keine
-   * @return ihre Summe netto, ihre Zahl und sie selbst in derselben Reihenfolge
+   * @param offene die offenen Rechnungen beider Arten, ueberfaellige zuerst; auch keine
+   * @return ihre Summe netto, ihre Zahl, die Summe netto der ueberfaelligen und sie selbst in
+   *     derselben Reihenfolge
    */
   static OffeneRechnungen aus(final List<OffeneRechnung> offene) {
     return new OffeneRechnungen(
-        Geldrechnung.summe(offene.stream().map(OffeneRechnung::netto)), offene.size(), offene);
+        Geldrechnung.summe(offene.stream().map(OffeneRechnung::netto)),
+        offene.size(),
+        Geldrechnung.summe(
+            offene.stream().filter(OffeneRechnung::ueberfaellig).map(OffeneRechnung::netto)),
+        offene);
   }
 }

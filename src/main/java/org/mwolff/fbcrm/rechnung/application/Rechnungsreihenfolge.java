@@ -1,6 +1,7 @@
 package org.mwolff.fbcrm.rechnung.application;
 
 import java.util.Comparator;
+import java.util.Objects;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 
 /**
@@ -42,6 +43,30 @@ final class Rechnungsreihenfolge {
    */
   static final Comparator<OffeneRechnung> OFFENE_AELTESTE_ZUERST =
       Comparator.comparing(OffeneRechnung::rechnungDatum).thenComparing(OffeneRechnung::nummer);
+
+  /*
+   * Die ueberfaelligen untereinander: aelteste Faelligkeit zuerst, dann wie bisher. Jede
+   * ueberfaellige Zeile traegt eine Faelligkeit — ohne sie kann nichts ueberfaellig sein.
+   */
+  private static final Comparator<OffeneRechnung> UEBERFAELLIGE_AELTESTE_FAELLIGKEIT_ZUERST =
+      Comparator.comparing((OffeneRechnung zeile) -> Objects.requireNonNull(zeile.faelligAm()))
+          .thenComparing(OFFENE_AELTESTE_ZUERST);
+
+  /**
+   * Die offenen Rechnungen der Startseite: ueberfaellige oben (Plan #587, E12; #507, Kriterium 9).
+   *
+   * <p>Die ueberfaelligen stehen nach ihrer Faelligkeit, die aelteste zuerst, bei gleicher
+   * Faelligkeit nach Rechnungsdatum und dann nach Nummer. Darunter folgen die uebrigen in der
+   * bisherigen Reihenfolge {@link #OFFENE_AELTESTE_ZUERST}: Unter ihnen zaehlt die Faelligkeit
+   * nicht, und eine nachgetragene Rechnung hat keine.
+   */
+  static final Comparator<OffeneRechnung> OFFENE_UEBERFAELLIGE_ZUERST =
+      Comparator.comparing(OffeneRechnung::ueberfaellig, Comparator.reverseOrder())
+          .thenComparing(
+              (erste, zweite) ->
+                  erste.ueberfaellig()
+                      ? UEBERFAELLIGE_AELTESTE_FAELLIGKEIT_ZUERST.compare(erste, zweite)
+                      : OFFENE_AELTESTE_ZUERST.compare(erste, zweite));
 
   private Rechnungsreihenfolge() {}
 }
