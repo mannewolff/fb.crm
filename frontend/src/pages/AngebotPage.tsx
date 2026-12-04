@@ -694,7 +694,21 @@ function Stornodialog({
 /** Ueber jeder Angebotsansicht stehen die Firmen und — sobald bekannt — die Firma (E6). */
 const ZU_FIRMEN: PfadVerweis = { titel: 'Firmen', ziel: '/firmen' };
 
+/**
+ * Die Seite, je Angebot neu aufgebaut (Issue #628).
+ *
+ * Ein Wechsel zu einem anderen Angebot bleibt auf derselben Route. Ohne den Schluessel lebte die
+ * Ansicht weiter, und eine Antwort, die noch fuer das vorige Angebot unterwegs war — ein erzeugtes
+ * Dokument, ein Statuswechsel, eine Abweisung —, landete in der Ansicht des neuen: Unter
+ * `/angebote/10` stuenden dann Angebot 9 und sein Bearbeitungsweg. Mit dem Schluessel gehoert jede
+ * Antwort der Ansicht, die sie angefordert hat, und die ist nach dem Wechsel abgebaut.
+ */
 export default function AngebotPage() {
+  const { angebotId } = useParams();
+  return <Angebotsansicht key={angebotId} />;
+}
+
+function Angebotsansicht() {
   const { darfFachlichSchreiben } = useRechte();
   const { angebotId } = useParams();
   const kennung = kennungAus(angebotId);
