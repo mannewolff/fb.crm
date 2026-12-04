@@ -124,8 +124,8 @@
     "enabled": true,
     "machine": "manne",
     "stage2": true,
-  "dailyCostUsd": 20,
-  "intervalMinutes": 60
+    "dailyCostUsd": 150,
+    "intervalMinutes": 60
   },
   "night": {
     "chain": {
