@@ -13,10 +13,10 @@ import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
  * abgeschrieben, die von fb.crm geschriebene Rechnung wie die nachgetragene. Ein Entwurf steht hier
  * nicht — er ist noch nicht draussen.
  *
- * <p><b>Die Betraege sind die, mit denen {@link Rechnungsauskunft#gestellte()} rechnet</b> (E5):
- * bei der geschriebenen Rechnung Brutto ueber ihren geltenden Satz ({@link GeltenderSteuersatz}),
- * beim Nachtrag Netto und Brutto wie erfasst. Beide sind je Rechnung gerundet, und ihre Summe
- * trifft in jeder Gruppierung denselben Cent wie die Abrechnung je Monat.
+ * <p><b>Die Betraege sind die, mit denen {@link Rechnungsauskunft#gestellte(LocalDate)} rechnet</b>
+ * (E5): bei der geschriebenen Rechnung Brutto ueber ihren geltenden Satz ({@link
+ * GeltenderSteuersatz}), beim Nachtrag Netto und Brutto wie erfasst. Beide sind je Rechnung
+ * gerundet, und ihre Summe trifft in jeder Gruppierung denselben Cent wie die Abrechnung je Monat.
  *
  * <p><b>Der Steuersatz fehlt beim Nachtrag</b>: Er wird dort nicht erfasst, und aus Netto und
  * Brutto abgeleitet waere er eine Zahl, die niemand angegeben hat (#287, Kriterium 6).

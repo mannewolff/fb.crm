@@ -280,6 +280,20 @@ final class Rechnungsdoppel {
       final String nummer,
       final List<Rechnungsposition> positionen,
       final LocalDate rechnungDatum) {
+    return gestellt(id, angebotId, nummer, positionen, rechnungDatum, 10);
+  }
+
+  /**
+   * Dieselbe gestellte Rechnung mit frei gewaehltem Zahlungsziel — so liegen zwei Rechnungen mit
+   * verschiedenem Rechnungsdatum auf derselben Faelligkeit (Plan #587, E12).
+   */
+  static Rechnung gestellt(
+      final long id,
+      final long angebotId,
+      final String nummer,
+      final List<Rechnungsposition> positionen,
+      final LocalDate rechnungDatum,
+      final int zahlungszielTage) {
     return new Rechnung(
         Long.valueOf(id),
         angebotId,
@@ -289,7 +303,7 @@ final class Rechnungsdoppel {
         positionen,
         nummer,
         new BigDecimal("7.00"),
-        Integer.valueOf(10),
+        Integer.valueOf(zahlungszielTage),
         ANGELEGT,
         null,
         null,

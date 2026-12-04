@@ -34,13 +34,16 @@ import org.springframework.transaction.annotation.Transactional;
  * Zuege ueber alle Angebote ({@link Arbeitszeitauskunft#alleAngefallen()}, {@link
  * Arbeitszeitauskunft#alleImZeitraum(LocalDate, LocalDate)} und {@link
  * Arbeitszeitauskunft#monateMitEintragImZeitraum(LocalDate, LocalDate)}; Plan #208, E3; Plan #274,
- * E7), die gestellten Rechnungen je Monat in einem ({@link Rechnungsauskunft#gestellte()}, Plan
- * #274, E4). Je Angebot zu fragen waere die Abfragelawine, die diese Tueren gerade vermeiden.
+ * E7), die gestellten Rechnungen je Monat in einem ({@link Rechnungsauskunft#gestellte(LocalDate)},
+ * Plan #274, E4). Je Angebot zu fragen waere die Abfragelawine, die diese Tueren gerade vermeiden.
  *
  * <p><b>„Offene Rechnungen" kommt aus demselben Zug</b> wie „Abgerechnet" ({@link
  * Gestellte#offene()}, Issue #285) und wird hier nur noch summiert ({@link OffeneRechnungen#aus}).
  * Sie traegt <b>keinen</b> Zeitraum: Was offen ist, ist es unabhaengig vom Rechnungsdatum, und eine
- * Rechnung aus dem Vorjahr steht darum auch dann darin, wenn das laufende Jahr gewaehlt ist.
+ * Rechnung aus dem Vorjahr steht darum auch dann darin, wenn das laufende Jahr gewaehlt ist. Ob
+ * eine offene Rechnung ueberfaellig ist, gilt fuer heute nach deutscher Zeit ({@link
+ * Geschaeftszone#heute(Clock)}) und ebenso unabhaengig vom gewaehlten Zeitraum (Plan #587, E12;
+ * #507, Kriterium 8).
  *
  * <p><b>Welcher Zeitraum gilt, entscheidet der Server</b> an der injizierten {@link Clock} in der
  * {@link Geschaeftszone} (E8): Am 1. des Monats um 00:30 Ortszeit ist am Nullmeridian noch der
@@ -101,7 +104,7 @@ public class StartseiteUseCase {
   public Startseitenstand stand(final Optional<Zeitraum> gewaehlt) {
     final YearMonth laufend = YearMonth.now(clock.withZone(Geschaeftszone.ZONE));
     final Year diesesJahr = Year.from(laufend);
-    final Gestellte gestellte = rechnungen.gestellte();
+    final Gestellte gestellte = rechnungen.gestellte(Geschaeftszone.heute(clock));
     final WaehlbareZeitraeume waehlbar =
         WaehlbareZeitraeume.herleiten(
             laufend,

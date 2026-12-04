@@ -402,7 +402,8 @@ class JahresabschlussUseCaseTest {
             rechnung(LocalDate.of(2025, 12, 1), "3.33", "3.96", "19.00", ABGESCHRIEBEN),
             rechnung(LocalDate.of(2025, 12, 31), "10.00", "11.91", null, GESTELLT));
     gegeben(gestellte, List.of());
-    // Die Abrechnung der zwoelf Monate so, wie Rechnungsauskunft#gestellte() sie bildet: je
+    // Die Abrechnung der zwoelf Monate so, wie Rechnungsauskunft#gestellte(LocalDate) sie bildet:
+    // je
     // Rechnung Netto, Brutto und eine 1, je Monat summiert, die Monate summiert.
     final Monatsabrechnung ueberDieMonate =
         Monatsabrechnung.summe(

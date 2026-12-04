@@ -1,6 +1,7 @@
 package org.mwolff.fbcrm.rechnung.application;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -27,22 +28,22 @@ import org.springframework.transaction.annotation.Transactional;
 /**
  * Was die Rechnung anderen Modulen ueber ihre gestellten Rechnungen sagt (Plan #208, E5).
  *
- * <p><b>Zwei Tueren fuer das Gestellte.</b> {@link #gestellte()} ist die Tuer der Startseite
- * (#206): Sie braucht dreierlei — die Summe der gestellten Rechnungen je Monat (Kriterium 7; Plan
- * #274, E4), die schon abgerechneten Mengen je Angebotsposition (Kriterium 5) und die noch offenen
- * Rechnungen selbst (Issue #285). {@link #gestellteRechnungen()} ist die Tuer des Jahresabschlusses
- * (Plan #288, E4): die gestellten Rechnungen einzeln, je Rechnung mit Steuersatz und Firma, die die
- * Verdichtung je Monat verliert. Beides geht ueber diese Klasse und nicht ueber {@link
- * RechnungRepository}: Der Port gehoert diesem Modul, und ein fremdes Modul, das ihn selbst
- * aufriefe, muesste den Zustand einer Rechnung, den geltenden Steuersatz, die Rundungsregel und den
- * Weg zum Firmennamen kennen.
+ * <p><b>Zwei Tueren fuer das Gestellte.</b> {@link #gestellte(LocalDate)} ist die Tuer der
+ * Startseite (#206): Sie braucht dreierlei — die Summe der gestellten Rechnungen je Monat
+ * (Kriterium 7; Plan #274, E4), die schon abgerechneten Mengen je Angebotsposition (Kriterium 5)
+ * und die noch offenen Rechnungen selbst (Issue #285). {@link #gestellteRechnungen()} ist die Tuer
+ * des Jahresabschlusses (Plan #288, E4): die gestellten Rechnungen einzeln, je Rechnung mit
+ * Steuersatz und Firma, die die Verdichtung je Monat verliert. Beides geht ueber diese Klasse und
+ * nicht ueber {@link RechnungRepository}: Der Port gehoert diesem Modul, und ein fremdes Modul, das
+ * ihn selbst aufriefe, muesste den Zustand einer Rechnung, den geltenden Steuersatz, die
+ * Rundungsregel und den Weg zum Firmennamen kennen.
  *
  * <p><b>Die dritte Tuer</b> ist die des Forecasts (Plan #303, E3): {@link #abgerechneteMengen()}
  * nennt je Angebotsposition die schon abgerechnete Menge und zaehlt dabei — anders als {@link
- * #gestellte()} — die Entwuerfe mit. Der Forecast zeigt den Rest des {@link Abrechnungsstand} und
- * nicht den Umsatz (#302, Kriterium 3); summiert wird darum an derselben Stelle wie dort, in {@link
- * AbgerechneteMengen}. Was im folgenden Absatz ueber die Beschraenkung auf gestellte Rechnungen
- * steht, gilt fuer die beiden ersten Tueren.
+ * #gestellte(LocalDate)} — die Entwuerfe mit. Der Forecast zeigt den Rest des {@link
+ * Abrechnungsstand} und nicht den Umsatz (#302, Kriterium 3); summiert wird darum an derselben
+ * Stelle wie dort, in {@link AbgerechneteMengen}. Was im folgenden Absatz ueber die Beschraenkung
+ * auf gestellte Rechnungen steht, gilt fuer die beiden ersten Tueren.
  *
  * <p><b>Nur gestellte Rechnungen</b> — anders als {@link Abrechnungsstand}, der Entwuerfe
  * mitzaehlt, damit ein zweiter Entwurf dieselbe Menge nicht noch einmal als offen zeigt (#160,
@@ -72,13 +73,14 @@ import org.springframework.transaction.annotation.Transactional;
  * sie nicht: Sie gehoert zu keinem Angebot (Kriterium 11). In der Liste der offenen Rechnungen
  * steht sie neben der geschriebenen und nur durch ihre Art unterschieden.
  *
- * <p><b>Ein Durchlauf je Tuer.</b> {@link #gestellte()} liest {@link RechnungRepository#findAlle()}
- * genau einmal und rechnet ihre drei Antworten daraus; drei Methoden waeren drei Zuege durch
- * dieselben Daten (Plan #208, E5). Die zweite Tuer kostet einen eigenen Durchlauf, und das ist
- * billiger als die Alternative: {@link Gestellte} um eine Zeile je Rechnung zu erweitern, liesse
- * jeden Aufruf der Startseite Zeilen bauen und Firmennamen fuer alle gestellten Rechnungen holen,
- * die sie nie zeigt. Der Jahresabschluss wird selten aufgerufen, die Startseite bei jedem Anmelden.
- * Dieselben Betraege haelt beide Tueren zusammen, nicht ein gemeinsamer Durchlauf.
+ * <p><b>Ein Durchlauf je Tuer.</b> {@link #gestellte(LocalDate)} liest {@link
+ * RechnungRepository#findAlle()} genau einmal und rechnet ihre drei Antworten daraus; drei Methoden
+ * waeren drei Zuege durch dieselben Daten (Plan #208, E5). Die zweite Tuer kostet einen eigenen
+ * Durchlauf, und das ist billiger als die Alternative: {@link Gestellte} um eine Zeile je Rechnung
+ * zu erweitern, liesse jeden Aufruf der Startseite Zeilen bauen und Firmennamen fuer alle
+ * gestellten Rechnungen holen, die sie nie zeigt. Der Jahresabschluss wird selten aufgerufen, die
+ * Startseite bei jedem Anmelden. Dieselben Betraege haelt beide Tueren zusammen, nicht ein
+ * gemeinsamer Durchlauf.
  *
  * <p><b>Die Firma kommt daneben</b> ({@link Firmenblick}): Dort steht, wie der Firmenname dazukommt
  * und warum in zwei Zuegen; die Zeilen der offenen Rechnungen baut {@link OffenePosten}.
@@ -133,19 +135,25 @@ public class Rechnungsauskunft {
    * (Issue #285). Eine bezahlte oder abgeschriebene traegt dort nichts bei und bleibt in Netto,
    * Brutto und Anzahl unveraendert stehen.
    *
+   * <p>Jede offene Zeile traegt ihre Faelligkeit und ob sie {@code heute} ueberfaellig ist; die
+   * ueberfaelligen stehen oben (Plan #587, E12). Welcher Tag heute ist, sagt der Aufrufer an seiner
+   * Uhr in der Geschaeftszone (E3) — die Abrechnung je Monat und die Mengen haengen nicht daran.
+   *
    * <p>Brutto entsteht je Rechnung mit dem Satz, der fuer sie gilt ({@link GeltenderSteuersatz}) —
    * demselben, mit dem die Rechnungsliste rechnet. Darum wird der Satz der aktuellen Einstellungen
    * einmal je Aufruf gelesen, auch wenn ihn im Regelfall keine gestellte Rechnung braucht: Eine
    * Rechnung ohne eigenen Satz waere sonst nicht zu rechnen (#206, Kriterium 9).
    *
+   * @param heute der heutige Tag nach deutscher Zeit, fuer die Ueberfaelligkeit der offenen
+   *     Rechnungen
    * @return je Monat mit mindestens einer gestellten Rechnung deren Abrechnung samt offenem Anteil,
-   *     die abgerechneten Mengen ueber alle Monate und die offenen Rechnungen, aelteste zuerst
+   *     die abgerechneten Mengen ueber alle Monate und die offenen Rechnungen, ueberfaellige zuerst
    * @throws AngebotNichtGefunden wenn es das Angebot einer offenen Rechnung nicht gibt
    * @throws FirmaNichtGefunden wenn es die Firma eines solchen Angebots oder einer offenen
    *     nachgetragenen Rechnung nicht gibt — beides waere ein Widerspruch im Bestand, denn weder
    *     Angebote noch Firmen werden geloescht
    */
-  public Gestellte gestellte() {
+  public Gestellte gestellte(final LocalDate heute) {
     final Rechnungseinstellungen aktuelle = einstellungen.lies();
     final Map<YearMonth, List<Monatsabrechnung>> rechnungenJeMonat = new HashMap<>();
     final Map<Long, BigDecimal> mengen = new HashMap<>();
@@ -183,20 +191,23 @@ public class Rechnungsauskunft {
     rechnungenJeMonat.forEach(
         (monat, rechnungen) -> jeMonat.put(monat, Monatsabrechnung.summe(rechnungen.stream())));
     return new Gestellte(
-        jeMonat, mengen, OffenePosten.zeilen(offeneEigene, offeneNachtraege, angebote, firmen));
+        jeMonat,
+        mengen,
+        OffenePosten.zeilen(offeneEigene, offeneNachtraege, heute, angebote, firmen));
   }
 
   /**
    * Die gestellten Rechnungen einzeln, je Rechnung mit Rechnungsdatum, Betraegen, Steuersatz,
    * Zustand und Firma (Plan #288, E4).
    *
-   * <p>Gewaehlt werden dieselben Rechnungen wie in {@link #gestellte()}: die geschriebenen, die
-   * {@link Rechnungszustand#istGestellt() gestellt} sind, und alle nachgetragenen. Gerechnet wird
-   * mit denselben Betraegen (E5) — bei der geschriebenen Rechnung Brutto ueber {@link
-   * GeltenderSteuersatz}, beim Nachtrag Netto und Brutto wie erfasst. Darum ergibt die Summe ueber
-   * die Zeilen eines Zeitraums denselben Cent wie die Abrechnung seiner Monate. Ein Nachtrag traegt
-   * keinen Steuersatz, und keiner wird aus seinen Betraegen abgeleitet. Eine Rechnung ohne
-   * Mehrwertsteuer nennt ihren Grund (Plan #544, E12); ihr Brutto ist ihr Netto (E2).
+   * <p>Gewaehlt werden dieselben Rechnungen wie in {@link #gestellte(LocalDate)}: die
+   * geschriebenen, die {@link Rechnungszustand#istGestellt() gestellt} sind, und alle
+   * nachgetragenen. Gerechnet wird mit denselben Betraegen (E5) — bei der geschriebenen Rechnung
+   * Brutto ueber {@link GeltenderSteuersatz}, beim Nachtrag Netto und Brutto wie erfasst. Darum
+   * ergibt die Summe ueber die Zeilen eines Zeitraums denselben Cent wie die Abrechnung seiner
+   * Monate. Ein Nachtrag traegt keinen Steuersatz, und keiner wird aus seinen Betraegen abgeleitet.
+   * Eine Rechnung ohne Mehrwertsteuer nennt ihren Grund (Plan #544, E12); ihr Brutto ist ihr Netto
+   * (E2).
    *
    * <p>Die Reihenfolge ist keine Zusage: Wer die Zeilen liest, gruppiert und summiert sie.
    *

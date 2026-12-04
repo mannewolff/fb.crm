@@ -69,6 +69,12 @@ import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
  * und keine leere Zeile. Ohne eine offene Rechnung wird nach Angeboten und Firmen gar nicht
  * gefragt.
  *
+ * <p>Jede offene Zeile traegt ihre <b>Faelligkeit</b> und ob sie an dem gefragten Tag
+ * <b>ueberfaellig</b> ist (Plan #587, E12; #507, Kriterien 9 und 10): Die ueberfaelligen stehen
+ * oben, die aelteste Faelligkeit zuerst, bei gleicher Faelligkeit nach Rechnungsdatum; darunter die
+ * uebrigen in der bisherigen Reihenfolge. Ein Nachtrag hat keine Faelligkeit und ist nie
+ * ueberfaellig. {@code OffenePosten} bleibt ohne eigene Testklasse und wird hier geprueft.
+ *
  * <p>Die <b>zweite Tuer</b> (Plan #288, E4) nennt die gestellten Rechnungen einzeln: je Rechnung
  * Rechnungsdatum, Netto, Brutto, Steuersatz, Zustand und Firma. Sie waehlt dieselben Rechnungen wie
  * die Abrechnung je Monat und rechnet sie mit denselben Betraegen; darum trifft ihre Summe ueber
@@ -85,6 +91,16 @@ class RechnungsauskunftTest {
   private static final LocalDate LETZTER_SEPTEMBER = LocalDate.of(2026, 9, 30);
   private static final LocalDate ERSTER_OKTOBER = LocalDate.of(2026, 10, 1);
   private static final LocalDate LETZTER_DEZEMBER_VORJAHR = LocalDate.of(2025, 12, 31);
+
+  /**
+   * Der heutige Tag der meisten Faelle: der 11. September, an dem die frueheste Rechnung dieser
+   * Tests (1. September, Zahlungsziel 10 Tage) faellig wird. Ueberfaellig ist an ihm noch keine —
+   * die Faelle zur Faelligkeit (Plan #587, E12) nennen ihren Tag selbst.
+   */
+  private static final LocalDate HEUTE = LocalDate.of(2026, 9, 11);
+
+  /** Der heutige Tag der Faelle zur Ueberfaelligkeit (Plan #587, E12; #507, Kriterium 9). */
+  private static final LocalDate EINUNDZWANZIGSTER_OKTOBER = LocalDate.of(2026, 10, 21);
 
   /** Eine zweite Firma — die eines Nachtrags, der an keinem Angebot haengt. */
   private static final long BIRKE = 6L;
@@ -149,7 +165,7 @@ class RechnungsauskunftTest {
                     ERSTER_SEPTEMBER)));
 
     // When
-    auskunft.gestellte();
+    auskunft.gestellte(HEUTE);
 
     // Then — ein Durchlauf durch dieselben Daten, nicht zwei (Plan #208, E5).
     verify(rechnungen, times(1)).findAlle();
@@ -183,7 +199,7 @@ class RechnungsauskunftTest {
                     ERSTER_OKTOBER)));
 
     // When
-    final Map<YearMonth, Monatsabrechnung> jeMonat = auskunft.gestellte().jeMonat();
+    final Map<YearMonth, Monatsabrechnung> jeMonat = auskunft.gestellte(HEUTE).jeMonat();
 
     // Then — im September 30 Stunden zu 100,00 €, zwei Rechnungen; der Oktober steht fuer sich.
     assertThat(jeMonat).containsOnlyKeys(SEPTEMBER, OKTOBER);
@@ -215,7 +231,7 @@ class RechnungsauskunftTest {
                     ERSTER_OKTOBER)));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then — jeder Monat traegt seine Rechnung, die Mengen zaehlen ueber beide.
     assertThat(gestellte.jeMonat().get(SEPTEMBER).netto()).isEqualByComparingTo("8000.00");
@@ -249,7 +265,7 @@ class RechnungsauskunftTest {
                     LETZTER_SEPTEMBER)));
 
     // When
-    final Map<Long, BigDecimal> mengen = auskunft.gestellte().mengenJePosition();
+    final Map<Long, BigDecimal> mengen = auskunft.gestellte(HEUTE).mengenJePosition();
 
     // Then
     assertThat(mengen.get(Long.valueOf(Rechnungsdoppel.BERATUNG_ID)))
@@ -274,7 +290,7 @@ class RechnungsauskunftTest {
                 Rechnungsdoppel.entwurf(2L, List.of(Rechnungsdoppel.beratung("50.00")))));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then — der Entwurf zaehlt nirgends mit (#206, Antwort 6).
     assertThat(gestellte.jeMonat()).containsOnlyKeys(SEPTEMBER);
@@ -303,7 +319,7 @@ class RechnungsauskunftTest {
 
     // When
     final Map<Long, BigDecimal> abgerechnet = auskunft.abgerechneteMengen();
-    final Map<Long, BigDecimal> gestellt = auskunft.gestellte().mengenJePosition();
+    final Map<Long, BigDecimal> gestellt = auskunft.gestellte(HEUTE).mengenJePosition();
 
     // Then — der Forecast zaehlt wie der Abrechnungsstand, nicht wie der Umsatz (#302, Kriterium
     // 3).
@@ -354,7 +370,7 @@ class RechnungsauskunftTest {
                     ERSTER_OKTOBER)));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then — die Beratung belegt keine Menge mehr, weder mit Plus noch mit Minus.
     assertThat(gestellte.mengenJePosition())
@@ -447,7 +463,7 @@ class RechnungsauskunftTest {
                     ERSTER_OKTOBER)));
 
     // When
-    final Map<YearMonth, Monatsabrechnung> jeMonat = auskunft.gestellte().jeMonat();
+    final Map<YearMonth, Monatsabrechnung> jeMonat = auskunft.gestellte(HEUTE).jeMonat();
 
     // Then — sie steht im Oktober und nicht im September.
     assertThat(jeMonat).containsOnlyKeys(OKTOBER);
@@ -470,7 +486,7 @@ class RechnungsauskunftTest {
                     LETZTER_SEPTEMBER)));
 
     // When
-    final Monatsabrechnung imMonat = auskunft.gestellte().jeMonat().get(SEPTEMBER);
+    final Monatsabrechnung imMonat = auskunft.gestellte(HEUTE).jeMonat().get(SEPTEMBER);
 
     // Then — 8.000,00 € zu 7 % ergeben 8.560,00 € und nicht 9.520,00 € (#206, Kriterium 9).
     assertThat(imMonat.netto()).isEqualByComparingTo("8000.00");
@@ -499,7 +515,7 @@ class RechnungsauskunftTest {
                     LETZTER_SEPTEMBER)));
 
     // When
-    final Monatsabrechnung imMonat = auskunft.gestellte().jeMonat().get(SEPTEMBER);
+    final Monatsabrechnung imMonat = auskunft.gestellte(HEUTE).jeMonat().get(SEPTEMBER);
 
     // Then — je Rechnung 0,54 €, zusammen 1,08 €; aus 1,00 € netto gerechnet waeren es 1,07 €.
     assertThat(imMonat.netto()).isEqualByComparingTo("1.00");
@@ -513,7 +529,7 @@ class RechnungsauskunftTest {
     when(rechnungen.findAlle()).thenReturn(List.of());
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then
     assertThat(gestellte.jeMonat()).isEmpty();
@@ -529,7 +545,7 @@ class RechnungsauskunftTest {
             List.of(Rechnungsdoppel.entwurf(1L, List.of(Rechnungsdoppel.beratung("50.00")))));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then — kein Monatsschluessel, auch nicht der September seines Rechnungsdatums.
     assertThat(gestellte.jeMonat()).isEmpty();
@@ -571,7 +587,14 @@ class RechnungsauskunftTest {
   private static OffeneRechnung offeneZeile(
       final long id, final String nummer, final LocalDate datum) {
     return new OffeneRechnung(
-        false, id, nummer, Rechnungsdoppel.FIRMENNAME, datum, new BigDecimal("360.00"));
+        false,
+        id,
+        nummer,
+        Rechnungsdoppel.FIRMENNAME,
+        datum,
+        new BigDecimal("360.00"),
+        null,
+        false);
   }
 
   @Test
@@ -590,7 +613,7 @@ class RechnungsauskunftTest {
                     ERSTER_OKTOBER)));
 
     // When
-    final Monatsabrechnung imMonat = auskunft.gestellte().jeMonat().get(OKTOBER);
+    final Monatsabrechnung imMonat = auskunft.gestellte(HEUTE).jeMonat().get(OKTOBER);
 
     // Then — dasselbe Netto steht in beiden Feldern: Was gestellt und nicht bezahlt ist, ist offen.
     assertThat(imMonat.netto()).isEqualByComparingTo("360.00");
@@ -617,7 +640,7 @@ class RechnungsauskunftTest {
                         Rechnungsdoppel.ANGELEGT)));
 
     // When
-    final Monatsabrechnung imMonat = auskunft.gestellte().jeMonat().get(OKTOBER);
+    final Monatsabrechnung imMonat = auskunft.gestellte(HEUTE).jeMonat().get(OKTOBER);
 
     // Then — „Abgerechnet" bleibt unveraendert, das Offene ist weg.
     assertThat(imMonat.netto()).isEqualByComparingTo("360.00");
@@ -642,7 +665,7 @@ class RechnungsauskunftTest {
                     .mitZustand(Rechnungszustand.ABGESCHRIEBEN, null, Rechnungsdoppel.ANGELEGT)));
 
     // When
-    final Monatsabrechnung imMonat = auskunft.gestellte().jeMonat().get(OKTOBER);
+    final Monatsabrechnung imMonat = auskunft.gestellte(HEUTE).jeMonat().get(OKTOBER);
 
     // Then — sie zaehlt im Umsatz des Monats und steht nicht als offener Posten da.
     assertThat(imMonat.netto()).isEqualByComparingTo("360.00");
@@ -660,7 +683,7 @@ class RechnungsauskunftTest {
             List.of(Rechnungsdoppel.entwurf(1L, List.of(Rechnungsdoppel.beratung("50.00")))));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then — kein Monatsschluessel, also auch kein offener Posten.
     assertThat(gestellte.jeMonat()).isEmpty();
@@ -683,7 +706,7 @@ class RechnungsauskunftTest {
                         Rechnungsdoppel.ANGELEGT)));
 
     // When
-    final Monatsabrechnung imMonat = auskunft.gestellte().jeMonat().get(OKTOBER);
+    final Monatsabrechnung imMonat = auskunft.gestellte(HEUTE).jeMonat().get(OKTOBER);
 
     // Then — beide zaehlen in „Abgerechnet", offen ist allein der gestellte Nachtrag.
     assertThat(imMonat.netto()).isEqualByComparingTo("860.00");
@@ -704,7 +727,7 @@ class RechnungsauskunftTest {
                     .mitZustand(Rechnungszustand.ABGESCHRIEBEN, null, Rechnungsdoppel.ANGELEGT)));
 
     // When
-    final Monatsabrechnung imMonat = auskunft.gestellte().jeMonat().get(OKTOBER);
+    final Monatsabrechnung imMonat = auskunft.gestellte(HEUTE).jeMonat().get(OKTOBER);
 
     // Then
     assertThat(imMonat.netto()).isEqualByComparingTo("360.00");
@@ -738,7 +761,7 @@ class RechnungsauskunftTest {
                     .mitZustand(Rechnungszustand.ABGESCHRIEBEN, null, Rechnungsdoppel.ANGELEGT)));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then — beide zaehlen in der Abrechnung des Monats und behalten ihre Positionsmengen: 8.000,00
     // aus 80 Stunden zu 100,00 und 1.200,00 aus der Pauschale.
@@ -777,7 +800,7 @@ class RechnungsauskunftTest {
                     2L, "AR-2", ERSTER_OKTOBER, "500.00", "595.00", null)));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then — im September 8.000,00 + 1.000,00 netto, 8.560,00 + 1.190,01 brutto wie erfasst, zwei
     // Rechnungen; der Nachtrag vom Oktober steht im Oktober. Offen ist im September allein die
@@ -819,7 +842,7 @@ class RechnungsauskunftTest {
                     2L, "AR-2", ERSTER_OKTOBER, "500.00", "595.00", null)));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then
     assertThat(gestellte.jeMonat())
@@ -851,7 +874,7 @@ class RechnungsauskunftTest {
                     ERSTER_OKTOBER)));
 
     // When
-    final List<OffeneRechnung> offene = auskunft.gestellte().offene();
+    final List<OffeneRechnung> offene = auskunft.gestellte(HEUTE).offene();
 
     // Then — Art, Kennung, Nummer, Firmenname, Rechnungsdatum und Netto; der Name kommt ueber das
     // Angebot, denn an der geschriebenen Rechnung haengt keine Firma.
@@ -863,7 +886,9 @@ class RechnungsauskunftTest {
                 "R26-0007",
                 Rechnungsdoppel.FIRMENNAME,
                 ERSTER_OKTOBER,
-                new BigDecimal("360.00")));
+                new BigDecimal("360.00"),
+                LocalDate.of(2026, 10, 11),
+                false));
   }
 
   @Test
@@ -893,7 +918,7 @@ class RechnungsauskunftTest {
                 Rechnungsdoppel.entwurf(3L, List.of(Rechnungsdoppel.beratung("50.00")))));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then — die Liste bleibt leer, und nach Angeboten und Firmen wird gar nicht gefragt.
     assertThat(gestellte.offene()).isEmpty();
@@ -917,7 +942,7 @@ class RechnungsauskunftTest {
                         Rechnungsdoppel.ANGELEGT)));
 
     // When
-    final List<OffeneRechnung> offene = auskunft.gestellte().offene();
+    final List<OffeneRechnung> offene = auskunft.gestellte(HEUTE).offene();
 
     // Then — nur der gestellte, als nachgetragen gekennzeichnet und mit dem Namen seiner Firma;
     // die haengt bei ihm an der Rechnung selbst und nicht an einem Angebot.
@@ -929,7 +954,9 @@ class RechnungsauskunftTest {
                 "AR-1",
                 Rechnungsdoppel.FIRMENNAME,
                 ERSTER_OKTOBER,
-                new BigDecimal("360.00")));
+                new BigDecimal("360.00"),
+                null,
+                false));
   }
 
   @Test
@@ -961,13 +988,154 @@ class RechnungsauskunftTest {
                     2L, "AR-1", ERSTER_SEPTEMBER, "100.00", "119.00", null)));
 
     // When
-    final List<OffeneRechnung> offene = auskunft.gestellte().offene();
+    final List<OffeneRechnung> offene = auskunft.gestellte(HEUTE).offene();
 
     // Then — aeltestes Datum zuerst; am 1. September entscheidet die Nummer, nicht die Art und
     // nicht die Kennung (AR-1 vor R26-0009). Danach der 30. September, dann der Oktober.
     assertThat(offene)
         .extracting(OffeneRechnung::nummer)
         .containsExactly("AR-1", "R26-0009", "AR-5", "R26-0002");
+  }
+
+  @Test
+  void gestellte_withUeberfaelligeOffene_thenTheyStandOnTopWithTheOldestFaelligkeitFirst() {
+    // Given — heute ist der 21. Oktober; das Zahlungsziel ist 10 Tage (Plan #587, E12; #507,
+    // Kriterien 9 und 10). Vier offene Rechnungen:
+    //   R26-0001 vom 1. Oktober, faellig am 11. — seit zehn Tagen ueberfaellig,
+    //   R26-0002 vom 9. Oktober, faellig am 19. — seit zwei Tagen ueberfaellig,
+    //   R26-0003 vom 11. Oktober, faellig heute — noch nicht ueberfaellig,
+    //   AR-1, nachgetragen vom 1. September — offen, aber ohne Faelligkeit und nie ueberfaellig.
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                Rechnungsdoppel.gestellt(
+                    3L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0003",
+                    List.of(Rechnungsdoppel.beratung("1.00")),
+                    LocalDate.of(2026, 10, 11)),
+                Rechnungsdoppel.gestellt(
+                    2L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0002",
+                    List.of(Rechnungsdoppel.beratung("1.00")),
+                    LocalDate.of(2026, 10, 9)),
+                Rechnungsdoppel.gestellt(
+                    1L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0001",
+                    List.of(Rechnungsdoppel.beratung("1.00")),
+                    ERSTER_OKTOBER)));
+    when(nachtraege.findAlle())
+        .thenReturn(
+            List.of(
+                Rechnungsdoppel.nachgetragen(
+                    9L, "AR-1", ERSTER_SEPTEMBER, "100.00", "119.00", null)));
+
+    // When
+    final List<OffeneRechnung> offene = auskunft.gestellte(EINUNDZWANZIGSTER_OKTOBER).offene();
+
+    // Then — die beiden ueberfaelligen oben, die aelteste Faelligkeit zuerst; darunter die
+    // uebrigen in der bisherigen Reihenfolge (Rechnungsdatum, dann Nummer). Der Nachtrag ist der
+    // aelteste und steht trotzdem nicht oben: Er ist nie ueberfaellig.
+    assertThat(offene)
+        .extracting(OffeneRechnung::nummer, OffeneRechnung::faelligAm, OffeneRechnung::ueberfaellig)
+        .containsExactly(
+            tuple("R26-0001", LocalDate.of(2026, 10, 11), true),
+            tuple("R26-0002", LocalDate.of(2026, 10, 19), true),
+            tuple("AR-1", null, false),
+            tuple("R26-0003", EINUNDZWANZIGSTER_OKTOBER, false));
+  }
+
+  @Test
+  void gestellte_withAnOldNachgetrageneRechnung_thenItIsOffenButNeverUeberfaellig() {
+    // Given — ein Nachtrag vom Dezember des Vorjahres, heute der 21. Oktober (#507, Kriterium 10).
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    when(rechnungen.findAlle()).thenReturn(List.of());
+    when(nachtraege.findAlle())
+        .thenReturn(
+            List.of(
+                Rechnungsdoppel.nachgetragen(
+                    1L, "AR-1", LETZTER_DEZEMBER_VORJAHR, "360.00", "428.40", null)));
+
+    // When
+    final List<OffeneRechnung> offene = auskunft.gestellte(EINUNDZWANZIGSTER_OKTOBER).offene();
+
+    // Then — offen, ohne Faelligkeit und nicht ueberfaellig, gleich wie alt.
+    assertThat(offene)
+        .containsExactly(
+            new OffeneRechnung(
+                true,
+                1L,
+                "AR-1",
+                Rechnungsdoppel.FIRMENNAME,
+                LETZTER_DEZEMBER_VORJAHR,
+                new BigDecimal("360.00"),
+                null,
+                false));
+  }
+
+  @Test
+  void gestellte_withTwoUeberfaelligeOnTheSameFaelligkeit_thenTheOlderRechnungsdatumComesFirst() {
+    // Given — beide am 11. Oktober faellig: R26-0005 vom 1. Oktober mit 10 Tagen, R26-0004 vom
+    // 4. Oktober mit 7 Tagen (#507, Kriterium 9). Die Nummer allein ergaebe die umgekehrte Folge.
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                Rechnungsdoppel.gestellt(
+                    4L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0004",
+                    List.of(Rechnungsdoppel.beratung("1.00")),
+                    LocalDate.of(2026, 10, 4),
+                    7),
+                Rechnungsdoppel.gestellt(
+                    5L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0005",
+                    List.of(Rechnungsdoppel.beratung("1.00")),
+                    ERSTER_OKTOBER,
+                    10)));
+
+    // When
+    final List<OffeneRechnung> offene = auskunft.gestellte(EINUNDZWANZIGSTER_OKTOBER).offene();
+
+    // Then — dieselbe Faelligkeit, das aeltere Rechnungsdatum zuerst.
+    assertThat(offene)
+        .extracting(OffeneRechnung::nummer, OffeneRechnung::faelligAm, OffeneRechnung::ueberfaellig)
+        .containsExactly(
+            tuple("R26-0005", LocalDate.of(2026, 10, 11), true),
+            tuple("R26-0004", LocalDate.of(2026, 10, 11), true));
+  }
+
+  @Test
+  void gestellte_onTheFaelligkeitstag_thenTheRechnungIsNotYetUeberfaellig() {
+    // Given — R26-0001 vom 1. Oktober ist am 11. faellig (#507, Kriterium 2).
+    gegebenerAktuellerSatz("19.00");
+    gegebenesAngebotMitFirma();
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                Rechnungsdoppel.gestellt(
+                    1L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0001",
+                    List.of(Rechnungsdoppel.beratung("1.00")),
+                    ERSTER_OKTOBER)));
+
+    // When
+    final OffeneRechnung amTag = auskunft.gestellte(LocalDate.of(2026, 10, 11)).offene().get(0);
+    final OffeneRechnung amTagDanach =
+        auskunft.gestellte(LocalDate.of(2026, 10, 12)).offene().get(0);
+
+    // Then — am Faelligkeitstag nicht, am Tag danach schon.
+    assertThat(amTag.ueberfaellig()).isFalse();
+    assertThat(amTagDanach.ueberfaellig()).isTrue();
   }
 
   @Test
@@ -978,7 +1146,7 @@ class RechnungsauskunftTest {
     when(rechnungen.findAlle()).thenReturn(List.of());
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then
     assertThat(gestellte.offene()).isEmpty();
@@ -1002,7 +1170,7 @@ class RechnungsauskunftTest {
                     ERSTER_OKTOBER)));
 
     // When / Then
-    assertThatThrownBy(() -> auskunft.gestellte()).isInstanceOf(AngebotNichtGefunden.class);
+    assertThatThrownBy(() -> auskunft.gestellte(HEUTE)).isInstanceOf(AngebotNichtGefunden.class);
   }
 
   @Test
@@ -1022,7 +1190,7 @@ class RechnungsauskunftTest {
                     ERSTER_OKTOBER)));
 
     // When / Then
-    assertThatThrownBy(() -> auskunft.gestellte()).isInstanceOf(FirmaNichtGefunden.class);
+    assertThatThrownBy(() -> auskunft.gestellte(HEUTE)).isInstanceOf(FirmaNichtGefunden.class);
   }
 
   @Test
@@ -1039,7 +1207,7 @@ class RechnungsauskunftTest {
                     1L, "AR-1", ERSTER_OKTOBER, "360.00", "428.40", null)));
 
     // When / Then
-    assertThatThrownBy(() -> auskunft.gestellte()).isInstanceOf(FirmaNichtGefunden.class);
+    assertThatThrownBy(() -> auskunft.gestellte(HEUTE)).isInstanceOf(FirmaNichtGefunden.class);
   }
 
   @Test
@@ -1065,7 +1233,7 @@ class RechnungsauskunftTest {
                     ERSTER_OKTOBER)));
 
     // When
-    final List<OffeneRechnung> offene = auskunft.gestellte().offene();
+    final List<OffeneRechnung> offene = auskunft.gestellte(HEUTE).offene();
 
     // Then — beide Zeilen tragen den Namen, gefragt wurde einmal.
     assertThat(offene)
@@ -1342,7 +1510,7 @@ class RechnungsauskunftTest {
         auskunft.gestellteRechnungen().stream()
             .filter(zeile -> Year.from(zeile.rechnungDatum()).equals(jahr))
             .toList();
-    final Map<YearMonth, Monatsabrechnung> jeMonat = auskunft.gestellte().jeMonat();
+    final Map<YearMonth, Monatsabrechnung> jeMonat = auskunft.gestellte(HEUTE).jeMonat();
     final Monatsabrechnung ueberDieMonate =
         Monatsabrechnung.summe(
             Stream.iterate(jahr.atMonth(1), monat -> monat.plusMonths(1))
@@ -1389,7 +1557,7 @@ class RechnungsauskunftTest {
     when(rechnungen.findAlle()).thenReturn(stornoPaar(ERSTER_OKTOBER, ERSTER_OKTOBER.plusDays(5)));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then — die Betraege heben sich auf, gezaehlt werden zwei Rechnungen, offen ist keine; ohne
     //         offene Rechnung wird nach Angeboten und Firmen gar nicht gefragt.
@@ -1412,7 +1580,7 @@ class RechnungsauskunftTest {
     when(rechnungen.findAlle()).thenReturn(stornoPaar(LETZTER_SEPTEMBER, ERSTER_OKTOBER));
 
     // When
-    final Gestellte gestellte = auskunft.gestellte();
+    final Gestellte gestellte = auskunft.gestellte(HEUTE);
 
     // Then — der September behaelt sein Plus, der Oktober traegt das Minus; in „Offen" keine.
     assertThat(gestellte.jeMonat().get(SEPTEMBER))
@@ -1560,7 +1728,7 @@ class RechnungsauskunftTest {
 
     // When
     final Monatsabrechnung imMonat =
-        auskunft.gestellte().jeMonat().get(YearMonth.from(ERSTER_OKTOBER));
+        auskunft.gestellte(HEUTE).jeMonat().get(YearMonth.from(ERSTER_OKTOBER));
 
     // Then
     assertThat(imMonat.netto()).isEqualByComparingTo("1000.00");

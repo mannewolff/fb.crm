@@ -3,6 +3,7 @@ package org.mwolff.fbcrm.startseite.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
@@ -71,6 +72,12 @@ class StartseiteUseCaseTest {
 
   /** 30. September 2026, 22:30 UTC — in Europe/Berlin bereits der 1. Oktober. */
   private static final Instant JETZT = Instant.parse("2026-09-30T22:30:00Z");
+
+  /**
+   * Der heutige Tag an dieser Uhr nach deutscher Zeit — am Nullmeridian waere es noch der 30.
+   * September (Plan #587, E3, E12).
+   */
+  private static final LocalDate HEUTE = LocalDate.of(2026, 10, 1);
 
   /** Der laufende Monat an dieser Uhr, in der Geschaeftszone gelesen. */
   private static final YearMonth OKTOBER = YearMonth.of(2026, 10);
@@ -191,12 +198,26 @@ class StartseiteUseCaseTest {
    */
   private static final OffeneRechnung OFFENE_AUS_DEM_VORJAHR =
       new OffeneRechnung(
-          false, 7L, "R25-0007", ADLER, LocalDate.of(2025, 5, 20), new BigDecimal("360.00"));
+          false,
+          7L,
+          "R25-0007",
+          ADLER,
+          LocalDate.of(2025, 5, 20),
+          new BigDecimal("360.00"),
+          LocalDate.of(2025, 5, 30),
+          true);
 
   /** Dazu ein offener Nachtrag vom Oktober — so addiert die Summe mehr als einen Betrag. */
   private static final OffeneRechnung OFFENER_NACHTRAG =
       new OffeneRechnung(
-          true, 3L, "AR-1", BUCHE, LocalDate.of(2026, 10, 1), new BigDecimal("140.00"));
+          true,
+          3L,
+          "AR-1",
+          BUCHE,
+          LocalDate.of(2026, 10, 1),
+          new BigDecimal("140.00"),
+          null,
+          false);
 
   /** Was die Rechnungsauskunft als offen liefert — aelteste zuerst, ueber alle Monate. */
   private static final List<OffeneRechnung> OFFENE =
@@ -320,7 +341,7 @@ class StartseiteUseCaseTest {
     when(uebersicht.angebote(Angebotsauswahl.alle())).thenReturn(angebote);
     when(arbeitszeit.alleAngefallen()).thenReturn(angefallen);
     when(arbeitszeit.alleImZeitraum(OKTOBER.atDay(1), OKTOBER.atEndOfMonth())).thenReturn(imMonat);
-    when(rechnungen.gestellte())
+    when(rechnungen.gestellte(HEUTE))
         .thenReturn(new Gestellte(Map.of(OKTOBER, OKTOBER_GESTELLT), gestellteMengen, OFFENE));
   }
 
@@ -448,7 +469,7 @@ class StartseiteUseCaseTest {
         .thenReturn(List.of(angebot(1L, Angebotsstatus.BESTELLT, List.of(BERATUNG))));
     when(arbeitszeit.alleAngefallen()).thenReturn(Map.of(BERATUNG_ID, new BigDecimal("20.00")));
     when(arbeitszeit.alleImZeitraum(OKTOBER.atDay(1), OKTOBER.atEndOfMonth())).thenReturn(Map.of());
-    when(rechnungen.gestellte())
+    when(rechnungen.gestellte(HEUTE))
         .thenReturn(
             new Gestellte(Map.of(OKTOBER, OKTOBER_GESTELLT), Map.of(), OFFENE),
             new Gestellte(
@@ -561,7 +582,7 @@ class StartseiteUseCaseTest {
     when(arbeitszeit.alleImZeitraum(AUGUST.atDay(1), AUGUST.atEndOfMonth()))
         .thenReturn(Map.of(BERATUNG_ID, new BigDecimal("5.00")));
     final Map<Long, BigDecimal> gestellteMengen = Map.of(BERATUNG_ID, new BigDecimal("5.00"));
-    when(rechnungen.gestellte())
+    when(rechnungen.gestellte(HEUTE))
         .thenReturn(
             new Gestellte(
                 Map.of(OKTOBER, OKTOBER_GESTELLT, AUGUST, AUGUST_GESTELLT),
@@ -607,7 +628,7 @@ class StartseiteUseCaseTest {
     when(uebersicht.angebote(Angebotsauswahl.alle())).thenReturn(List.of());
     when(arbeitszeit.alleAngefallen()).thenReturn(Map.of());
     when(arbeitszeit.alleImZeitraum(AUGUST.atDay(1), AUGUST.atEndOfMonth())).thenReturn(Map.of());
-    when(rechnungen.gestellte())
+    when(rechnungen.gestellte(HEUTE))
         .thenReturn(new Gestellte(Map.of(AUGUST, AUGUST_GESTELLT), Map.of(), OFFENE));
 
     // When
@@ -639,7 +660,7 @@ class StartseiteUseCaseTest {
     when(arbeitszeit.alleAngefallen()).thenReturn(Map.of());
     when(arbeitszeit.monateMitEintragImZeitraum(ANFANG_LETZTES_JAHR, ENDE_DIESES_JAHR))
         .thenReturn(mitArbeitszeit);
-    when(rechnungen.gestellte()).thenReturn(new Gestellte(jeMonat, Map.of(), OFFENE));
+    when(rechnungen.gestellte(HEUTE)).thenReturn(new Gestellte(jeMonat, Map.of(), OFFENE));
   }
 
   @Test
@@ -880,7 +901,7 @@ class StartseiteUseCaseTest {
                 angebot(1L, Angebotsstatus.LAEUFT, List.of(EIGENE)),
                 angebot(2L, Angebotsstatus.BESTELLT, List.of(BERATUNG))));
     when(arbeitszeit.alleAngefallen()).thenReturn(Map.of());
-    when(rechnungen.gestellte()).thenReturn(new Gestellte(Map.of(), Map.of(), List.of()));
+    when(rechnungen.gestellte(HEUTE)).thenReturn(new Gestellte(Map.of(), Map.of(), List.of()));
     final Zeitraum.Jahr jahr = new Zeitraum.Jahr(DIESES_JAHR);
     when(arbeitszeit.alleImZeitraum(jahr.von(), jahr.bis()))
         .thenReturn(
@@ -905,7 +926,7 @@ class StartseiteUseCaseTest {
     when(arbeitszeit.alleAngefallen())
         .thenReturn(
             Map.of(BERATUNG_ID, new BigDecimal("12.00"), ANALYSE_ID, new BigDecimal("1.00")));
-    when(rechnungen.gestellte())
+    when(rechnungen.gestellte(HEUTE))
         .thenReturn(
             new Gestellte(
                 Map.of(OKTOBER, OKTOBER_GESTELLT),
@@ -936,7 +957,7 @@ class StartseiteUseCaseTest {
     when(uebersicht.angebote(Angebotsauswahl.alle())).thenReturn(List.of());
     when(arbeitszeit.alleAngefallen()).thenReturn(Map.of());
     when(arbeitszeit.alleImZeitraum(OKTOBER.atDay(1), OKTOBER.atEndOfMonth())).thenReturn(Map.of());
-    when(rechnungen.gestellte()).thenReturn(new Gestellte(Map.of(), Map.of(), List.of()));
+    when(rechnungen.gestellte(HEUTE)).thenReturn(new Gestellte(Map.of(), Map.of(), List.of()));
 
     // When
     final Startseitenstand stand = useCase.stand(IM_OKTOBER);
@@ -1096,7 +1117,7 @@ class StartseiteUseCaseTest {
     // (Issue #285, Kriterium 2). Waere die Liste nach Zeitraum beschnitten, fehlte sie hier.
     when(uebersicht.angebote(Angebotsauswahl.alle())).thenReturn(List.of());
     when(arbeitszeit.alleAngefallen()).thenReturn(Map.of());
-    when(rechnungen.gestellte())
+    when(rechnungen.gestellte(HEUTE))
         .thenReturn(new Gestellte(Map.of(), Map.of(), List.of(OFFENE_AUS_DEM_VORJAHR)));
     final Zeitraum.Jahr jahr = new Zeitraum.Jahr(DIESES_JAHR);
     when(arbeitszeit.alleImZeitraum(jahr.von(), jahr.bis())).thenReturn(Map.of());
@@ -1112,18 +1133,44 @@ class StartseiteUseCaseTest {
   }
 
   @Test
+  void stand_thenTheOffenenRechnungenAreAskedForTodayFromTheClockAndNotFromTheZeitraum() {
+    // Given — der Mai des letzten Jahres ist gewaehlt (waehlbar durch Arbeitszeit in ihm); die Uhr
+    // steht am 30. September 22:30 UTC, in Deutschland schon am 1. Oktober (Plan #587, E3, E12;
+    // #507, Kriterium 8).
+    when(uebersicht.angebote(Angebotsauswahl.alle())).thenReturn(List.of());
+    when(arbeitszeit.alleAngefallen()).thenReturn(Map.of());
+    when(arbeitszeit.monateMitEintragImZeitraum(ANFANG_LETZTES_JAHR, ENDE_DIESES_JAHR))
+        .thenReturn(Set.of(MAI_LETZTES_JAHR));
+    when(rechnungen.gestellte(HEUTE)).thenReturn(new Gestellte(Map.of(), Map.of(), OFFENE));
+    final Zeitraum.Monat mai = new Zeitraum.Monat(MAI_LETZTES_JAHR);
+    when(arbeitszeit.alleImZeitraum(mai.von(), mai.bis())).thenReturn(Map.of());
+
+    // When
+    final Startseitenstand stand = useCase.stand(Optional.of(mai));
+
+    // Then — gefragt wird nach dem heutigen Tag in der Geschaeftszone, nicht nach dem Zeitraum;
+    // „davon ueberfaellig" traegt nur die ueberfaellige Rechnung aus dem Vorjahr.
+    verify(rechnungen).gestellte(HEUTE);
+    assertThat(stand.zeitraum()).isEqualTo(mai);
+    assertThat(stand.offeneRechnungen().netto()).isEqualByComparingTo("500.00");
+    assertThat(stand.offeneRechnungen().ueberfaelligNetto()).isEqualByComparingTo("360.00");
+    assertThat(stand.offeneRechnungen().rechnungen()).containsExactlyElementsOf(OFFENE);
+  }
+
+  @Test
   void stand_withoutAnyOffeneRechnung_thenZeroAndAnEmptyList() {
     // Given — nichts offen: Die Kachel behaelt ihre Gestalt und zeigt 0,00 (Issue #285).
     when(uebersicht.angebote(Angebotsauswahl.alle())).thenReturn(List.of());
     when(arbeitszeit.alleAngefallen()).thenReturn(Map.of());
     when(arbeitszeit.alleImZeitraum(OKTOBER.atDay(1), OKTOBER.atEndOfMonth())).thenReturn(Map.of());
-    when(rechnungen.gestellte()).thenReturn(new Gestellte(Map.of(), Map.of(), List.of()));
+    when(rechnungen.gestellte(HEUTE)).thenReturn(new Gestellte(Map.of(), Map.of(), List.of()));
 
     // When
     final OffeneRechnungen offene = useCase.stand(IM_OKTOBER).offeneRechnungen();
 
     // Then
     assertThat(offene.netto()).isEqualByComparingTo("0.00");
+    assertThat(offene.ueberfaelligNetto()).isEqualByComparingTo("0.00");
     assertThat(offene.anzahl()).isZero();
     assertThat(offene.rechnungen()).isEmpty();
   }
@@ -1133,7 +1180,8 @@ class StartseiteUseCaseTest {
     // Given — die Liste aus dem kompakten Konstruktor (Issue #285).
     final List<OffeneRechnung> eigene = new ArrayList<>();
     eigene.add(OFFENE_AUS_DEM_VORJAHR);
-    final OffeneRechnungen offene = new OffeneRechnungen(new BigDecimal("360.00"), 1, eigene);
+    final OffeneRechnungen offene =
+        new OffeneRechnungen(new BigDecimal("360.00"), 1, new BigDecimal("360.00"), eigene);
 
     // When — der Aufrufer veraendert seine Liste weiter.
     eigene.add(OFFENER_NACHTRAG);
@@ -1155,7 +1203,7 @@ class StartseiteUseCaseTest {
     when(arbeitszeit.alleAngefallen()).thenReturn(Map.of());
     when(arbeitszeit.monateMitEintragImZeitraum(ANFANG_LETZTES_JAHR, ENDE_DIESES_JAHR))
         .thenReturn(Set.of());
-    when(rechnungen.gestellte()).thenReturn(new Gestellte(jeMonat, Map.of(), List.of()));
+    when(rechnungen.gestellte(HEUTE)).thenReturn(new Gestellte(jeMonat, Map.of(), List.of()));
   }
 
   @Test

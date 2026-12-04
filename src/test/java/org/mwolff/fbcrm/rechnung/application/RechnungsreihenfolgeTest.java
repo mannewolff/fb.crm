@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 
@@ -16,6 +17,11 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  * <p>Rechnungsdatum absteigend, bei gleichem Datum die von fb.crm geschriebene vor der
  * nachgetragenen, bei gleicher Art die hoehere Kennung. Ohne die Art waere die Ordnung bei gleichem
  * Datum und gleicher Kennung in beiden Raeumen nicht eindeutig.
+ *
+ * <p>Dazu die Liste der offenen Rechnungen der Startseite (Plan #587, E12; #507, Kriterium 9): die
+ * ueberfaelligen oben, die aelteste Faelligkeit zuerst, bei gleicher Faelligkeit nach
+ * Rechnungsdatum, dann nach Nummer; darunter die uebrigen in der bisherigen Reihenfolge —
+ * Rechnungsdatum, dann Nummer.
  */
 class RechnungsreihenfolgeTest {
 
@@ -110,5 +116,65 @@ class RechnungsreihenfolgeTest {
             zeile(false, 7L, FRUEHER),
             zeile(false, 1L, FRUEHER),
             zeile(true, 1L, FRUEHER));
+  }
+
+  private static OffeneRechnung offen(
+      final String nummer,
+      final LocalDate datum,
+      final @Nullable LocalDate faelligAm,
+      final boolean ueberfaellig) {
+    return new OffeneRechnung(
+        false, 1L, nummer, "Adler AG", datum, BigDecimal.ONE, faelligAm, ueberfaellig);
+  }
+
+  private static List<OffeneRechnung> offeneSortiert(final List<OffeneRechnung> zeilen) {
+    return zeilen.stream().sorted(Rechnungsreihenfolge.OFFENE_UEBERFAELLIGE_ZUERST).toList();
+  }
+
+  @Test
+  void offene_thenAnUeberfaelligeComesBeforeAnOlderOneThatIsNot() {
+    // Given — die nicht ueberfaellige ist aelter und haette bisher oben gestanden.
+    final var aelter = offen("AR-1", FRUEHER, null, false);
+    final var ueberfaellig = offen("R-2", SPAETER, SPAETER.plusDays(1), true);
+
+    // When / Then
+    assertThat(offeneSortiert(List.of(aelter, ueberfaellig))).containsExactly(ueberfaellig, aelter);
+  }
+
+  @Test
+  void offene_amongTheUeberfaelligen_thenTheOlderFaelligkeitComesFirstNotTheOlderDatum() {
+    // Given — die spaeter gestellte ist frueher faellig (kuerzeres Zahlungsziel).
+    final var frueherGestellt = offen("R-1", FRUEHER, SPAETER.plusDays(5), true);
+    final var frueherFaellig = offen("R-2", SPAETER, SPAETER.plusDays(2), true);
+
+    // When / Then
+    assertThat(offeneSortiert(List.of(frueherGestellt, frueherFaellig)))
+        .containsExactly(frueherFaellig, frueherGestellt);
+  }
+
+  @Test
+  void offene_atTheSameFaelligkeit_thenTheOlderDatumComesFirstThenTheNummer() {
+    // Given — drei ueberfaellige, alle am selben Tag faellig; zwei mit demselben Datum.
+    final LocalDate faellig = SPAETER.plusDays(3);
+    final var spaeter = offen("R-1", SPAETER, faellig, true);
+    final var frueherB = offen("R-3", FRUEHER, faellig, true);
+    final var frueherA = offen("R-2", FRUEHER, faellig, true);
+
+    // When / Then — das Rechnungsdatum vor der Nummer, die Nummer beim Gleichstand.
+    assertThat(offeneSortiert(List.of(spaeter, frueherB, frueherA)))
+        .containsExactly(frueherA, frueherB, spaeter);
+  }
+
+  @Test
+  void offene_withoutUeberfaellige_thenTheBisherigeOrderOfDatumAndNummerHolds() {
+    // Given — keine ueberfaellig; eine traegt eine spaetere Faelligkeit als die andere, das zaehlt
+    // unter den uebrigen nicht.
+    final var spaeter = offen("R-1", SPAETER, SPAETER.plusDays(1), false);
+    final var frueherB = offen("R-3", FRUEHER, SPAETER.plusDays(30), false);
+    final var frueherA = offen("AR-2", FRUEHER, null, false);
+
+    // When / Then
+    assertThat(offeneSortiert(List.of(spaeter, frueherB, frueherA)))
+        .containsExactly(frueherA, frueherB, spaeter);
   }
 }
