@@ -734,22 +734,28 @@ abrechnen. Eine Menge über dem Offenen ist erlaubt und wird an der Zeile als Hi
 1. In der Karte „Angaben zur Rechnung" „Rechnungsdatum" und „Leistungszeitraum" prüfen; beide sind
    vorbelegt und Pflicht.
 2. Unter „Mehrwertsteuer" wählen, ob die Rechnung mit oder ohne Mehrwertsteuer hinausgeht; vorgewählt
-   ist „Mit Mehrwertsteuer". Die Gründe für „ohne" stehen unter „Rechnung stellen".
+   ist „Mit Mehrwertsteuer". Die Gründe für „ohne" stehen unter „Rechnung stellen". Ist in den
+   Rechnungseinstellungen der Schalter „Kleinunternehmer nach § 19 UStG" eingeschaltet, gibt es
+   diese Auswahl nicht; an ihrer Stelle steht „Die Rechnung wird als Kleinunternehmer ohne
+   Mehrwertsteuer gestellt (§ 19 UStG).".
 3. Die Mengen in „Jetzt abrechnen" anpassen. „Betrag" je Zeile sowie die Summen rechnen beim Tippen
    mit. Bei „Mit Mehrwertsteuer" stehen dort netto, Steuer und brutto;
    der Steuersatz bei „Mit Mehrwertsteuer" kommt aus den Rechnungseinstellungen. Bei einem Grund
-   steht dort eine einzige Summenzeile „Gesamtbetrag" mit dem Nettobetrag.
+   und im Kleinunternehmer-Betrieb steht dort statt netto, Steuer und brutto eine einzige
+   Summenzeile „Gesamtbetrag" mit dem Nettobetrag.
 4. „Speichern" hält den Zwischenstand fest, danach steht „Gespeichert." in der Karte.
 
 Ein Entwurf, aus dem nichts werden soll, verschwindet über das Menü ⋯ mit „Entwurf löschen".
 
 ### Rechnung stellen
 
-1. Unter „Mehrwertsteuer" prüfen, ob die Rechnung mit oder ohne Mehrwertsteuer hinausgehen soll.
+1. Unter „Mehrwertsteuer" prüfen, ob die Rechnung mit oder ohne Mehrwertsteuer hinausgehen soll;
+   im Kleinunternehmer-Betrieb entfällt dieser Schritt.
 2. „Rechnung stellen" wählen. Die Taste ist gesperrt, solange keine Position eine Menge über 0
    hat.
 3. fb.crm speichert ungespeicherte Änderungen und fragt nach, mit dem Betrag, der unten auf der
-   Rechnung steht: bei „Mit Mehrwertsteuer" dem Bruttobetrag, bei einem Grund dem Gesamtbetrag.
+   Rechnung steht: bei „Mit Mehrwertsteuer" dem Bruttobetrag, bei einem Grund und im
+   Kleinunternehmer-Betrieb dem Gesamtbetrag.
 4. Die Rückfrage mit „Rechnung stellen" bestätigen.
 
 Die Auswahl „Mehrwertsteuer" hat vier Einträge. Jeder Grund für „ohne" passt nur zu einem Land des
@@ -775,6 +781,15 @@ Rechnungseinstellungen ein Steuersatz von 0 %, stellt fb.crm eine Rechnung „Mi
 nicht; die Meldung nennt „Der Steuersatz beträgt 0 %.". In jedem dieser Fälle bleibt die Rechnung
 ein Entwurf.
 
+Im Kleinunternehmer-Betrieb nach § 19 UStG entfällt die Auswahl „Mehrwertsteuer", und jede Rechnung
+geht ohne Mehrwertsteuer und mit dem Hinweis nach § 19 UStG hinaus. Ein Grund, der am Entwurf schon
+gewählt war, bleibt gespeichert, wirkt aber nicht: Wird der Entwurf jetzt gestellt, trägt die
+Rechnung nur den Hinweis und keinen Grund. Nach dem Ausschalten zeigt ein noch nicht gestellter
+Entwurf den Grund wieder, und er gilt. Eine Rechnung an einen Kunden außerhalb Deutschlands stellt
+fb.crm in dieser Betriebsart nicht; die Meldung beginnt mit „Der Kunde sitzt nicht in
+Deutschland.", und die Rechnung bleibt ein Entwurf. Die Meldung „Der Steuersatz beträgt 0 %." kommt
+im Kleinunternehmer-Betrieb nicht, auch wenn in den Rechnungseinstellungen 0 % gespeichert sind.
+
 Fehlen danach noch eigene Angaben oder Angaben der Firma, nennt fb.crm sie in einer Liste unter
 „Für das Stellen fehlen noch Angaben:", beim Grund „Geschäftskunde im EU-Ausland" auch „USt-IdNr."
 (die eigene, unter „Eigene Angaben") und „USt-IdNr. der Firma", und die Rechnung bleibt Entwurf. Die
@@ -786,7 +801,9 @@ doppelt vergeben. Nummer, Beträge, Steuersatz und Zahlungsziel sind damit festg
 
 Die gestellte Rechnung zeigt ihren Beleg mit Nummer, Angaben,
 Positionen und Summen. Unter „Angaben zur Rechnung" steht bei „Mehrwertsteuer", ob sie mit oder
-ohne Mehrwertsteuer gestellt ist, und bei „ohne" der Grund. „Herunterladen" gibt das
+ohne Mehrwertsteuer gestellt ist, und bei „ohne" der Grund. Bei einer im Kleinunternehmer-Betrieb
+gestellten Rechnung steht dort kein Grund, sondern die Betriebsart: „Ohne Mehrwertsteuer —
+Kleinunternehmer (§ 19 UStG)". „Herunterladen" gibt das
 Rechnungsdokument als PDF heraus, auf dem hinterlegten Briefpapier, sonst in der Gestaltung von
 fb.crm. In der Übersicht „Rechnungen" lädt das Symbol in der Spalte „Dokument" dasselbe PDF
 herunter. Neben „Herunterladen" stehen „Als bezahlt markieren" und „Abschreiben" für den Ausgang der
@@ -794,11 +811,12 @@ Forderung; „Zurück auf gestellt" nimmt beides zurück.
 
 Eine Rechnung ohne Mehrwertsteuer weist keine Steuer aus: In der Ansicht und auf dem Dokument steht
 statt netto, Steuer und brutto eine einzige Summenzeile „Gesamtbetrag". Auf dem Dokument steht
-direkt darunter der Hinweis ihres Grundes:
+direkt darunter der Hinweis ihres Grundes, im Kleinunternehmer-Betrieb der Hinweis nach § 19 UStG:
 
 - „Geschäftskunde im EU-Ausland": „Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)"
 - „Kunde außerhalb der EU": „Nicht im Inland steuerbare Leistung"
 - „Steuerfreie Bildungsleistung": „Steuerfrei nach § 4 Nr. 21 UStG"
+- Kleinunternehmer-Betrieb: „Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmer)."
 
 Beim Grund „Geschäftskunde im EU-Ausland" steht zusätzlich die USt-IdNr. des Kunden unter seiner
 Anschrift und die eigene USt-IdNr. direkt beim Hinweis, auch auf eigenem Briefpapier mit
@@ -858,7 +876,12 @@ Positionen, Steuer und Summen mit Minus. „Herunterladen" gibt sie als PDF hera
 jede gestellte Rechnung. Zu einer Rechnung ohne Mehrwertsteuer übernimmt die Stornorechnung Grund und
 Hinweis, weist keine Steuer aus und ist ebenfalls eine E-Rechnung. Nur eine Rechnung ohne Grund, die
 an einen Kunden außerhalb Deutschlands ging oder 0 % Steuer trägt, etwa eine ältere, bekommt eine
-Stornorechnung als gewöhnliches PDF. Die Ursprungsrechnung trägt danach den Zustand
+Stornorechnung als gewöhnliches PDF. Die Stornorechnung folgt immer ihrer ursprünglichen Rechnung,
+gleich wie der Schalter „Kleinunternehmer nach § 19 UStG" beim Stornieren steht, auch nach einem
+Wechsel: Zu einer im Kleinunternehmer-Betrieb gestellten Rechnung trägt sie den Hinweis nach § 19
+UStG, weist keine Mehrwertsteuer aus und ist eine E-Rechnung, nie ein gewöhnliches PDF; zu einer mit
+Mehrwertsteuer gestellten Rechnung trägt sie deren Steuersatz und Steuer mit Minus. Die
+Ursprungsrechnung trägt danach den Zustand
 „Storniert", die Stornorechnung steht als eigene Zeile mit dem Zustand „Stornorechnung" in der
 Übersicht „Rechnungen". Beide Seiten nennen einander mit Nummer und Datum, führen zueinander und
 zeigen den Grund des Stornos. Die Mengen der stornierten Rechnung sind am Angebot wieder offen und lassen sich
@@ -984,10 +1007,14 @@ Lässt sich eine Kennzahl nicht berechnen, steht ein Strich und daneben der Grun
 In der Karte „Umsatzsteuer je Steuersatz" haben Rechnungen ohne Mehrwertsteuer je Grund eine eigene
 Zeile, beschriftet mit dem Namen des Grundes, etwa „Kunde außerhalb der EU", mit der Nettosumme
 dieser Rechnungen und 0,00 € Umsatzsteuer. Die Zahlen oben zählen sie mit, brutto gleich netto.
+Im Kleinunternehmer-Betrieb gestellte Rechnungen stehen in der Zeile „Kleinunternehmer (§ 19 UStG)",
+als letzte der Zeilen ohne Mehrwertsteuer; die Karte erscheint schon, wenn im Jahr nur eine solche
+Rechnung steht. In einem Jahr mit Wechsel steht die Zeile neben der Zeile des Steuersatzes.
 
 Eine Stornorechnung zählt im Jahr ihres Datums mit Minus: in „Einnahmen netto", „Einnahmen brutto",
 „Enthaltene Umsatzsteuer", „Umsatzsteuer je Steuersatz" (zu einer Rechnung ohne Mehrwertsteuer in
-der Zeile ihres Grundes), „Umsatz je Kunde" und im Erlös je Stunde,
+der Zeile ihres Grundes beziehungsweise in „Kleinunternehmer (§ 19 UStG)"), „Umsatz je Kunde" und
+im Erlös je Stunde,
 der mit denselben Einnahmen netto rechnet wie der Kopf der Seite. Sind die Einnahmen netto eines
 Jahres dadurch negativ, ist es auch der Erlös je Stunde. In der Karte „Rechnungen" zählen die
 stornierte Rechnung und die Stornorechnung je einmal in „Gestellt", im Jahr ihres jeweiligen Datums,

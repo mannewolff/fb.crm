@@ -167,6 +167,15 @@ import { ABSTAND_BUEHNE, RADIUS_RUND, TASTE_INNENABSTAND, ZAHLEN_KLASSE } from '
  * sonst mit dem Satz der Rechnungseinstellungen aus der Antwort; mit einem Grund steht statt der
  * drei Summen eine einzige Zeile „Gesamtbetrag". Ohne Schreibrecht ist die Auswahl gesperrt, aber
  * sichtbar; das Recht setzt der Server durch. Die gestellte Rechnung nennt die Wahl in ihren Angaben.
+ *
+ * <b>Im Kleinunternehmer-Betrieb entfaellt die Auswahl</b> (#556, Kriterien 3, 4, 10; Plan #608, E5,
+ * E19): Traegt die Antwort `kleinunternehmer`, steht an ihrer Stelle {@link SATZ_KLEINUNTERNEHMER},
+ * die Maske rechnet mit 0 und zeigt „Gesamtbetrag", und die Rueckfrage nennt diesen Betrag. Die
+ * gespeicherte Wahl bleibt dabei Zustand der Seite und geht beim Speichern unveraendert mit — sonst
+ * waere ein gewaehlter Grund nach dem Ausschalten verloren. „Deine Eingaben" nennen sie nicht: Der
+ * Mensch konnte sie hier nicht eingeben. Die <b>gestellte</b> Rechnung liest allein ihre
+ * festgeschriebene Wahl; `KLEINUNTERNEHMER` steht dort als „Ohne Mehrwertsteuer — Kleinunternehmer
+ * (§ 19 UStG)" und heisst nicht „Grund" (E2).
  */
 
 const NICHT_GEFUNDEN = 'Diese Rechnung gibt es nicht.';
@@ -239,6 +248,10 @@ const MIT_MEHRWERTSTEUER = 'MIT';
 
 /** Die Beschriftung der Auswahl am Entwurf und des Eintrags in der Ansicht. */
 const MEHRWERTSTEUER = 'Mehrwertsteuer';
+
+/** Was im Kleinunternehmer-Betrieb an der Stelle der Auswahl steht (Plan #608, E5). */
+const SATZ_KLEINUNTERNEHMER =
+  'Die Rechnung wird als Kleinunternehmer ohne Mehrwertsteuer gestellt (§ 19 UStG).';
 
 /** Was die Ansicht gerade weiss. */
 type Stand =
@@ -325,12 +338,26 @@ function alsTexte(rechnung: Rechnung): Texte {
 }
 
 /**
- * Der Satz, mit dem die Maske gerade rechnet (Plan #544, E3): mit einem Grund 0, sonst der Satz der
- * Rechnungseinstellungen. Nicht der gelieferte Satz des Entwurfs — der traegt die <b>gespeicherte</b>
- * Wahl, und nach einem ungespeicherten Zurueckstellen auf „Mit Mehrwertsteuer" stuende dort 0 %.
+ * Ob der Entwurf ohne Mehrwertsteuer rechnet: im Kleinunternehmer-Betrieb immer, gleich welche Wahl
+ * gespeichert ist (Plan #608, E5), sonst mit einem Grund (Plan #544, E3).
+ */
+function entwurfOhneMehrwertsteuer(
+  rechnung: Rechnung,
+  steuerbefreiung: Steuerbefreiung | null,
+): boolean {
+  return rechnung.kleinunternehmer || steuerbefreiung !== null;
+}
+
+/**
+ * Der Satz, mit dem die Maske gerade rechnet (Plan #544, E3): ohne Mehrwertsteuer 0, sonst der Satz
+ * der Rechnungseinstellungen. Nicht der gelieferte Satz des Entwurfs — der traegt die
+ * <b>gespeicherte</b> Wahl, und nach einem ungespeicherten Zurueckstellen auf „Mit Mehrwertsteuer"
+ * stuende dort 0 %.
  */
 function maskensatz(rechnung: Rechnung, steuerbefreiung: Steuerbefreiung | null): number {
-  return steuerbefreiung === null ? rechnung.einstellungssatzInHundertsteln : 0;
+  return entwurfOhneMehrwertsteuer(rechnung, steuerbefreiung)
+    ? 0
+    : rechnung.einstellungssatzInHundertsteln;
 }
 
 /** Jede Zeile mit ihrer gelesenen Menge — einmal gelesen, von Tafel, Summen und Rumpf benutzt. */
@@ -406,13 +433,22 @@ function gerechnetesAus(
  * Was gerade in der Maske steht, als eigene Eingaben zum Kopieren (#411, Kriterium 3).
  *
  * Beschriftet wie die Felder der Maske, damit sich jeder Wert seinem Feld zuordnen laesst; je
- * Position Leistung, Menge und Einheit — der Preis steht fest und ist keine Eingabe.
+ * Position Leistung, Menge und Einheit — der Preis steht fest und ist keine Eingabe. Im
+ * Kleinunternehmer-Betrieb fehlt die Auswahl „Mehrwertsteuer" in der Maske, und mit ihr der Eintrag
+ * (Plan #608, E19).
  */
-function eigeneEingabenAus(texte: Texte, zeilen: readonly Maskenzeile[]): readonly EigeneEingabe[] {
+function eigeneEingabenAus(
+  texte: Texte,
+  zeilen: readonly Maskenzeile[],
+  kleinunternehmer: boolean,
+): readonly EigeneEingabe[] {
+  const wahl: readonly EigeneEingabe[] = kleinunternehmer
+    ? []
+    : [{ bezeichnung: MEHRWERTSTEUER, wert: steuerbefreiungAuswahl(texte.steuerbefreiung) }];
   return [
     { bezeichnung: 'Rechnungsdatum', wert: tagWort(texte.rechnungDatum) },
     { bezeichnung: 'Leistungszeitraum', wert: texte.leistungszeitraum },
-    { bezeichnung: MEHRWERTSTEUER, wert: steuerbefreiungAuswahl(texte.steuerbefreiung) },
+    ...wahl,
     ...zeilen.map((zeile, stelle) => ({
       bezeichnung: `Position ${String(stelle + 1)}`,
       wert: `${zeile.bezeichnung} · ${zeile.menge} ${EINHEIT_WORT[zeile.einheit]}`,
@@ -851,10 +887,12 @@ function Rueckfrage({
 /**
  * Der Satz der Rueckfrage vor dem Stellen — er nennt den Betrag, der auf der Rechnung unten steht:
  * den Bruttobetrag der Antwort, ohne Mehrwertsteuer den Nettobetrag als Gesamtbetrag (#542,
- * Kriterium 2).
+ * Kriterium 2; #556, Kriterium 3).
  */
 function endbetrag(rechnung: Rechnung): number {
-  return rechnung.steuerbefreiung === null ? rechnung.bruttoInCent : rechnung.nettoInCent;
+  return entwurfOhneMehrwertsteuer(rechnung, rechnung.steuerbefreiung)
+    ? rechnung.nettoInCent
+    : rechnung.bruttoInCent;
 }
 
 /** Der Satz der Rueckfrage vor dem Stellen. */
@@ -1131,7 +1169,7 @@ function Rechnungsansicht() {
   function abgewiesen(ursache: unknown, rechnung: Rechnung) {
     setzeAbweisung(ursache);
     if (konfliktAngaben(ursache)?.art === 'gelöscht' && !istGestellt(rechnung.zustand)) {
-      setzeEigene(eigeneEingabenAus(texte, zeilen));
+      setzeEigene(eigeneEingabenAus(texte, zeilen, rechnung.kleinunternehmer));
     }
   }
 
@@ -1144,7 +1182,9 @@ function Rechnungsansicht() {
    * keine Maske; dort gibt es keine eigenen Werte, die daneben stehen muessten.
    */
   const neuLaden = async (rechnung: Rechnung) => {
-    const meine = istGestellt(rechnung.zustand) ? null : eigeneEingabenAus(texte, zeilen);
+    const meine = istGestellt(rechnung.zustand)
+      ? null
+      : eigeneEingabenAus(texte, zeilen, rechnung.kleinunternehmer);
     setzeFehler(null);
     setzeLaeuft(true);
     try {
@@ -1382,30 +1422,38 @@ function Rechnungsansicht() {
               fullWidth
               slotProps={{ htmlInput: { maxLength: ZEITRAUM_LAENGE } }}
             />
-            <TextField
-              select
-              label={MEHRWERTSTEUER}
-              value={texte.steuerbefreiung ?? MIT_MEHRWERTSTEUER}
-              onChange={(ereignis) => {
-                aendereTexte({
-                  ...texte,
-                  steuerbefreiung: alsSteuerbefreiung(ereignis.target.value),
-                });
-              }}
-              // Ohne Schreibrecht sichtbar, aber gesperrt (Kriterium 13, E14).
-              disabled={!darfFachlichSchreiben}
-              fullWidth
-              slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
-            >
-              {MEHRWERTSTEUER_AUSWAHL.map((eintrag) => (
-                <option
-                  key={eintrag.grund ?? MIT_MEHRWERTSTEUER}
-                  value={eintrag.grund ?? MIT_MEHRWERTSTEUER}
-                >
-                  {eintrag.wort}
-                </option>
-              ))}
-            </TextField>
+            {rechnung.kleinunternehmer ? (
+              // Statt der Auswahl der Satz nach § 19 UStG; die gespeicherte Wahl bleibt in `texte`
+              // und geht beim Speichern unveraendert mit (Plan #608, E5).
+              <Typography data-testid="rechnung-kleinunternehmer" sx={{ fontSize: 13.5 }}>
+                {SATZ_KLEINUNTERNEHMER}
+              </Typography>
+            ) : (
+              <TextField
+                select
+                label={MEHRWERTSTEUER}
+                value={texte.steuerbefreiung ?? MIT_MEHRWERTSTEUER}
+                onChange={(ereignis) => {
+                  aendereTexte({
+                    ...texte,
+                    steuerbefreiung: alsSteuerbefreiung(ereignis.target.value),
+                  });
+                }}
+                // Ohne Schreibrecht sichtbar, aber gesperrt (Kriterium 13, E14).
+                disabled={!darfFachlichSchreiben}
+                fullWidth
+                slotProps={{ select: { native: true }, inputLabel: { shrink: true } }}
+              >
+                {MEHRWERTSTEUER_AUSWAHL.map((eintrag) => (
+                  <option
+                    key={eintrag.grund ?? MIT_MEHRWERTSTEUER}
+                    value={eintrag.grund ?? MIT_MEHRWERTSTEUER}
+                  >
+                    {eintrag.wort}
+                  </option>
+                ))}
+              </TextField>
+            )}
           </Box>
         </Karte>
         <Karte titel="Positionen" anzahl={zeilen.length}>
@@ -1425,7 +1473,7 @@ function Rechnungsansicht() {
             </Tafel>
             <Summen
               satzInHundertsteln={maskensatz(rechnung, texte.steuerbefreiung)}
-              ohneMehrwertsteuer={texte.steuerbefreiung !== null}
+              ohneMehrwertsteuer={entwurfOhneMehrwertsteuer(rechnung, texte.steuerbefreiung)}
               netto={wert(summen?.nettoInCent)}
               steuer={wert(summen?.steuerInCent)}
               brutto={wert(summen?.bruttoInCent)}

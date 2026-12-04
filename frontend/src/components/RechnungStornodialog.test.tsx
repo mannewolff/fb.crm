@@ -42,6 +42,7 @@ const GESTELLT = {
   steuerbefreiung: null,
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
+  kleinunternehmer: false,
 };
 
 const STORNIERT = {

@@ -70,6 +70,7 @@ const ENTWURF = {
   steuerbefreiung: null,
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
+  kleinunternehmer: false,
 };
 
 const ENTWURF_VERENGT = {
@@ -97,6 +98,7 @@ const ENTWURF_VERENGT = {
   steuerbefreiung: null,
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
+  kleinunternehmer: false,
 };
 
 /** Der Empfaenger, wie das Stellen ihn festschreibt. */
@@ -331,6 +333,25 @@ describe('parseRechnung', () => {
     });
   });
 
+  it('liest die Betriebsart Kleinunternehmer am Entwurf (Plan #608, E5)', () => {
+    expect(parseRechnung({ ...ENTWURF, kleinunternehmer: true }).kleinunternehmer).toBe(true);
+  });
+
+  it('liest eine im Kleinunternehmer-Betrieb gestellte Rechnung (Plan #608, E2)', () => {
+    const verengt = parseRechnung({
+      ...ENTWURF_OHNE,
+      ...GESTELLT,
+      steuersatz: 0,
+      steuer: 0,
+      brutto: 9600,
+      steuerbefreiung: 'KLEINUNTERNEHMER',
+      steuerhinweis: 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmer).',
+    });
+
+    expect(verengt.steuerbefreiung).toBe('KLEINUNTERNEHMER');
+    expect(verengt.bruttoInCent).toBe(960000);
+  });
+
   it('liest die USt-IdNr. des Empfaengers aus der Kopie (Plan #544, E13)', () => {
     const empfaenger = { ...EMPFAENGER, umsatzsteuerId: 'ATU12345678' };
     expect(parseRechnung({ ...GESTELLT, empfaenger }).empfaenger).toEqual(empfaenger);
@@ -388,6 +409,8 @@ describe('parseRechnung', () => {
     ['Einstellungssatz als Text', { ...ENTWURF, einstellungssatzInHundertsteln: '1900' }],
     ['Einstellungssatz negativ', { ...ENTWURF, einstellungssatzInHundertsteln: -1 }],
     ['Einstellungssatz gebrochen', { ...ENTWURF, einstellungssatzInHundertsteln: 19.5 }],
+    ['Betriebsart fehlt', { ...ENTWURF, kleinunternehmer: undefined }],
+    ['Betriebsart als Text', { ...ENTWURF, kleinunternehmer: 'true' }],
     ['USt-IdNr. als Zahl', { ...GESTELLT, empfaenger: { ...EMPFAENGER, umsatzsteuerId: 1 } }],
     ['Absender ohne Name', { ...GESTELLT, absender: { ...ABSENDER, name: null } }],
     ['Absender mit Telefon als Zahl', { ...GESTELLT, absender: { ...ABSENDER, telefon: 421 } }],

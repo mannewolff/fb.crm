@@ -132,6 +132,7 @@ const NEUER_ENTWURF = {
   steuerbefreiung: null,
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
+  kleinunternehmer: false,
 };
 
 /** Die Adresse — daran haengt, ob die Wahl auf die neue Rechnung gefuehrt hat. */

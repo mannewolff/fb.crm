@@ -56,6 +56,7 @@ const RECHNUNG = {
   steuerbefreiung: null,
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
+  kleinunternehmer: false,
 };
 
 /** Eine nachgetragene Rechnung, wie das Backend sie schreibt (Issue #270). */

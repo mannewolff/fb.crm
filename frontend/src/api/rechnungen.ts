@@ -209,6 +209,13 @@ export interface Rechnung {
    * ungespeichert auf „Mit Mehrwertsteuer" zurueckstellt (Plan #544, E3).
    */
   readonly einstellungssatzInHundertsteln: number;
+  /**
+   * Ob die Rechnungseinstellungen gerade den Kleinunternehmer-Betrieb fuehren (Plan #608, E5) —
+   * der Stand der Einstellungen, nicht der Rechnung, und darum nur fuer den Entwurf von Belang:
+   * Mit ihm zeigt die Maske statt der Auswahl „Mehrwertsteuer" den Satz nach § 19 UStG und rechnet
+   * mit 0. Wie eine gestellte Rechnung gestellt ist, sagt allein {@link steuerbefreiung}.
+   */
+  readonly kleinunternehmer: boolean;
 }
 
 /**
@@ -400,6 +407,7 @@ export function parseRechnung(wert: unknown): Rechnung {
     steuerbefreiung: steuerbefreiung(rechnung.steuerbefreiung),
     steuerhinweis: textOderNull(rechnung.steuerhinweis),
     einstellungssatzInHundertsteln: ganzeHundertstel(rechnung.einstellungssatzInHundertsteln),
+    kleinunternehmer: jaNein(rechnung.kleinunternehmer),
   };
 }
 

@@ -80,6 +80,7 @@ const ENTWURF = {
   steuerbefreiung: null,
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
+  kleinunternehmer: false,
 };
 
 /** Derselbe Entwurf, nachdem 80 Stunden eingetragen und gespeichert wurden. */
@@ -2046,5 +2047,209 @@ describe('RechnungPage — ohne Mehrwertsteuer (#542, Kriterien 1 bis 4, 9, 13; 
     expect(hinweis).toHaveTextContent('Für das Stellen fehlen noch Angaben:');
     expect(within(hinweis).getByText(/^USt-IdNr\. —/u)).toBeInTheDocument();
     expect(within(hinweis).getByText(/^USt-IdNr\. der Firma —/u)).toBeInTheDocument();
+  });
+});
+
+describe('RechnungPage — Kleinunternehmer (#556, Kriterien 3, 4, 10, 11; Plan #608, E2, E5, E19)', () => {
+  const SATZ_KLEINUNTERNEHMER =
+    'Die Rechnung wird als Kleinunternehmer ohne Mehrwertsteuer gestellt (§ 19 UStG).';
+  const HINWEIS_KLEINUNTERNEHMER =
+    'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmer).';
+
+  /** Eine Position zu 100,00 je Stunde — zehn Stunden sind die 1.000,00 € des Szenarios. */
+  const ZEILE_HUNDERT = { ...ZEILE_STUNDEN, einzelpreis: 100 };
+
+  /**
+   * Der Entwurf, solange der Schalter eingeschaltet ist: Der Server rechnet ihn mit 0 (E4), und die
+   * Antwort traegt die Betriebsart (E5). Die gespeicherte Wahl ist „Mit Mehrwertsteuer".
+   */
+  const ENTWURF_KU = {
+    ...ENTWURF,
+    zeilen: [ZEILE_HUNDERT, ZEILE_PAUSCHAL],
+    steuersatz: 0,
+    kleinunternehmer: true,
+  };
+
+  /** Derselbe Entwurf mit zehn Stunden, gespeichert. */
+  const GESPEICHERT_KU = {
+    ...ENTWURF_KU,
+    netto: 1000,
+    steuer: 0,
+    brutto: 1000,
+    zeilen: [{ ...ZEILE_HUNDERT, menge: 10 }, ZEILE_PAUSCHAL],
+    version: 4,
+  };
+
+  /** Dieselbe Rechnung, im Kleinunternehmer-Betrieb gestellt (E2). */
+  const GESTELLT_KU = {
+    ...GESPEICHERT_KU,
+    zustand: 'GESTELLT',
+    nummer: '0003-2026',
+    zahlungszielTage: 14,
+    steuerbefreiung: 'KLEINUNTERNEHMER',
+    steuerhinweis: HINWEIS_KLEINUNTERNEHMER,
+    version: 5,
+  };
+
+  /** Ein Entwurf mit gespeichertem EU-Grund bei eingeschaltetem Schalter: Der Grund wirkt nicht. */
+  const ENTWURF_KU_EU = {
+    ...GESPEICHERT_KU,
+    steuerbefreiung: 'GESCHAEFTSKUNDE_EU',
+    steuerhinweis: 'Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge)',
+  };
+
+  it('Szenario: Erste Rechnung als Kleinunternehmer', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      [WEG]: json(200, ENTWURF_KU),
+      [WEG_AENDERN]: json(200, GESPEICHERT_KU),
+      [WEG_STELLEN]: json(200, GESTELLT_KU),
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    // Statt der Auswahl steht der Satz nach § 19 UStG.
+    expect(screen.queryByRole('combobox', { name: 'Mehrwertsteuer' })).not.toBeInTheDocument();
+    expect(screen.getByText(SATZ_KLEINUNTERNEHMER)).toBeInTheDocument();
+
+    // Mitgetippt: eine einzige Summenzeile „Gesamtbetrag", keine Zeile fuer die Mehrwertsteuer.
+    await trageEin(nutzer, 1, '10');
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('Gesamtbetrag');
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('1.000,00 €');
+    expect(screen.queryByTestId('rechnung-netto')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('rechnung-steuer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('rechnung-brutto')).not.toBeInTheDocument();
+
+    // Die Rueckfrage nennt den Gesamtbetrag.
+    const frage = await frageOeffnen(nutzer);
+    expect(frage).toHaveTextContent('Die Rechnung über 1.000,00 € geht so hinaus.');
+    await nutzer.click(within(frage).getByRole('button', { name: 'Rechnung stellen' }));
+
+    // Gestellt: eine einzige Summenzeile „Gesamtbetrag" mit 1.000,00 € und keine Mehrwertsteuer.
+    await screen.findByRole('heading', { level: 1, name: 'Rechnung 0003-2026' });
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('1.000,00 €');
+    expect(screen.queryByTestId('rechnung-steuer')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('rechnung-brutto')).not.toBeInTheDocument();
+  });
+
+  it('Szenario: Der Mehrwertsteuersatz gilt wieder', async () => {
+    // Der Schalter ist eingeschaltet, der gespeicherte Satz ist 19 %, und der Entwurf zeigt
+    // „Gesamtbetrag". Dann schaltet ein C-Level den Schalter aus; dieselbe Antwort traegt danach
+    // `kleinunternehmer: false` und rechnet wieder mit dem Satz der Einstellungen.
+    fetchNachPfad({
+      [WEG]: nacheinander(
+        json(200, GESPEICHERT_KU),
+        json(200, { ...GESPEICHERT_KU, steuersatz: 19, steuer: 190, brutto: 1190, kleinunternehmer: false }),
+      ),
+    });
+
+    const { unmount } = renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('1.000,00 €');
+    unmount();
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(screen.queryByTestId('rechnung-gesamtbetrag')).not.toBeInTheDocument();
+    expect(screen.getByTestId('rechnung-netto')).toHaveTextContent('1.000,00 €');
+    expect(screen.getByTestId('rechnung-steuer')).toHaveTextContent('Mehrwertsteuer 19,00 %');
+    expect(screen.getByTestId('rechnung-steuer')).toHaveTextContent('190,00 €');
+    expect(screen.getByTestId('rechnung-brutto')).toHaveTextContent('1.190,00 €');
+    const auswahl = screen.getByRole('combobox', { name: 'Mehrwertsteuer' });
+    expect(within(auswahl).getByRole('option', { selected: true })).toHaveAccessibleName(
+      'Mit Mehrwertsteuer',
+    );
+    expect(screen.queryByText(SATZ_KLEINUNTERNEHMER)).not.toBeInTheDocument();
+  });
+
+  it('zeigt nach dem Ausschalten den gespeicherten Grund wieder in der Auswahl (Kriterium 4)', async () => {
+    fetchNachPfad({ [WEG]: json(200, { ...ENTWURF_KU_EU, kleinunternehmer: false }) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    const auswahl = screen.getByRole('combobox', { name: 'Mehrwertsteuer' });
+    expect(within(auswahl).getByRole('option', { selected: true })).toHaveAccessibleName(
+      'Ohne: Geschäftskunde im EU-Ausland',
+    );
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('1.000,00 €');
+  });
+
+  it('rechnet bei eingeschaltetem Schalter mit 0, auch wenn ein Grund gespeichert ist', async () => {
+    fetchNachPfad({ [WEG]: json(200, ENTWURF_KU_EU) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(screen.getByText(SATZ_KLEINUNTERNEHMER)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Mehrwertsteuer' })).not.toBeInTheDocument();
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('1.000,00 €');
+  });
+
+  it('schickt beim Speichern eines anderen Felds den gespeicherten Grund unveraendert mit (E5)', async () => {
+    const nutzer = userEvent.setup();
+    let gesendet: unknown;
+    fetchNachPfad({
+      [WEG]: json(200, ENTWURF_KU_EU),
+      [WEG_AENDERN]: (rumpf) => {
+        gesendet = alsJson(rumpf);
+        return json(200, { ...ENTWURF_KU_EU, leistungszeitraum: 'November 2026', version: 5 })();
+      },
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await nutzer.clear(screen.getByLabelText(/^Leistungszeitraum/u));
+    await nutzer.type(screen.getByLabelText(/^Leistungszeitraum/u), 'November 2026');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(await screen.findByText('Gespeichert.')).toBeInTheDocument();
+    expect(gesendet).toMatchObject({
+      leistungszeitraum: 'November 2026',
+      steuerbefreiung: 'GESCHAEFTSKUNDE_EU',
+    });
+  });
+
+  it('nennt unter „Deine Eingaben" keinen Eintrag „Mehrwertsteuer" (E19)', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({ [WEG]: json(200, ENTWURF_KU_EU), [WEG_AENDERN]: geloescht('Anna') });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await trageEin(nutzer, 1, '12');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    const eigene = await screen.findByRole('region', { name: 'Deine Eingaben' });
+    expect(eigene).toHaveTextContent('Leistungszeitraum');
+    expect(eigene).toHaveTextContent('Entwicklung · 12 Stunde');
+    expect(eigene).not.toHaveTextContent('Mehrwertsteuer');
+  });
+
+  it('zeigt die gestellte Rechnung als Kleinunternehmer ohne das Wort „Grund" (Kriterium 11, E2)', async () => {
+    fetchNachPfad({ [WEG]: json(200, GESTELLT_KU) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    const stammdaten = screen.getByTestId('rechnung-stammdaten');
+    expect(stammdaten).toHaveTextContent('Ohne Mehrwertsteuer — Kleinunternehmer (§ 19 UStG)');
+    expect(within(stammdaten).queryByText('Steuersatz')).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/Grund/u);
+    expect(screen.getByTestId('rechnung-gesamtbetrag')).toHaveTextContent('1.000,00 €');
+    expect(screen.queryByTestId('rechnung-netto')).not.toBeInTheDocument();
+  });
+
+  it('laesst eine mit Mehrwertsteuer gestellte Rechnung unveraendert, auch bei eingeschaltetem Schalter', async () => {
+    fetchNachPfad({ [WEG]: json(200, { ...GESTELLT, kleinunternehmer: true }) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(screen.getByTestId('rechnung-steuer')).toHaveTextContent('Mehrwertsteuer 19,00 %');
+    expect(screen.getByTestId('rechnung-brutto')).toHaveTextContent('11.424,00 €');
+    expect(screen.queryByTestId('rechnung-gesamtbetrag')).not.toBeInTheDocument();
+    expect(screen.queryByText(SATZ_KLEINUNTERNEHMER)).not.toBeInTheDocument();
   });
 });
