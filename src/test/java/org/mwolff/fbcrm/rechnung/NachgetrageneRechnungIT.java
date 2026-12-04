@@ -236,14 +236,17 @@ class NachgetrageneRechnungIT extends AbstractIntegrationTest {
     // Given
     final long id = nachgetragen("RE-2026-4");
 
-    // When
+    // When — #507, Kriterium 11: mit Zahlungsdatum (Plan #587, E4).
     final ResponseEntity<NachtragResponse> bezahlt =
         rufAufStand(
             id,
             PFAD + "/" + id + "/zustand",
             HttpMethod.PUT,
-            Map.of("zustand", "BEZAHLT"),
+            Map.of("zustand", "BEZAHLT", "bezahltAm", heute.toString()),
             NachtragResponse.class);
+    final LocalDate gespeichertesDatum =
+        jdbc.queryForObject(
+            "SELECT bezahlt_am FROM rechnung_nachgetragen WHERE id = ?", LocalDate.class, id);
     final ResponseEntity<NachtragResponse> zurueck =
         rufAufStand(
             id,
@@ -256,6 +259,45 @@ class NachgetrageneRechnungIT extends AbstractIntegrationTest {
     assertThat(bezahlt.getStatusCode()).isEqualTo(HttpStatus.OK);
     assertThat(Objects.requireNonNull(bezahlt.getBody()).zustand().name()).isEqualTo("BEZAHLT");
     assertThat(Objects.requireNonNull(zurueck.getBody()).zustand().name()).isEqualTo("GESTELLT");
+    assertThat(gespeichertesDatum).isEqualTo(heute);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT bezahlt_am FROM rechnung_nachgetragen WHERE id = ?", LocalDate.class, id))
+        .isNull();
+  }
+
+  @Test
+  void zustand_toBezahltWithoutADate_thenUnprocessableAtBezahltAmAndNothingChanges() {
+    // Given — #507, Kriterien 11 und 12; Plan #587, E6.
+    final long id = nachgetragen("RE-2026-12");
+
+    // When
+    final ResponseEntity<String> ohne =
+        rufAufStand(
+            id,
+            PFAD + "/" + id + "/zustand",
+            HttpMethod.PUT,
+            Map.of("zustand", "BEZAHLT"),
+            String.class);
+    final ResponseEntity<String> morgen =
+        rufAufStand(
+            id,
+            PFAD + "/" + id + "/zustand",
+            HttpMethod.PUT,
+            Map.of("zustand", "BEZAHLT", "bezahltAm", heute.plusDays(1).toString()),
+            String.class);
+
+    // Then
+    assertThat(List.of(ohne, morgen))
+        .allSatisfy(
+            antwort -> {
+              assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+              assertThat(antwort.getBody()).contains("\"fieldErrors\"").contains("\"bezahltAm\"");
+            });
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT zustand FROM rechnung_nachgetragen WHERE id = ?", String.class, id))
+        .isEqualTo("GESTELLT");
   }
 
   @Test

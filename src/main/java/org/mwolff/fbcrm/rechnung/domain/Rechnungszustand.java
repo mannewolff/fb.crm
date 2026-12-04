@@ -151,18 +151,23 @@ public enum Rechnungszustand {
    *
    * <p>Mit {@code BEZAHLT} das uebergebene Datum, mit jedem anderen Ziel keines — „Zurueck auf
    * gestellt" entfernt es (#507, Kriterium 14). Die Rechnung und die nachgetragene Rechnung fragen
-   * dieselbe Regel, wie bei der Kante. Ein Datum mit einem anderen Ziel wird nicht still verworfen:
-   * Es ist ein Programmierfehler, den der Anwendungsfall vorher als Rueckfrage abweisen muss.
+   * dieselbe Regel, wie bei der Kante. Weder fehlt das Datum bei {@code BEZAHLT}, noch kommt eines
+   * mit einem anderen Ziel: Beides ist ein Programmierfehler, den der Anwendungsfall vorher als
+   * Rueckfrage abgewiesen hat ({@code ZahlungsdatumAusserhalb}, Plan #587, E5). Rechnungen, die vor
+   * dem Zahlungsdatum bezahlt wurden, tragen weiter keines — diese Regel gilt nur fuer den Wechsel.
    *
    * @param ziel der neue Zustand
    * @param datum der Tag der Zahlung, oder {@code null}
    * @return das Datum bei {@code BEZAHLT}, sonst {@code null}
-   * @throws IllegalArgumentException wenn ein Datum mit einem anderen Ziel als {@code BEZAHLT}
-   *     kommt
+   * @throws IllegalArgumentException wenn bei {@code BEZAHLT} das Datum fehlt oder ein Datum mit
+   *     einem anderen Ziel kommt
    */
   public static @Nullable LocalDate zahlungsdatum(
       final Rechnungszustand ziel, final @Nullable LocalDate datum) {
     if (ziel == BEZAHLT) {
+      if (datum == null) {
+        throw new IllegalArgumentException("BEZAHLT verlangt ein Zahlungsdatum");
+      }
       return datum;
     }
     if (datum != null) {

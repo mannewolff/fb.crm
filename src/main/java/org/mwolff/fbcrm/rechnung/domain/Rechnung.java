@@ -447,15 +447,15 @@ public record Rechnung(
    *
    * <p><b>Ein Zahlungsdatum gibt es nur bei {@code BEZAHLT}</b>: Mit diesem Ziel wird das
    * uebergebene Datum uebernommen, mit jedem anderen ist das Zahlungsdatum danach leer — „Zurueck
-   * auf gestellt" entfernt es (#507, Kriterium 14). Ein Datum mit einem anderen Ziel ist ein
-   * Programmierfehler und wird nicht still verworfen.
+   * auf gestellt" entfernt es (#507, Kriterium 14). {@code BEZAHLT} ohne Datum und ein Datum mit
+   * einem anderen Ziel sind Programmierfehler und werden nicht still hingenommen (Plan #587, E7).
    *
    * @param ziel der neue Zustand
    * @param datum der Tag der Zahlung bei {@code BEZAHLT}, sonst {@code null}
    * @param jetzt Zeitpunkt der Umstellung
    * @throws RechnungszustandPasstNicht wenn der Uebergang keine der drei Kanten ist
-   * @throws IllegalArgumentException wenn ein Datum mit einem anderen Ziel als {@code BEZAHLT}
-   *     kommt
+   * @throws IllegalArgumentException wenn bei {@code BEZAHLT} das Datum fehlt oder ein Datum mit
+   *     einem anderen Ziel kommt
    */
   public Rechnung mitZustand(
       final Rechnungszustand ziel, final @Nullable LocalDate datum, final Instant jetzt) {

@@ -186,8 +186,8 @@ public record NachgetrageneRechnung(
    * @param datum der Tag der Zahlung bei {@code BEZAHLT}, sonst {@code null}
    * @param jetzt Zeitpunkt der Umstellung
    * @throws RechnungszustandPasstNicht wenn der Uebergang keine der drei Kanten ist
-   * @throws IllegalArgumentException wenn ein Datum mit einem anderen Ziel als {@code BEZAHLT}
-   *     kommt
+   * @throws IllegalArgumentException wenn bei {@code BEZAHLT} das Datum fehlt oder ein Datum mit
+   *     einem anderen Ziel kommt
    */
   public NachgetrageneRechnung mitZustand(
       final Rechnungszustand ziel, final @Nullable LocalDate datum, final Instant jetzt) {

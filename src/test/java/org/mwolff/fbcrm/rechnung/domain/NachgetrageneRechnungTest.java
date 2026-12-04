@@ -131,7 +131,7 @@ class NachgetrageneRechnungTest {
     assertThat(
             List.of(
                 rechnung.geaendert(FIRMA_ID, "RE-1", RECHNUNGSDATUM, NETTO, BRUTTO, SPAETER),
-                rechnung.mitZustand(Rechnungszustand.BEZAHLT, null, SPAETER),
+                rechnung.mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 10, 12), SPAETER),
                 rechnung.mitDokument("neu.pdf", SPAETER),
                 rechnung.ohneDokument(SPAETER)))
         .allSatisfy(
@@ -181,7 +181,7 @@ class NachgetrageneRechnungTest {
     assertThat(
             List.of(
                 geloescht.geaendert(FIRMA_ID, "RE-1", RECHNUNGSDATUM, NETTO, BRUTTO, SPAETER),
-                geloescht.mitZustand(Rechnungszustand.BEZAHLT, null, SPAETER),
+                geloescht.mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 10, 12), SPAETER),
                 geloescht.mitDokument("neu.pdf", SPAETER),
                 geloescht.ohneDokument(SPAETER),
                 geloescht.durch(3L)))
@@ -248,10 +248,11 @@ class NachgetrageneRechnungTest {
   @Test
   void mitZustand_fromGestelltToBezahlt_thenBezahltAndKeepsEverythingElse() {
     // When
+    final LocalDate zahlung = LocalDate.of(2026, 10, 12);
     final NachgetrageneRechnung bezahlt =
-        rechnung(Rechnungszustand.GESTELLT).mitZustand(Rechnungszustand.BEZAHLT, null, SPAETER);
+        rechnung(Rechnungszustand.GESTELLT).mitZustand(Rechnungszustand.BEZAHLT, zahlung, SPAETER);
 
-    // Then — nur der Zustand und der Zeitpunkt der letzten Aenderung ruecken vor.
+    // Then — nur Zustand, Zahlungsdatum und der Zeitpunkt der letzten Aenderung ruecken vor.
     assertThat(bezahlt)
         .isEqualTo(
             new NachgetrageneRechnung(
@@ -266,7 +267,21 @@ class NachgetrageneRechnungTest {
                 ANGELEGT,
                 SPAETER,
                 VERSION,
-                URHEBER));
+                URHEBER,
+                null,
+                null,
+                zahlung));
+  }
+
+  @Test
+  void mitZustand_givenBezahltWithoutADate_thenRejected() {
+    // Given — Plan #587, E7: BEZAHLT ohne Datum ist ein Programmierfehler.
+    final NachgetrageneRechnung rechnung = rechnung(Rechnungszustand.GESTELLT);
+
+    // When / Then
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.BEZAHLT, null, SPAETER))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Zahlungsdatum");
   }
 
   @Test
@@ -373,7 +388,9 @@ class NachgetrageneRechnungTest {
     final NachgetrageneRechnung rechnung = rechnung(Rechnungszustand.ABGESCHRIEBEN);
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.BEZAHLT, null, SPAETER))
+    assertThatThrownBy(
+            () ->
+                rechnung.mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 10, 12), SPAETER))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 

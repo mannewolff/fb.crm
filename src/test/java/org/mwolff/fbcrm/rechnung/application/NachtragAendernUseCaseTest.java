@@ -46,6 +46,10 @@ class NachtragAendernUseCaseTest {
   private static final long FIRMA = 4L;
   private static final long ANDERE_FIRMA = 5L;
   private static final LocalDate GESPEICHERT = LocalDate.of(2026, 3, 1);
+
+  /** Der Tag der Zahlung an der bezahlten Rechnung (Plan #587, E8). */
+  private static final LocalDate ZAHLUNG = LocalDate.of(2027, 1, 20);
+
   private static final Instant ANGELEGT = Instant.parse("2026-03-02T08:00:00Z");
   private static final Instant JETZT = Instant.parse("2027-02-10T09:00:00Z");
   private static final BigDecimal NETTO = new BigDecimal("1000.00");
@@ -275,5 +279,72 @@ class NachtragAendernUseCaseTest {
             });
     verify(nachgetragene, never()).save(any());
     verifyNoInteractions(rechnungsnummern);
+  }
+
+  /** Eine bezahlte Rechnung vom 10. Januar 2027, gezahlt am 20. Januar (Plan #587, E8). */
+  private void bezahltSteht() {
+    when(nachgetragene.findById(ID))
+        .thenReturn(
+            Optional.of(
+                new NachgetrageneRechnung(
+                    ID,
+                    FIRMA,
+                    "RE-1",
+                    LocalDate.of(2027, 1, 10),
+                    NETTO,
+                    BRUTTO,
+                    Rechnungszustand.BEZAHLT,
+                    null,
+                    ANGELEGT,
+                    ANGELEGT,
+                    STAND,
+                    URHEBER,
+                    null,
+                    null,
+                    ZAHLUNG)));
+  }
+
+  @Test
+  void aendere_aBezahlteRechnungWithADatumAfterThePayment_thenRechnungsdatumNachZahlung() {
+    // Given — #507, Kriterium 20.
+    bezahltSteht();
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.aendere(ID, daten("RE-1", ZAHLUNG.plusDays(1)), STAND, KONTO))
+        .isInstanceOf(RechnungsdatumNachZahlung.class);
+    verify(nachgetragene, never()).save(any());
+  }
+
+  @Test
+  void aendere_aBezahlteRechnungWithTheDatumOfThePayment_thenAcceptedAndTheDateStays() {
+    // Given — der Tag der Zahlung selbst ist erlaubt.
+    bezahltSteht();
+
+    // When
+    final NachgetrageneRechnung geaendert =
+        useCase.aendere(ID, daten("RE-1", ZAHLUNG), STAND, KONTO);
+
+    // Then
+    assertThat(geaendert.rechnungDatum()).isEqualTo(ZAHLUNG);
+    assertThat(geaendert.bezahltAm()).isEqualTo(ZAHLUNG);
+    assertThat(geaendert.zustand()).isEqualTo(Rechnungszustand.BEZAHLT);
+  }
+
+  @Test
+  void aendere_aBezahlteRechnungWithANewNummerFirmaAndBetraege_thenAccepted() {
+    // Given — Kriterium 20: die Pruefung betrifft nur das Rechnungsdatum.
+    bezahltSteht();
+
+    // When
+    final NachgetrageneRechnung geaendert =
+        useCase.aendere(ID, daten("RE-77", LocalDate.of(2027, 1, 10)), STAND, KONTO);
+
+    // Then
+    assertThat(geaendert)
+        .satisfies(
+            r -> assertThat(r.nummer()).isEqualTo("RE-77"),
+            r -> assertThat(r.firmaId()).isEqualTo(ANDERE_FIRMA),
+            r -> assertThat(r.netto()).isEqualTo(new BigDecimal("2000.00")),
+            r -> assertThat(r.bezahltAm()).isEqualTo(ZAHLUNG));
   }
 }

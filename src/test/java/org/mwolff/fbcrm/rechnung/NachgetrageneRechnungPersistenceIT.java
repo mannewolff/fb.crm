@@ -127,7 +127,7 @@ class NachgetrageneRechnungPersistenceIT extends AbstractIntegrationTest {
     // When
     geschrieben(
         gespeichert
-            .mitZustand(Rechnungszustand.BEZAHLT, null, GEAENDERT)
+            .mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 10, 12), GEAENDERT)
             .mitDokument("nachgetragen/1/original.pdf", GEAENDERT));
 
     // Then — dieselbe Zeile, kein zweiter Datensatz.
