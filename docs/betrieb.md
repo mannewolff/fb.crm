@@ -249,8 +249,12 @@ ihn stellt fb.crm keinen Code aus. Eingeschaltet wird er in der `.env`:
 - `FBCRM_SMTP_HOST` und `FBCRM_SMTP_PORT` — der SMTP-Server des eigenen Mailanbieters,
 - `FBCRM_SMTP_USER` und `FBCRM_SMTP_PASSWORD` — die Zugangsdaten dort; leer, wenn der Server
   keine Anmeldung verlangt,
-- `FBCRM_SMTP_AUTH` und `FBCRM_SMTP_STARTTLS` — ob der Server Anmeldung beziehungsweise STARTTLS
-  verlangt; leer gilt `true`.
+- `FBCRM_SMTP_AUTH` — ob der Server eine Anmeldung verlangt; leer gilt `true`,
+- `FBCRM_SMTP_STARTTLS` — ob die Verbindung zum Server mit STARTTLS verschlüsselt wird; leer gilt
+  `true`. fb.crm besteht dann auf der Verschlüsselung: Bietet der Server STARTTLS nicht an, etwa
+  weil jemand auf der Leitung das Angebot unterdrückt, bricht der Versand ab, bevor Zugangsdaten
+  oder ein Code hinausgehen. `false` gehört nur zu einem Server ohne Verschlüsselung wie Mailpit
+  (Abschnitt „Lokal ausprobieren mit Mailpit").
 
 Ein Beispiel für einen Anbieter mit Anmeldung und STARTTLS auf Port 587:
 

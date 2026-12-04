@@ -51,8 +51,15 @@ spring:
       mail:
         smtp:
           auth: ${FBCRM_SMTP_AUTH:true}
+          # enable allein liesse den Client unverschluesselt weitermachen, wenn ein Angreifer auf
+          # der Leitung das STARTTLS-Angebot des Servers unterdrueckt — Zugangsdaten und
+          # Einmalcodes gingen dann im Klartext hinaus. required bricht in diesem Fall vor der
+          # Anmeldung ab (Issue #618, SmtpStarttlsTest). Beide haengen am selben Schalter: Wer
+          # STARTTLS will, bekommt es erzwungen; nur ein ausdrueckliches false (Mailpit) spricht
+          # unverschluesselt.
           starttls:
             enable: ${FBCRM_SMTP_STARTTLS:true}
+            required: ${FBCRM_SMTP_STARTTLS:true}
 
 # Schalter der Anmeldung (AuthProperties).
 #
