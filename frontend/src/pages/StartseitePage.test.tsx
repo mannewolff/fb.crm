@@ -849,7 +849,7 @@ describe('StartseitePage: Kachel „Offene Rechnungen" (Issue #285)', () => {
       within(tafel)
         .getAllByRole('columnheader')
         .map((kopf) => kopf.textContent),
-    ).toEqual(['Rechnung', 'Firma', 'Datum', 'Netto']);
+    ).toEqual(['Rechnung', 'Firma', 'Datum', 'Fällig am', 'Netto']);
     const zeilen = within(tafel).getAllByRole('row').slice(1);
     expect(zeilen.map((zeile) => zeile.textContent)).toEqual([
       'R26-0007IT Bildungshaus02.10.2026360,00 €',
@@ -906,6 +906,107 @@ describe('StartseitePage: Kachel „Offene Rechnungen" (Issue #285)', () => {
     expect(await screen.findByText('Keine Rechnung ist offen.')).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Offene Rechnungen' })).not.toBeInTheDocument();
     expect(await kachel(OFFENE_RECHNUNGEN)).toHaveTextContent('0,00 €');
+  });
+});
+
+/**
+ * Fälligkeit auf der Startseite (Issue #596; #507 Kriterien 8, 9, 10; Plan #587, E12, E13).
+ *
+ * Zwei offene Rechnungen, die ueberfaellige zuerst, wie der Server sie ordnet — die Ansicht sortiert
+ * nicht, sie zeigt die gelieferte Reihenfolge.
+ */
+const MIT_UEBERFAELLIGER = {
+  ...STAND,
+  offeneRechnungen: {
+    netto: 1360,
+    anzahl: 3,
+    ueberfaelligNetto: 1000,
+    rechnungen: [
+      {
+        nachgetragen: false,
+        id: 9,
+        nummer: 'R26-0009',
+        firmaName: 'Adler AG',
+        rechnungDatum: '2026-09-01',
+        netto: 1000,
+        faelligAm: '2026-09-15',
+        ueberfaellig: true,
+      },
+      {
+        nachgetragen: false,
+        id: 7,
+        nummer: 'R26-0007',
+        firmaName: 'IT Bildungshaus',
+        rechnungDatum: '2026-10-02',
+        netto: 360,
+        faelligAm: '2026-10-16',
+        ueberfaellig: false,
+      },
+      {
+        nachgetragen: true,
+        id: 3,
+        nummer: 'AR-1',
+        firmaName: 'Adler AG',
+        rechnungDatum: '2026-08-05',
+        netto: 0,
+        faelligAm: null,
+        ueberfaellig: false,
+      },
+    ],
+  },
+};
+
+describe('StartseitePage: Fälligkeit der offenen Rechnungen (Issue #596)', () => {
+  it('nennt in der Kachel „davon überfällig" mit dem Betrag vom Server', async () => {
+    mitRouten({ [OHNE_MONAT]: json(200, MIT_UEBERFAELLIGER) });
+
+    renderSeite();
+
+    const offene = await kachel(OFFENE_RECHNUNGEN);
+    expect(offene).toHaveTextContent('1.360,00 €');
+    expect(within(offene).getByTestId('kennzahlkachel-zweitzeile')).toHaveTextContent(
+      '3 Rechnungen',
+    );
+    expect(within(offene).getByTestId('kennzahlkachel-drittzeile')).toHaveTextContent(
+      'davon überfällig: 1.000,00 €',
+    );
+  });
+
+  it('nennt „davon überfällig: 0,00 €", wenn nichts ueberfaellig ist', async () => {
+    mitRouten({ [OHNE_MONAT]: json(200, STAND) });
+
+    renderSeite();
+
+    expect(
+      within(await kachel(OFFENE_RECHNUNGEN)).getByTestId('kennzahlkachel-drittzeile'),
+    ).toHaveTextContent('davon überfällig: 0,00 €');
+  });
+
+  it('gibt den uebrigen Kacheln keine weitere Zeile', async () => {
+    mitRouten({ [OHNE_MONAT]: json(200, MIT_UEBERFAELLIGER) });
+
+    renderSeite();
+
+    for (const stelle of [IN_ARBEIT, OFFEN, ABGERECHNET]) {
+      expect(
+        within(await kachel(stelle)).queryByTestId('kennzahlkachel-drittzeile'),
+      ).not.toBeInTheDocument();
+    }
+  });
+
+  it('zeigt „Fällig am" und kennzeichnet nur die ueberfaellige Zeile, in gelieferter Reihenfolge', async () => {
+    mitRouten({ [OHNE_MONAT]: json(200, MIT_UEBERFAELLIGER) });
+
+    renderSeite();
+
+    const tafel = await screen.findByRole('table', { name: 'Offene Rechnungen' });
+    const zeilen = within(tafel).getAllByRole('row').slice(1);
+    expect(zeilen.map((zeile) => zeile.textContent)).toEqual([
+      'R26-0009Adler AG01.09.202615.09.2026Überfällig1.000,00 €',
+      'R26-0007IT Bildungshaus02.10.202616.10.2026360,00 €',
+      'AR-1Adler AG05.08.20260,00 €',
+    ]);
+    expect(within(tafel).getAllByText('Überfällig')).toHaveLength(1);
   });
 });
 

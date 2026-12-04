@@ -30,6 +30,7 @@ import Karte from '../components/Karte';
 import Kennzahlkachel from '../components/Kennzahlkachel';
 import { useKopfPfad } from '../components/KopfPfad';
 import type { PfadVerweis } from '../components/KopfPfad';
+import RechnungszustandChip from '../components/RechnungszustandChip';
 import Tafel, { type TafelSpalte } from '../components/Tafel';
 import WeicheTaste from '../components/WeicheTaste';
 import Wiedervorlagenkarte from '../components/Wiedervorlagenkarte';
@@ -167,6 +168,7 @@ const SPALTEN_OFFENE_RECHNUNGEN: readonly TafelSpalte[] = [
   'Rechnung',
   'Firma',
   'Datum',
+  'Fällig am',
   { beschriftung: 'Netto', zahl: true },
 ];
 const SPALTEN_ABGERECHNET: readonly TafelSpalte[] = [
@@ -365,6 +367,7 @@ function Kacheln({ geschaeft }: { readonly geschaeft: Startseitenstand }) {
         beschriftung={TITEL_OFFENE_RECHNUNGEN}
         zahl={euro(geschaeft.offeneRechnungen.nettoInCent)}
         zweitzeile={rechnungenWort(geschaeft.offeneRechnungen.anzahl)}
+        drittzeile={`davon überfällig: ${euro(geschaeft.offeneRechnungen.ueberfaelligNettoInCent)}`}
       />
       <Kennzahlkachel
         toenung="salbei"
@@ -470,7 +473,13 @@ function Rechnungsweg({ zeile }: { readonly zeile: OffeneRechnungszeile }) {
   );
 }
 
-/** Eine Zeile der offenen Rechnungen: Nummer als Weg, Firma, Datum, Netto (Issue #285). */
+/**
+ * Eine Zeile der offenen Rechnungen: Nummer als Weg, Firma, Datum, Fälligkeit, Netto (Issue #285).
+ *
+ * „Fällig am" bleibt bei einer nachgetragenen Rechnung leer; eine ueberfaellige Zeile traegt dort
+ * neben dem Datum das Kennzeichen „Überfällig" (Issue #596; #507 Kriterien 9, 10). Ob sie
+ * ueberfaellig ist und in welcher Reihenfolge sie steht, sagt der Server (Plan #587, E12).
+ */
 function OffeneRechnungZeile({ zeile }: { readonly zeile: OffeneRechnungszeile }) {
   return (
     <Box component="tr">
@@ -484,6 +493,18 @@ function OffeneRechnungZeile({ zeile }: { readonly zeile: OffeneRechnungszeile }
         sx={{ whiteSpace: 'nowrap' }}
       >
         {tagWort(zeile.rechnungDatum)}
+      </Box>
+      <Box component="td" sx={{ whiteSpace: 'nowrap' }}>
+        {zeile.faelligAm === null ? null : (
+          <Box component="span" className={ZAHLEN_KLASSE}>
+            {tagWort(zeile.faelligAm)}
+          </Box>
+        )}
+        {zeile.ueberfaellig ? (
+          <Box component="span" sx={{ ml: 1 }}>
+            <RechnungszustandChip zustand="GESTELLT" ueberfaellig />
+          </Box>
+        ) : null}
       </Box>
       <Box
         component="td"
