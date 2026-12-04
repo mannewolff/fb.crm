@@ -338,7 +338,8 @@ class RechnungStornierenUseCaseTest {
         neu.stornoZuId(),
         neu.stornoGrund(),
         neu.steuerbefreiung(),
-        neu.steuerhinweis());
+        neu.steuerhinweis(),
+        null);
   }
 
   /** Der Weg mit E-Rechnung, ohne Angebotssprung. */
@@ -369,7 +370,7 @@ class RechnungStornierenUseCaseTest {
     // markiert, sie steht auf Stand 1.
     ursprungLiegt(
         Rechnungsdoppel.aufStand(
-            ursprung().mitZustand(Rechnungszustand.BEZAHLT, ANNAS_AENDERUNG),
+            ursprung().mitZustand(Rechnungszustand.BEZAHLT, null, ANNAS_AENDERUNG),
             1L,
             ANNA,
             ANNAS_AENDERUNG));
@@ -419,7 +420,7 @@ class RechnungStornierenUseCaseTest {
               Rechnungsdoppel.EMPFAENGER_KOPIE,
               Rechnungsdoppel.ABSENDER_KOPIE,
               JETZT);
-      default -> ursprung().mitZustand(zustand, JETZT);
+      default -> ursprung().mitZustand(zustand, null, JETZT);
     };
   }
 

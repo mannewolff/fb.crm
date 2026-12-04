@@ -1,5 +1,8 @@
 package org.mwolff.fbcrm.rechnung.domain;
 
+import java.time.LocalDate;
+import org.jspecify.annotations.Nullable;
+
 /**
  * Wie weit eine Rechnung gediehen ist und wie die Forderung ausging (Plan #169, E3; Issue #253;
  * Plan #514, E2).
@@ -25,8 +28,10 @@ package org.mwolff.fbcrm.rechnung.domain;
  * Plan #514, E3): Die stornierte Rechnung und die Stornorechnung zaehlen im Umsatz, aber ihre
  * Positionen sind am Angebot wieder offen.
  *
- * <p>Ein Zahlungsdatum oder ein gezahlter Betrag steht nicht dabei: Der Zahlungseingang liegt laut
- * CLAUDE.md ausserhalb des Umfangs.
+ * <p>Ein gezahlter Betrag steht nicht dabei: Bezahlt heisst vollstaendig bezahlt, Teilzahlungen
+ * gehoeren nicht zum Umfang (#507). Das Zahlungsdatum traegt das Aggregat; welches Ziel eines haben
+ * darf, sagt {@link #zahlungsdatum(Rechnungszustand, LocalDate)} fuer beide Aggregate gleich (Plan
+ * #587, E7).
  *
  * <p>Die Werte gehen als Text in die Datenbank; der CHECK {@code rechnung_zustand} in {@code
  * V41__rechnung_storno.sql} nennt dieselben sechs.
@@ -139,6 +144,32 @@ public enum Rechnungszustand {
   public static boolean ausgangswechselErlaubt(
       final Rechnungszustand von, final Rechnungszustand nach) {
     return vorAusgang(von) && vorAusgang(nach) && (von == GESTELLT) != (nach == GESTELLT);
+  }
+
+  /**
+   * Das Zahlungsdatum, das ein Ausgangswechsel nach {@code ziel} hinterlaesst (Plan #587, E7).
+   *
+   * <p>Mit {@code BEZAHLT} das uebergebene Datum, mit jedem anderen Ziel keines — „Zurueck auf
+   * gestellt" entfernt es (#507, Kriterium 14). Die Rechnung und die nachgetragene Rechnung fragen
+   * dieselbe Regel, wie bei der Kante. Ein Datum mit einem anderen Ziel wird nicht still verworfen:
+   * Es ist ein Programmierfehler, den der Anwendungsfall vorher als Rueckfrage abweisen muss.
+   *
+   * @param ziel der neue Zustand
+   * @param datum der Tag der Zahlung, oder {@code null}
+   * @return das Datum bei {@code BEZAHLT}, sonst {@code null}
+   * @throws IllegalArgumentException wenn ein Datum mit einem anderen Ziel als {@code BEZAHLT}
+   *     kommt
+   */
+  public static @Nullable LocalDate zahlungsdatum(
+      final Rechnungszustand ziel, final @Nullable LocalDate datum) {
+    if (ziel == BEZAHLT) {
+      return datum;
+    }
+    if (datum != null) {
+      throw new IllegalArgumentException(
+          "Ein Zahlungsdatum gibt es nur bei BEZAHLT, nicht bei " + ziel);
+    }
+    return null;
   }
 
   /* GESTELLT und die beiden Ausgaenge — die drei Zustaende, zwischen denen der Ausgang wechselt. */

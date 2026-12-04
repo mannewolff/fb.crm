@@ -88,6 +88,19 @@ class JpaNachgetrageneRechnungRepositoryTest {
   }
 
   @Test
+  void findById_givenAPaymentDate_thenReadsItBack() {
+    // Given — Plan #587, E2.
+    final NachgetrageneRechnung bezahlt =
+        RECHNUNG
+            .mitZustand(Rechnungszustand.GESTELLT, null, GEAENDERT)
+            .mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 3, 1), GEAENDERT);
+    when(zeilen.findById(ID)).thenReturn(Optional.of(NachgetrageneRechnungEntity.aus(bezahlt)));
+
+    // When / Then
+    assertThat(repository.findById(ID)).contains(bezahlt);
+  }
+
+  @Test
   void findAlle_thenTranslatesEveryLivingRow() {
     // Given — die Liste fragt allein die Zeilen ohne Kennzeichen.
     when(zeilen.findLebende()).thenReturn(List.of(NachgetrageneRechnungEntity.aus(RECHNUNG)));

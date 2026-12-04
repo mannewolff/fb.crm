@@ -106,7 +106,7 @@ class RechnungZustandSetzenUseCaseTest {
   void setze_aBezahlteRechnungBackToGestellt_thenWritten() {
     // Given
     when(rechnungen.findById(RECHNUNG))
-        .thenReturn(Optional.of(gestellt().mitZustand(Rechnungszustand.BEZAHLT, JETZT)));
+        .thenReturn(Optional.of(gestellt().mitZustand(Rechnungszustand.BEZAHLT, null, JETZT)));
     when(rechnungen.save(any())).thenAnswer(aufruf -> aufruf.getArgument(0));
 
     // When
@@ -154,7 +154,7 @@ class RechnungZustandSetzenUseCaseTest {
         .thenReturn(
             Optional.of(
                 Rechnungsdoppel.aufStand(
-                    gestellt().mitZustand(Rechnungszustand.BEZAHLT, ANNAS_WECHSEL),
+                    gestellt().mitZustand(Rechnungszustand.BEZAHLT, null, ANNAS_WECHSEL),
                     1L,
                     ANNA,
                     ANNAS_WECHSEL)));

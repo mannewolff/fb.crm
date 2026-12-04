@@ -89,4 +89,23 @@ class NachgetrageneRechnungEntityTest {
     // When / Then
     assertThat(NachgetrageneRechnungEntity.aus(rechnung(null)).getPdfSchluessel()).isNull();
   }
+
+  @Test
+  void aus_givenAPaymentDate_thenCarriesIt() {
+    // Given — Plan #587, E2.
+    final LocalDate zahlung = LocalDate.of(2026, 3, 1);
+    final NachgetrageneRechnung bezahlt =
+        rechnung(null)
+            .mitZustand(Rechnungszustand.GESTELLT, null, GEAENDERT)
+            .mitZustand(Rechnungszustand.BEZAHLT, zahlung, GEAENDERT);
+
+    // When / Then
+    assertThat(NachgetrageneRechnungEntity.aus(bezahlt).getBezahltAm()).isEqualTo(zahlung);
+  }
+
+  @Test
+  void aus_givenNoPaymentDate_thenTheColumnStaysEmpty() {
+    // When / Then — bezahlte Altbestaende (#507, Kriterium 15).
+    assertThat(NachgetrageneRechnungEntity.aus(rechnung(null)).getBezahltAm()).isNull();
+  }
 }

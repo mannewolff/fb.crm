@@ -52,6 +52,6 @@ public class NachtragZustandSetzenUseCase {
     final NachgetrageneRechnung rechnung =
         nachgetragene.findById(id).orElseThrow(NachtragNichtGefunden::new);
     Nachtragsvergleich.pruefe(rechnung, version, konto);
-    return nachgetragene.save(rechnung.mitZustand(ziel, clock.instant()).durch(konto));
+    return nachgetragene.save(rechnung.mitZustand(ziel, null, clock.instant()).durch(konto));
   }
 }

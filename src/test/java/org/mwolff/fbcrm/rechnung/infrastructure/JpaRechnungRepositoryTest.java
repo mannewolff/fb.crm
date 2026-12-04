@@ -617,7 +617,8 @@ class JpaRechnungRepositoryTest {
         neu.stornoZuId(),
         neu.stornoGrund(),
         neu.steuerbefreiung(),
-        neu.steuerhinweis());
+        neu.steuerhinweis(),
+        null);
   }
 
   @Test
@@ -661,6 +662,36 @@ class JpaRechnungRepositoryTest {
               assertThat(rechnung.stornoGrund()).isEqualTo("Falscher Kunde");
               assertThat(rechnung.stornoZuId()).isNull();
             });
+  }
+
+  @Test
+  void rechnungszeile_givenABezahlteRechnungWithADate_thenCarriesThePaymentDate() {
+    // Given — Plan #587, E2.
+    final LocalDate zahlung = LocalDate.of(2026, 10, 12);
+
+    // When
+    final RechnungEntity zeile =
+        RechnungEntity.aus(
+            gestellt(List.of(BERATUNG)).mitZustand(Rechnungszustand.BEZAHLT, zahlung, GEAENDERT));
+
+    // Then
+    assertThat(zeile.getBezahltAm()).isEqualTo(zahlung);
+  }
+
+  @Test
+  void findById_givenABezahlteRowWithADate_thenReadsThePaymentDateBack() {
+    // Given
+    final LocalDate zahlung = LocalDate.of(2026, 10, 12);
+    when(rechnungen.findById(RECHNUNG_ID))
+        .thenReturn(
+            Optional.of(
+                RechnungEntity.aus(
+                    gestellt(List.of()).mitZustand(Rechnungszustand.BEZAHLT, zahlung, GEAENDERT))));
+    when(positionen.findByRechnung(RECHNUNG_ID)).thenReturn(List.of());
+
+    // When / Then
+    assertThat(repository.findById(RECHNUNG_ID))
+        .hasValueSatisfying(rechnung -> assertThat(rechnung.bezahltAm()).isEqualTo(zahlung));
   }
 
   @Test

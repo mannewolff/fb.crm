@@ -17,7 +17,7 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 
 /**
  * Die Zeile der Tabelle {@code rechnung_nachgetragen} nach {@code V22__rechnung_nachgetragen.sql},
- * {@code V33__version.sql} und {@code V34__geloescht.sql}.
+ * {@code V33__version.sql}, {@code V34__geloescht.sql} und {@code V48__zahlungsdatum.sql}.
  *
  * <p>Die Firma steht als blosse Kennung und nicht als Beziehung, aus demselben Grund wie das
  * Angebot an {@link RechnungEntity}: Firma und Rechnung sind eigene Wurzeln, und eine Beziehung
@@ -56,6 +56,9 @@ class NachgetrageneRechnungEntity extends LoeschbareZeile {
   @Column(name = "pdf_schluessel", length = 300)
   private @Nullable String pdfSchluessel;
 
+  @Column(name = "bezahlt_am")
+  private @Nullable LocalDate bezahltAm;
+
   /*
    * JPA verlangt einen parameterlosen Konstruktor und fuellt die Felder danach selbst; NullAway
    * sieht diesen Weg nicht und meldete sonst nicht initialisierte Felder. PMD schweigt zum fehlenden
@@ -93,6 +96,7 @@ class NachgetrageneRechnungEntity extends LoeschbareZeile {
     this.brutto = rechnung.brutto();
     this.zustand = rechnung.zustand();
     this.pdfSchluessel = rechnung.pdfSchluessel();
+    this.bezahltAm = rechnung.bezahltAm();
   }
 
   @Nullable Long getId() {
@@ -125,5 +129,9 @@ class NachgetrageneRechnungEntity extends LoeschbareZeile {
 
   @Nullable String getPdfSchluessel() {
     return pdfSchluessel;
+  }
+
+  @Nullable LocalDate getBezahltAm() {
+    return bezahltAm;
   }
 }

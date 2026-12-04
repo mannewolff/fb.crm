@@ -13,8 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>Wenige Zeilen Ablauf und keine fachliche Entscheidung: Gelesen, Stand verglichen, umgestellt,
  * geschrieben. <b>Welcher Uebergang zulaessig ist, entscheidet die Domaene</b> ({@link
- * Rechnung#mitZustand(Rechnungszustand, java.time.Instant)}) — hier stuende die Regel ein zweites
- * Mal, und ein Weg an ihr vorbei waere der Weg ueber einen anderen Anwendungsfall.
+ * Rechnung#mitZustand(Rechnungszustand, java.time.LocalDate, java.time.Instant)}) — hier stuende
+ * die Regel ein zweites Mal, und ein Weg an ihr vorbei waere der Weg ueber einen anderen
+ * Anwendungsfall.
  *
  * <p><b>Zuerst der Stand</b> (#411, Kriterien 4 und 5; Plan #415, E1, E14). Auch „bezahlt" und
  * „abgeschrieben" sind Zustandswechsel und darum geschuetzt: Wer auf einem alten Stand umstellt,
@@ -55,6 +56,6 @@ public class RechnungZustandSetzenUseCase {
     final Rechnung rechnung =
         rechnungen.findById(rechnungId).orElseThrow(RechnungNichtGefunden::new);
     Rechnungsvergleich.pruefe(rechnung, version, konto);
-    return rechnungen.save(rechnung.mitZustand(ziel, clock.instant()).durch(konto));
+    return rechnungen.save(rechnung.mitZustand(ziel, null, clock.instant()).durch(konto));
   }
 }

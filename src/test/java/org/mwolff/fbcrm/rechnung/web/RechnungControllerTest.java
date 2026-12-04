@@ -1422,7 +1422,8 @@ class RechnungControllerTest {
             g.stornoZuId(),
             g.stornoGrund(),
             g.steuerbefreiung(),
-            "Hinweis in der Fassung beim Stellen");
+            "Hinweis in der Fassung beim Stellen",
+            null);
     when(lesen.lese(Webdoppel.RECHNUNG)).thenReturn(Webdoppel.ansicht(festgeschrieben, "0"));
 
     // When / Then
