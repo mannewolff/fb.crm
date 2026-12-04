@@ -716,8 +716,10 @@ Nummernkreis und wird damit festgeschrieben. Dazu gehört ein Rechnungsdokument 
 **Einstieg:** An ihrem Angebot: In der Ansicht des Angebots „Rechnung schreiben" wählen. Die Taste
 steht, sobald das Angebot „Bestellt" ist und noch etwas offen hat. Alle Rechnungen zeigt die
 Übersicht in der Schiene unter „Geschäft" und „Rechnungen", mit „Nummer", „Firma",
-„Rechnungsdatum", „Betrag", „Zustand" und „Dokument". Dort führt „Neue Rechnung" ebenfalls zum
-Entwurf: Sie zeigt die abrechenbaren Angebote zur Wahl.
+„Rechnungsdatum", „Fällig am", „Bezahlt am", „Betrag", „Zustand" und „Dokument". Über der Liste
+wählt man zwischen „Alle" (vorgewählt) oder „Überfällig"; siehe „Fälligkeit, überfällige Rechnungen
+und Zahlungsdatum". Dort führt „Neue Rechnung" ebenfalls zum Entwurf: Sie zeigt die abrechenbaren
+Angebote zur Wahl.
 
 ### Entwurf anlegen
 
@@ -896,6 +898,30 @@ neu abrechnen. Das Storno lässt sich nicht zurücknehmen; „Als bezahlt markie
 Fehlt für die Stornorechnung eine eigene Angabe, nennt fb.crm sie in der Rückfrage unter „Für das
 Stornieren fehlen noch Angaben:", und die Rechnung bleibt „Gestellt". Trägt schon eine andere
 Rechnung die nächste Nummer, sagt die Meldung das wie beim Stellen.
+
+### Fälligkeit, überfällige Rechnungen und Zahlungsdatum
+
+Jede von fb.crm gestellte Rechnung hat eine Fälligkeit: das Rechnungsdatum plus das beim Stellen
+festgeschriebene Zahlungsziel in Tagen. Sie passt zur Frist auf dem Rechnungsdokument; bei einem
+Zahlungsziel von 0 Tagen ist sie das Rechnungsdatum selbst. Die Übersicht „Rechnungen" zeigt sie in
+der Spalte „Fällig am", auch an bezahlten und abgeschriebenen Rechnungen. Bei einem Entwurf, einer
+Stornorechnung und einer nachgetragenen Rechnung bleibt die Spalte leer: Eine nachgetragene Rechnung
+hat keine Fälligkeit und ist nie überfällig.
+
+Überfällig ist eine Rechnung im Zustand „Gestellt", deren Fälligkeit vor heute liegt. Am
+Fälligkeitstag selbst ist sie noch nicht überfällig. „Heute" ist der Kalendertag nach deutscher
+Zeit, für alle Personen gleich, gleich wo sie sitzen; jede Ansicht zeigt den Stand beim Öffnen. Eine
+bezahlte oder abgeschriebene Rechnung und ein Entwurf sind nie überfällig. In der Spalte „Zustand"
+trägt eine überfällige Rechnung statt „Gestellt" das Kennzeichen „Überfällig" in Rosé mit eigenem
+Symbol, einer Uhr mit Ausrufezeichen.
+
+Über der Übersicht steht die Wahl „Alle" oder „Überfällig". „Überfällig" zeigt nur die überfälligen
+Rechnungen; gibt es keine, steht dort „Keine Rechnung ist überfällig.". Die Wahl steht in der
+Adresse der Seite und bleibt beim Neuladen und beim Weitergeben des Verweises erhalten.
+
+Die Spalte „Bezahlt am" zeigt das Zahlungsdatum einer bezahlten Rechnung. Ohne Zahlungsdatum bleibt
+sie leer, auch bei Rechnungen, die schon vor der Einführung des Zahlungsdatums als bezahlt markiert
+waren.
 
 ### Eine gestellte Rechnung ändert sich nicht mehr
 
