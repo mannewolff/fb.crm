@@ -11,8 +11,6 @@ import java.io.InputStream;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -26,7 +24,6 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicReference;
 import org.apache.pdfbox.Loader;
 import org.apache.pdfbox.pdmodel.PDDocument;
 import org.apache.pdfbox.text.PDFTextStripper;
@@ -45,6 +42,7 @@ import org.mwolff.fbcrm.angebot.web.AngebotAnlagenResponse;
 import org.mwolff.fbcrm.angebot.web.AngebotResponse;
 import org.mwolff.fbcrm.auth.Anmeldung;
 import org.mwolff.fbcrm.auth.domain.SecretHasher;
+import org.mwolff.fbcrm.common.StellbareUhr;
 import org.mwolff.fbcrm.firma.web.AnsprechpartnerResponse;
 import org.mwolff.fbcrm.rechnung.application.AngebotAusserhalbDesUmfangs;
 import org.mwolff.fbcrm.rechnung.application.AngebotOhnePosition;
@@ -72,10 +70,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
  * vor dem Weg. Die Reihenfolge der Abweisungen im Einzelnen steht in {@code
  * AngebotsdokumentUseCaseTest}.
  *
- * <p><b>Die Uhr ist stellbar</b> ({@link TestBean}): Nach dem Anmelden steht sie auf einem festen
- * Zeitpunkt in 2026, damit die Nummer ihr Jahr unabhaengig vom Tag des Laufs traegt. <b>Der
- * Anlagenspeicher ist ein Spion</b> ({@link MockitoSpyBean}): Er legt echt in MinIO ab, ausser ein
- * Fall laesst ihn beim Schreiben werfen (Entscheidung im Paket #583).
+ * <p><b>Die Uhr ist stellbar</b> ({@link StellbareUhr} ueber {@link TestBean}): Nach dem Anmelden
+ * steht sie auf einem festen Zeitpunkt in 2026, damit die Nummer ihr Jahr unabhaengig vom Tag des
+ * Laufs traegt. <b>Der Anlagenspeicher ist ein Spion</b> ({@link MockitoSpyBean}): Er legt echt in
+ * MinIO ab, ausser ein Fall laesst ihn beim Schreiben werfen (Entscheidung im Paket #583).
  */
 class AngebotsdokumentIT extends AbstractIntegrationTest {
 
@@ -92,7 +90,7 @@ class AngebotsdokumentIT extends AbstractIntegrationTest {
   private static final Duration GEDULD = Duration.ofSeconds(60);
 
   /** Die Uhr der Anwendung in diesem Kontext; ersetzt die Bean {@code clock} aus TimeConfig. */
-  @TestBean(name = "clock", methodName = "stellbareUhr")
+  @TestBean(name = "clock", methodName = "org.mwolff.fbcrm.common.StellbareUhr#stellbareUhr")
   private Clock uhr;
 
   @MockitoSpyBean private AnlageSpeicher speicher;
@@ -734,57 +732,6 @@ class AngebotsdokumentIT extends AbstractIntegrationTest {
   }
 
   // ---------------------------------------------------------------- Uhr
-
-  /** Die Fabrik der Bean {@code clock} fuer diesen Kontext (siehe {@link TestBean}). */
-  static Clock stellbareUhr() {
-    return new StellbareUhr();
-  }
-
-  /**
-   * Eine Uhr, die wie die Uhr der Anwendung laeuft, bis sie auf einen festen Zeitpunkt gestellt
-   * wird — wie in {@code FirmaVerlaufIT}. Die Anfragen laufen in den Threads des Servers, darum
-   * steht der Zeitpunkt in einer {@link AtomicReference}.
-   */
-  static final class StellbareUhr extends Clock {
-
-    private static final Clock LAUFEND = Clock.tick(Clock.systemUTC(), Duration.ofNanos(1_000));
-
-    private final ZoneId zone;
-    private final AtomicReference<@Nullable Instant> fest;
-
-    StellbareUhr() {
-      this(ZoneOffset.UTC, new AtomicReference<>());
-    }
-
-    private StellbareUhr(final ZoneId zone, final AtomicReference<@Nullable Instant> fest) {
-      this.zone = zone;
-      this.fest = fest;
-    }
-
-    void stelleAuf(final Instant zeitpunkt) {
-      fest.set(zeitpunkt);
-    }
-
-    void laufeWeiter() {
-      fest.set(null);
-    }
-
-    @Override
-    public ZoneId getZone() {
-      return zone;
-    }
-
-    @Override
-    public Clock withZone(final ZoneId andere) {
-      return new StellbareUhr(andere, fest);
-    }
-
-    @Override
-    public Instant instant() {
-      final @Nullable Instant angehalten = fest.get();
-      return angehalten == null ? LAUFEND.instant() : angehalten;
-    }
-  }
 
   // ---------------------------------------------------------------- Helfer
 
