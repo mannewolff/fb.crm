@@ -361,7 +361,7 @@ public final class Briefbogenlayout {
    */
   private int lauftext(final String text, final Schrift schrift, final int erste) {
     return tabelle.textzeilen(
-        tabelle.zeilenImSatzspiegel(text, GROESSE_TEXT),
+        tabelle.zeilenImSatzspiegel(text, schrift, GROESSE_TEXT),
         erste,
         ZEILE,
         (zeile, hoehe) ->

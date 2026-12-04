@@ -467,15 +467,13 @@ class PositionstabelleTest {
     // When
     tabelle.setze(ohneMehrwertsteuer(positionen(1), grund.hinweis(), null), OBEN);
 
-    // Then — eine Zeile, rechtsbuendig unter dem Betrag, und nach der Schaetzung des Umbruchs
-    // breit genug zwischen den beiden Innenabstaenden der Tabelle.
+    // Then — eine Zeile, rechtsbuendig unter dem Betrag, und gemessen mit der Schrift, die der
+    // Drucker einbettet, schmal genug fuer den Platz zwischen den beiden Innenabstaenden.
     final Druckelement.Text hinweis = text(grund.hinweis());
     assertThat(hinweis.x()).isEqualTo(SCHMALSTER.rechts() - 4);
     assertThat(hinweis.ausrichtung()).isEqualTo(Ausrichtung.RECHTS);
-    assertThat(
-            Zeilenumbruch.umbrochen(
-                grund.hinweis(), hinweis.x() - (SCHMALSTER.links() + 4), hinweis.groesse()))
-        .containsExactly(grund.hinweis());
+    assertThat(Druckbreite.punkte(hinweis))
+        .isLessThanOrEqualTo(hinweis.x() - (SCHMALSTER.links() + 4));
   }
 
   @Test
@@ -751,7 +749,7 @@ class PositionstabelleTest {
 
     // When
     final List<String> zeilen =
-        tabelle.zeilenImSatzspiegel("Erster Absatz.\n\nZweiter Absatz.", 11);
+        tabelle.zeilenImSatzspiegel("Erster Absatz.\n\nZweiter Absatz.", Schrift.NORMAL, 11);
 
     // Then
     assertThat(zeilen).containsExactly("Erster Absatz.", "", "Zweiter Absatz.");
@@ -763,7 +761,8 @@ class PositionstabelleTest {
     final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
 
     // When
-    final List<String> zeilen = tabelle.zeilenImSatzspiegel("Eins\r\nZwei\tDrei\u0085Vier\n", 11);
+    final List<String> zeilen =
+        tabelle.zeilenImSatzspiegel("Eins\r\nZwei\tDrei\u0085Vier\n", Schrift.NORMAL, 11);
 
     // Then — ein Zeilenende am Schluss setzt keine leere Zeile mehr.
     assertThat(zeilen).containsExactly("Eins", "Zwei Drei", "Vier");
@@ -772,19 +771,23 @@ class PositionstabelleTest {
 
   @ParameterizedTest
   @CsvSource({
-    // die Breite der Tabelle 432; in Groesse 11 fasst sie 71 Zeichen, in Groesse 10 deren 78
-    "11, 71, 1",
-    "11, 72, 2",
-    "10, 78, 1",
-    "10, 79, 2",
+    // die Breite der Tabelle 432; ein „x“ ist normal 500, fett 556 Tausendstel der Schriftgroesse
+    // breit (Issue #623): In Groesse 11 fasst sie 78 normale oder 70 fette, in Groesse 10 fasst
+    // sie 86 normale.
+    "NORMAL, 11, 78, 1",
+    "NORMAL, 11, 79, 2",
+    "NORMAL, 10, 86, 1",
+    "NORMAL, 10, 87, 2",
+    "FETT, 11, 70, 1",
+    "FETT, 11, 71, 2",
   })
   void zeilenImSatzspiegel_givenEinWortDieserLaenge_thenSoVieleZeilen(
-      final int groesse, final int laenge, final int anzahl) {
+      final Schrift schrift, final int groesse, final int laenge, final int anzahl) {
     // Given
     final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
 
     // When
-    final List<String> zeilen = tabelle.zeilenImSatzspiegel("x".repeat(laenge), groesse);
+    final List<String> zeilen = tabelle.zeilenImSatzspiegel("x".repeat(laenge), schrift, groesse);
 
     // Then
     assertThat(zeilen).hasSize(anzahl);
@@ -792,13 +795,14 @@ class PositionstabelleTest {
 
   @Test
   void zeilenImSatzspiegel_givenMehrereWorte_thenBrichtErAnDerWortgrenzeUm() {
-    // Given — 70 Zeichen und ein Wort mit zwei: zusammen 73, eins zu viel fuer die Zeile.
+    // Given — 76 Zeichen und ein Wort mit zwei: zusammen knapp zu breit fuer die Zeile.
     final Positionstabelle tabelle = mitRueckruf(KUPFERWOLKE);
 
     // When
-    final List<String> zeilen = tabelle.zeilenImSatzspiegel("y".repeat(70) + " zz", 11);
+    final List<String> zeilen =
+        tabelle.zeilenImSatzspiegel("y".repeat(76) + " zz", Schrift.NORMAL, 11);
 
     // Then
-    assertThat(zeilen).containsExactly("y".repeat(70), "zz");
+    assertThat(zeilen).containsExactly("y".repeat(76), "zz");
   }
 }

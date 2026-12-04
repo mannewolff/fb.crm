@@ -26,12 +26,14 @@ import org.mwolff.fbcrm.rechnung.application.RechnungDruckdaten.Druckposition;
  * eigene USt-IdNr. Was die letzte Position fuer den Block zuruecklegt, richtet sich nach der Zahl
  * dieser Zeilen, damit er mit ihr auf einer Seite bleibt.
  *
- * <p><b>Der Umbruch in der Spalte wird geschaetzt</b>, nach der Regel des {@link Zeilenumbruch}s.
+ * <p><b>Der Umbruch in der Spalte misst die Zeichen</b>, nach der Regel des {@link Zeilenumbruch}s:
+ * mit den Breiten, die der Drucker in der Schrift der Tabelle setzt (Issue #623).
  *
  * <p><b>Textzeilen vor der Tabelle</b> (Plan #578, E8): Titel und Beschreibung eines Angebots
- * brechen nach derselben Schaetzung auf die Breite des Satzspiegels um und duerfen ueber die Seite
- * hinauslaufen. Darum setzt auch sie die Tabelle, die die laufende Seite fuehrt; die Tabelle
- * beginnt danach unter ihnen, und mit ihrer Kopfzeile reisst sie die erste Position nicht ab.
+ * brechen nach derselben Messung, in ihrem eigenen Schnitt, auf die Breite des Satzspiegels um und
+ * duerfen ueber die Seite hinauslaufen. Darum setzt auch sie die Tabelle, die die laufende Seite
+ * fuehrt; die Tabelle beginnt danach unter ihnen, und mit ihrer Kopfzeile reisst sie die erste
+ * Position nicht ab.
  */
 /*
  * PMD.TooManyMethods: Die Tabelle ist eine Folge benannter Satzschritte — Kopfzeile, Position,
@@ -235,11 +237,13 @@ final class Positionstabelle {
    * #578, E8), nach der Regel des {@link Zeilenumbruch}s.
    *
    * @param text der Text, etwa Titel oder Beschreibung eines Angebots
+   * @param schrift der Schnitt, in dem er gesetzt wird
    * @param groesse die Schriftgroesse, in der er gesetzt wird
    * @return die Zeilen in ihrer Reihenfolge
    */
-  List<String> zeilenImSatzspiegel(final String text, final int groesse) {
-    return Zeilenumbruch.inAbsaetzen(text, spiegel().rechts() - spiegel().links(), groesse);
+  List<String> zeilenImSatzspiegel(final String text, final Schrift schrift, final int groesse) {
+    return Zeilenumbruch.inAbsaetzen(
+        text, spiegel().rechts() - spiegel().links(), schrift, groesse);
   }
 
   /**
@@ -432,6 +436,6 @@ final class Positionstabelle {
   /** Bricht den Text auf die Breite der Spalte „Position" im genannten Satzspiegel um. */
   private static List<String> umbrochen(final String text, final Satzspiegel spiegel) {
     return Zeilenumbruch.umbrochen(
-        text, spiegel.positionsbreite() - 2 * INNENABSTAND, GROESSE_TABELLE);
+        text, spiegel.positionsbreite() - 2 * INNENABSTAND, Schrift.NORMAL, GROESSE_TABELLE);
   }
 }

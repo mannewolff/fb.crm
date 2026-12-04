@@ -5,21 +5,15 @@ import java.util.List;
 import java.util.regex.Pattern;
 
 /**
- * Der geschaetzte Umbruch eines Textes auf eine Breite in Punkten (Plan #363, E7; Plan #578, E8).
+ * Der Umbruch eines Textes auf eine Breite in Punkten (Plan #363, E7; Plan #578, E8; Issue #623).
  *
- * <p>Wie breit ein Text wirklich ist, weiss nur der Drucker — er hat die Schrift. Der Satz rechnet
- * deshalb mit einer mittleren Zeichenbreite von {@value #ZEICHENBREITE_ZAEHLER}/{@value
- * #ZEICHENBREITE_NENNER} der Schriftgroesse und bricht lieber eine Silbe zu frueh um als eine zu
- * spaet. Nach dieser einen Schaetzung brechen die Spalte „Position" der {@link Positionstabelle}
- * und der Lauftext eines Angebots — Titel und Beschreibung — um.
+ * <p>Gemessen wird mit den {@link Zeichenbreiten} des Schnitts, in dem der Text gesetzt wird — mit
+ * den Breiten, die der Drucker auf das Blatt bringt. Eine Zeile reicht so nie ueber ihre Breite
+ * hinaus, auch nicht aus breiten Zeichen wie „W“ oder aus fetter Schrift, und schmale Zeichen
+ * verschenken keinen Platz. Nach dieser Messung brechen die Spalte „Position" der {@link
+ * Positionstabelle} und der Lauftext eines Angebots — Titel und Beschreibung — um.
  */
 final class Zeilenumbruch {
-
-  /** Zaehler der geschaetzten mittleren Zeichenbreite, gemessen an der Schriftgroesse. */
-  private static final int ZEICHENBREITE_ZAEHLER = 11;
-
-  /** Nenner der geschaetzten mittleren Zeichenbreite. */
-  private static final int ZEICHENBREITE_NENNER = 20;
 
   /** Die Wortgrenze, an der umbrochen wird. */
   private static final Pattern WORTGRENZE = Pattern.compile(" ");
@@ -40,52 +34,105 @@ final class Zeilenumbruch {
    *
    * @param text der Text mit seinen Zeilenenden
    * @param breite die Breite in Punkten
+   * @param schrift der Schnitt, in dem er gesetzt wird
    * @param groesse die Schriftgroesse, in der er gesetzt wird
    * @return die Zeilen in ihrer Reihenfolge
    */
-  static List<String> inAbsaetzen(final String text, final int breite, final int groesse) {
+  static List<String> inAbsaetzen(
+      final String text, final int breite, final Schrift schrift, final int groesse) {
     final List<String> zeilen = new ArrayList<>();
     for (final String absatz : ZEILENENDE.split(text.stripTrailing(), -1)) {
-      zeilen.addAll(umbrochen(STEUERZEICHEN.matcher(absatz).replaceAll(" "), breite, groesse));
+      zeilen.addAll(
+          umbrochen(STEUERZEICHEN.matcher(absatz).replaceAll(" "), breite, schrift, groesse));
     }
     return zeilen;
   }
 
   /**
    * Bricht einen Text ohne Zeilenenden an seinen Wortgrenzen um; ein Wort, das allein schon zu
-   * breit ist, wird hart getrennt.
+   * breit ist, wird hart getrennt, und zwar nie innerhalb eines Zeichens.
    *
    * @param text der Text
    * @param breite die Breite in Punkten
+   * @param schrift der Schnitt, in dem er gesetzt wird
    * @param groesse die Schriftgroesse, in der er gesetzt wird
    * @return die Zeilen in ihrer Reihenfolge, mindestens eine
    */
-  static List<String> umbrochen(final String text, final int breite, final int groesse) {
-    final int hoechstens = breite * ZEICHENBREITE_NENNER / (groesse * ZEICHENBREITE_ZAEHLER);
+  static List<String> umbrochen(
+      final String text, final int breite, final Schrift schrift, final int groesse) {
+    final Messung messung = new Messung(breite, schrift, groesse);
+    final long leerzeichen = messung.von(' ');
     final List<String> zeilen = new ArrayList<>();
     final StringBuilder zeile = new StringBuilder();
+    long belegt = 0;
     for (final String wort : WORTGRENZE.split(text, -1)) {
-      for (final String stueck : zerlegt(wort, hoechstens)) {
-        if (!zeile.isEmpty() && zeile.length() + 1 + stueck.length() > hoechstens) {
+      for (final String stueck : zerlegt(wort, messung)) {
+        final long stueckbreite = messung.von(stueck);
+        if (!zeile.isEmpty() && messung.ueberschritten(belegt + leerzeichen + stueckbreite)) {
           zeilen.add(zeile.toString());
           zeile.setLength(0);
+          belegt = 0;
         }
         if (!zeile.isEmpty()) {
           zeile.append(' ');
+          belegt += leerzeichen;
         }
         zeile.append(stueck);
+        belegt += stueckbreite;
       }
     }
     zeilen.add(zeile.toString());
     return zeilen;
   }
 
-  /** Ein Wort, das allein schon breiter ist als die Zeile, wird hart getrennt. */
-  private static List<String> zerlegt(final String wort, final int hoechstens) {
+  /**
+   * Ein Wort, das allein schon breiter ist als die Zeile, wird hart getrennt; jedes Stueck nimmt so
+   * viele Zeichen auf, wie in die Zeile passen, mindestens eines.
+   */
+  private static List<String> zerlegt(final String wort, final Messung messung) {
     final List<String> stuecke = new ArrayList<>();
-    for (int anfang = 0; anfang < wort.length(); anfang += hoechstens) {
-      stuecke.add(wort.substring(anfang, Math.min(anfang + hoechstens, wort.length())));
+    final StringBuilder stueck = new StringBuilder();
+    long belegt = 0;
+    for (final int zeichen : wort.codePoints().toArray()) {
+      final long zeichenbreite = messung.von(zeichen);
+      if (!stueck.isEmpty() && messung.ueberschritten(belegt + zeichenbreite)) {
+        stuecke.add(stueck.toString());
+        stueck.setLength(0);
+        belegt = 0;
+      }
+      stueck.appendCodePoint(zeichen);
+      belegt += zeichenbreite;
+    }
+    if (!stueck.isEmpty()) {
+      stuecke.add(stueck.toString());
     }
     return stuecke;
+  }
+
+  /**
+   * Misst in Schrifteinheiten mal Schriftgroesse; so bleibt jeder Vergleich mit der Breite eine
+   * Rechnung in ganzen Zahlen, ohne Rundung.
+   *
+   * @param grenze die Breite der Zeile in derselben Einheit
+   * @param schrift der Schnitt
+   * @param groesse die Schriftgroesse
+   */
+  private record Messung(long grenze, Schrift schrift, int groesse) {
+
+    Messung(final int breite, final Schrift schrift, final int groesse) {
+      this((long) breite * Zeichenbreiten.EINHEITEN_JE_GROESSE, schrift, groesse);
+    }
+
+    long von(final String text) {
+      return Zeichenbreiten.einheiten(text, schrift) * groesse;
+    }
+
+    long von(final int zeichen) {
+      return (long) Zeichenbreiten.einheiten(zeichen, schrift) * groesse;
+    }
+
+    boolean ueberschritten(final long breite) {
+      return breite > grenze;
+    }
   }
 }

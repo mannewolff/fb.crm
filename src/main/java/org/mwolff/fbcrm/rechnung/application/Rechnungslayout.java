@@ -357,7 +357,7 @@ public final class Rechnungslayout {
    */
   private int lauftext(final String text, final Schrift schrift, final int erste) {
     return tabelle.textzeilen(
-        tabelle.zeilenImSatzspiegel(text, GROESSE_TEXT),
+        tabelle.zeilenImSatzspiegel(text, schrift, GROESSE_TEXT),
         erste,
         ZEILE,
         (zeile, hoehe) -> links(hoehe, schrift, GROESSE_TEXT, DUNKEL, zeile));

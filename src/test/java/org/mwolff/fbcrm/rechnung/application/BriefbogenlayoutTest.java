@@ -919,19 +919,38 @@ class BriefbogenlayoutTest {
     final List<Druckelement> elemente =
         Briefbogenlayout.setze(angebotsdaten(null, LANGER_TITEL, null), bogen(VORGABE));
 
-    // Then — keine Zeile reicht ueber die Tabellenkante 503, geschaetzt nach der Regel der
-    // Positionstabelle; die Tabelle rueckt um die beiden weiteren Zeilen nach unten.
+    // Then — keine Zeile reicht ueber die Tabellenkante 503, gemessen mit der Schrift, die der
+    // Drucker einbettet; die Tabelle rueckt um die beiden weiteren Zeilen nach unten.
     final List<Druckelement.Text> titelzeilen =
         texte(elemente).stream().filter(gesetzt -> gesetzt.text().startsWith("Beratung")).toList();
     assertThat(titelzeilen).hasSize(3).allMatch(zeile -> zeile.schrift() == Schrift.FETT);
     assertThat(titelzeilen)
         .allSatisfy(
-            zeile ->
-                assertThat(zeile.x() + zeile.text().length() * 11 * 11 / 20)
-                    .isLessThanOrEqualTo(503));
+            zeile -> assertThat(zeile.x() + Druckbreite.punkte(zeile)).isLessThanOrEqualTo(503));
     assertThat(String.join(" ", titelzeilen.stream().map(Druckelement.Text::text).toList()))
         .isEqualTo(LANGER_TITEL);
     assertThat(text(elemente, "Anzahl").y()).isEqualTo(413 - 2 * 13);
+  }
+
+  @Test
+  void setze_givenEinenTitelAusBreitenZeichen_thenReichtKeineZeileUeberDieTabellenkante() {
+    // Given — der Fund aus Issue #623: 71 „W“ standen fett auf einer Zeile von rund 737 Punkten.
+    final String titel = "W".repeat(71);
+
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(angebotsdaten(null, titel, "W".repeat(71)), bogen(VORGABE));
+
+    // Then — Titel und Beschreibung, gemessen mit der Schrift, die der Drucker einbettet.
+    final List<Druckelement.Text> zeilen =
+        texte(elemente).stream().filter(gesetzt -> gesetzt.text().startsWith("W")).toList();
+    assertThat(zeilen).hasSize(4);
+    assertThat(zeilen)
+        .allSatisfy(
+            zeile -> assertThat(zeile.x() + Druckbreite.punkte(zeile)).isLessThanOrEqualTo(503));
+    assertThat(zeilen)
+        .extracting(Druckelement.Text::schrift)
+        .containsExactly(Schrift.FETT, Schrift.FETT, Schrift.NORMAL, Schrift.NORMAL);
   }
 
   @Test

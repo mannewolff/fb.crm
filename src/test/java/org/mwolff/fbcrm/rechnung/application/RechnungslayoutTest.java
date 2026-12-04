@@ -472,7 +472,9 @@ class RechnungslayoutTest {
     final List<Druckelement> elemente =
         Rechnungslayout.setze(daten(ABSENDER, EMPFAENGER, lang, "19", 10));
 
-    // Then — der Text steht in mehreren Zeilen, keine breiter als die Spalte, nichts geht verloren.
+    // Then — der Text steht in mehreren Zeilen, keine breiter als die Spalte zwischen ihren
+    // Innenabstaenden (235 - 2 * 4 Punkte), gemessen mit der Schrift, die der Drucker einbettet;
+    // nichts geht verloren.
     final List<String> zeilen =
         texte(elemente).stream()
             .filter(gesetzt -> gesetzt.groesse() == 10)
@@ -485,7 +487,10 @@ class RechnungslayoutTest {
             .toList();
     assertThat(zeilen)
         .hasSizeGreaterThan(3)
-        .allSatisfy(zeile -> assertThat(zeile.length()).isLessThanOrEqualTo(41));
+        .allSatisfy(
+            zeile ->
+                assertThat(Druckbreite.punkte(zeile, Schrift.NORMAL, 10))
+                    .isLessThanOrEqualTo(SPALTE_POSITION));
     assertThat(String.join("", zeilen).replace(" ", ""))
         .isEqualTo(lang.get(0).text().replace(" ", ""));
   }
@@ -655,10 +660,14 @@ class RechnungslayoutTest {
   }
 
   @Test
-  void setze_givenAPositionstextExactlyAsWideAsTheSpalte_thenItStaysOnOneZeile() {
-    // Given — die Spalte traegt 41 Zeichen. Genau 41 passen noch: Die Grenze gehoert zur Zeile.
-    final String randvoll = "A".repeat(20) + " " + "B".repeat(20);
-    assertThat(randvoll).hasSize(41);
+  void setze_givenAPositionstextAsWideAsTheSpalteTraegt_thenItStaysOnOneZeile() {
+    // Given — „A“ und „B“ sind in 10 Punkten je 6,67 Punkte breit, das Leerzeichen 2,78: So
+    // gefuellt ist die Spalte randvoll, ein Zeichen mehr passte nicht.
+    final String randvoll = "A".repeat(16) + " " + "B".repeat(17);
+    assertThat(Druckbreite.punkte(randvoll, Schrift.NORMAL, 10))
+        .isLessThanOrEqualTo(SPALTE_POSITION);
+    assertThat(Druckbreite.punkte(randvoll + "B", Schrift.NORMAL, 10))
+        .isGreaterThan(SPALTE_POSITION);
 
     // When
     final List<Druckelement> elemente =
@@ -678,8 +687,10 @@ class RechnungslayoutTest {
   void setze_givenAPositionstextOneZeichenTooWide_thenItBrichtNachDemErstenWortUm() {
     // Given — ein Zeichen mehr als die Spalte traegt. Das Leerzeichen zwischen den Woertern zaehlt
     // mit; ohne es waere auch dieser Text noch einzeilig.
-    final String zuBreit = "A".repeat(20) + " " + "B".repeat(21);
-    assertThat(zuBreit).hasSize(42);
+    final String zuBreit = "A".repeat(16) + " " + "B".repeat(18);
+    assertThat(Druckbreite.punkte(zuBreit, Schrift.NORMAL, 10)).isGreaterThan(SPALTE_POSITION);
+    assertThat(Druckbreite.punkte(zuBreit.replace(" ", ""), Schrift.NORMAL, 10))
+        .isLessThanOrEqualTo(SPALTE_POSITION);
 
     // When
     final List<Druckelement> elemente =
@@ -692,15 +703,17 @@ class RechnungslayoutTest {
                 10));
 
     // Then
-    assertThat(positionszeilen(elemente)).containsExactly("A".repeat(20), "B".repeat(21));
+    assertThat(positionszeilen(elemente)).containsExactly("A".repeat(16), "B".repeat(18));
   }
 
   @Test
-  void
-      setze_givenASingleWortExactlyAsWideAsTheSpalte_thenItIsNeitherSplitNorPrecededByALeerzeile() {
-    // Given — ein Wort von genau der Spaltenbreite. Es wird nicht hart getrennt, und vor ihm steht
-    // keine leere Zeile: Die erste Zeile faengt nicht mit einem Umbruch an.
-    final String randvoll = "C".repeat(41);
+  void setze_givenASingleWortAsWideAsTheSpalteTraegt_thenItIsNeitherSplitNorPrecededByALeerzeile() {
+    // Given — ein Wort, das die Spalte fuellt: „C“ ist in 10 Punkten 7,22 Punkte breit, ein
+    // weiteres passte nicht. Es wird nicht hart getrennt, und vor ihm steht keine leere Zeile: Die
+    // erste Zeile faengt nicht mit einem Umbruch an.
+    final String randvoll = "C".repeat(31);
+    assertThat(Druckbreite.punkte(randvoll + "C", Schrift.NORMAL, 10))
+        .isGreaterThan(SPALTE_POSITION);
 
     // When
     final List<Druckelement> elemente =
@@ -960,6 +973,9 @@ class RechnungslayoutTest {
   /** Ein Titel mit 200 Zeichen, der Hoechstlaenge am Angebot. */
   private static final String LANGER_TITEL = "Beratung ".repeat(22) + "KI";
 
+  /** Die Breite der Spalte „Position" zwischen ihren Innenabstaenden: 235 - 2 * 4 Punkte. */
+  private static final double SPALTE_POSITION = 227;
+
   /** Das Angebot AN-2026-0007 vom 02.11.2026 mit den Positionen der Vorlage. */
   private static RechnungDruckdaten angebotsdaten(
       final Belegempfaenger empfaenger,
@@ -993,10 +1009,6 @@ class RechnungslayoutTest {
   }
 
   /** Die geschaetzte Breite einer Zeile in Groesse 11, nach der Regel der Positionstabelle. */
-  private static int geschaetzteBreite(final Druckelement.Text zeile) {
-    return zeile.text().length() * 11 * 11 / 20;
-  }
-
   @Test
   void setze_givenAngebotskopfMitGueltigBis_thenNenntDasDokumentNummerUndBeideDaten() {
     // When
@@ -1086,9 +1098,30 @@ class RechnungslayoutTest {
         .allMatch(zeile -> zeile.schrift() == Schrift.FETT);
     assertThat(titelzeilen)
         .allSatisfy(
-            zeile -> assertThat(zeile.x() + geschaetzteBreite(zeile)).isLessThanOrEqualTo(503));
+            zeile -> assertThat(zeile.x() + Druckbreite.punkte(zeile)).isLessThanOrEqualTo(503));
     assertThat(String.join(" ", titelzeilen.stream().map(Druckelement.Text::text).toList()))
         .isEqualTo(LANGER_TITEL);
+  }
+
+  @Test
+  void setze_givenEinenTitelAusBreitenZeichen_thenReichtKeineZeileUeberDieTabellenkante() {
+    // Given — der Fund aus Issue #623: 71 „W“ standen fett auf einer Zeile von rund 737 Punkten.
+    final String titel = "W".repeat(71);
+
+    // When
+    final List<Druckelement> elemente =
+        Rechnungslayout.setze(angebotsdaten(null, titel, "W".repeat(71)));
+
+    // Then — Titel und Beschreibung, gemessen mit der Schrift, die der Drucker einbettet.
+    final List<Druckelement.Text> zeilen =
+        texte(elemente).stream().filter(gesetzt -> gesetzt.text().startsWith("W")).toList();
+    assertThat(zeilen).hasSize(4);
+    assertThat(zeilen)
+        .allSatisfy(
+            zeile -> assertThat(zeile.x() + Druckbreite.punkte(zeile)).isLessThanOrEqualTo(503));
+    assertThat(zeilen)
+        .extracting(Druckelement.Text::schrift)
+        .containsExactly(Schrift.FETT, Schrift.FETT, Schrift.NORMAL, Schrift.NORMAL);
   }
 
   @Test
