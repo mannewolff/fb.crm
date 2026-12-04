@@ -220,6 +220,51 @@ class RechnungLesenUseCaseTest {
 
     // Then
     assertThat(ansicht.steuersatz()).isEqualByComparingTo("19.00");
+    assertThat(ansicht.kleinunternehmer()).isFalse();
+  }
+
+  @Test
+  void lese_forAnEntwurfInTheKleinunternehmerBetrieb_thenItRechnetWithZeroAndCarriesTheSchalter() {
+    // Given — Plan #608, E4, E5: der Schalter ist an, die Einstellungen sagen 19 Prozent, und am
+    // Entwurf ist ein Grund gewaehlt. Er bleibt, wirkt aber nicht.
+    final Rechnung entwurf =
+        Rechnungsdoppel.entwurf(ENTWURF, List.of(Rechnungsdoppel.beratung("40.00")));
+    gegebeneRechnung(
+        entwurf.geaendert(
+            entwurf.rechnungDatum(),
+            entwurf.leistungszeitraum(),
+            entwurf.positionen(),
+            Steuerbefreiung.BILDUNGSLEISTUNG,
+            Rechnungsdoppel.ANGELEGT),
+        List.of(),
+        Rechnungsdoppel.angebot(),
+        true);
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.kleinunternehmer()).isTrue();
+    assertThat(ansicht.steuersatz()).isEqualByComparingTo("0");
+    assertThat(ansicht.einstellungssatz()).isEqualByComparingTo("19.00");
+    assertThat(ansicht.rechnung().steuerbefreiung()).isEqualTo(Steuerbefreiung.BILDUNGSLEISTUNG);
+  }
+
+  @Test
+  void lese_forAGestellteRechnungInTheKleinunternehmerBetrieb_thenItKeepsItsOwnSteuersatz() {
+    // Given — #556, Kriterium 9: das Einschalten beruehrt die mit 7 Prozent gestellte nicht.
+    gegebeneRechnung(
+        Rechnungsdoppel.gestellt(ENTWURF, "R26-0001", List.of(Rechnungsdoppel.beratung("40.00"))),
+        List.of(),
+        Rechnungsdoppel.angebot(),
+        true);
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.steuersatz()).isEqualByComparingTo("7.00");
+    assertThat(ansicht.kleinunternehmer()).isTrue();
   }
 
   @Test
@@ -404,6 +449,14 @@ class RechnungLesenUseCaseTest {
    */
   private void gegebeneRechnung(
       final Rechnung rechnung, final List<Rechnung> weitere, final Angebot angebot) {
+    gegebeneRechnung(rechnung, weitere, angebot, false);
+  }
+
+  private void gegebeneRechnung(
+      final Rechnung rechnung,
+      final List<Rechnung> weitere,
+      final Angebot angebot,
+      final boolean kleinunternehmer) {
     when(rechnungen.findById(ENTWURF)).thenReturn(Optional.of(rechnung));
     when(angebote.findById(Rechnungsdoppel.ANGEBOT)).thenReturn(Optional.of(angebot));
     when(firmen.findById(Rechnungsdoppel.FIRMA))
@@ -412,7 +465,7 @@ class RechnungLesenUseCaseTest {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 10, false));
+                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 10, kleinunternehmer));
     final List<Rechnung> alle = new ArrayList<>(weitere);
     alle.add(rechnung);
     when(rechnungen.findByAngebot(Rechnungsdoppel.ANGEBOT)).thenReturn(List.copyOf(alle));

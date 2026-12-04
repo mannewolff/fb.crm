@@ -18,6 +18,7 @@ import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 import org.mwolff.fbcrm.rechnung.domain.Positionsstand;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
@@ -41,7 +42,10 @@ import org.springframework.transaction.annotation.Transactional;
  * festen Zeile der Einstellungen und brachte dafuer einen zweiten Weg durch denselben Code. Den
  * Satz der Einstellungen liefert die Ansicht zusaetzlich fuer sich (Plan #544, E3, E13): Ein
  * Entwurf mit Grund rechnet mit 0, und stellt die Maske ungespeichert auf „Mit Mehrwertsteuer"
- * zurueck, braucht sie den Satz, mit dem er dann rechnen wird.
+ * zurueck, braucht sie den Satz, mit dem er dann rechnen wird. Ebenso den Schalter der Betriebsart
+ * (Plan #608, E5): Ist der Kleinunternehmer eingeschaltet, zeigt die Maske statt der Auswahl den
+ * Hinweis auf § 19 UStG und rechnet mit 0. Er steht immer in der Ansicht, auch an der gestellten
+ * Rechnung, die ihren Stand aber aus dem festgeschriebenen Wert liest.
  *
  * <p><b>Der Name der Firma kommt bei einer gestellten Rechnung aus ihrer Kopie</b> und nicht von
  * der Firma von heute (#160, Kriterium 14): Zieht die Firma um oder benennt sie sich um, zeigt der
@@ -102,14 +106,15 @@ public class RechnungLesenUseCase {
     final List<Abrechnungszeile> zeilen =
         stand.positionen().stream().map(positionsstand -> zeile(positionsstand, eigene)).toList();
     final @Nullable Belegempfaenger kopie = rechnung.empfaenger();
-    final BigDecimal einstellungssatz = einstellungen.lies().steuersatz();
+    final Rechnungseinstellungen aktuelle = einstellungen.lies();
     return new Rechnungsansicht(
         rechnung,
         angebot.firmaId(),
         kopie == null ? firma.name() : kopie.firma(),
         angebot.titel(),
-        GeltenderSteuersatz.fuer(rechnung, einstellungssatz),
-        einstellungssatz,
+        GeltenderSteuersatz.fuer(rechnung, aktuelle),
+        aktuelle.steuersatz(),
+        aktuelle.kleinunternehmer(),
         zeilen,
         Stornoangaben.fuer(rechnung, gegenstueck(rechnung)));
   }

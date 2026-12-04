@@ -3,6 +3,7 @@ package org.mwolff.fbcrm.rechnung.application;
 import java.math.BigDecimal;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 
 /**
  * Welcher Steuersatz fuer eine Rechnung gilt (#160, Kriterium 14).
@@ -20,6 +21,11 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
  * gewaehlt hat, ohne Mehrwertsteuer zu stellen, sieht in Liste, Maske und Abrechnungsstand
  * denselben Betrag ohne Steuer, den das Stellen festschreibt (#542, Kriterium 2). Eine gestellte
  * Rechnung mit Grund traegt den Satz 0,00 ohnehin selbst.
+ *
+ * <p><b>Im Kleinunternehmer-Betrieb rechnet jeder Entwurf mit 0</b> (Plan #608, E4): Ist der
+ * Schalter der Einstellungen an, gilt fuer den Entwurf kein Satz, gleich ob und welcher Grund an
+ * ihm gewaehlt ist. Die Wahl bleibt am Entwurf gespeichert und wirkt nach dem Ausschalten wieder
+ * (#556, Kriterium 4). Darum bekommt die Regel die Einstellungen und nicht nur ihren Satz.
  */
 final class GeltenderSteuersatz {
 
@@ -32,13 +38,16 @@ final class GeltenderSteuersatz {
    * Der Satz, mit dem diese Rechnung rechnet.
    *
    * @param rechnung die Rechnung
-   * @param aktuellerSatz der Satz der aktuellen Einstellungen
+   * @param aktuelle die aktuellen Rechnungseinstellungen mit Satz und Schalter
    */
-  static BigDecimal fuer(final Rechnung rechnung, final BigDecimal aktuellerSatz) {
+  static BigDecimal fuer(final Rechnung rechnung, final Rechnungseinstellungen aktuelle) {
     final @Nullable BigDecimal eigener = rechnung.steuersatz();
     if (eigener != null) {
       return eigener;
     }
-    return rechnung.steuerbefreiung() == null ? aktuellerSatz : OHNE_MEHRWERTSTEUER;
+    if (aktuelle.kleinunternehmer() || rechnung.steuerbefreiung() != null) {
+      return OHNE_MEHRWERTSTEUER;
+    }
+    return aktuelle.steuersatz();
   }
 }

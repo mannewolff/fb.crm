@@ -1,6 +1,5 @@
 package org.mwolff.fbcrm.rechnung.application;
 
-import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -20,6 +19,7 @@ import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnung;
 import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -91,7 +91,7 @@ public class RechnungenUebersichtUseCase {
     final Map<Long, String> namen =
         firmen.findAllById(firmaIds).stream()
             .collect(Collectors.toMap(Firma::requireId, Firma::name));
-    final BigDecimal aktuellerSatz = einstellungen.lies().steuersatz();
+    final Rechnungseinstellungen aktuelle = einstellungen.lies();
     final Map<Long, Rechnung> gegenstuecke = gegenstuecke(alle);
     return Stream.concat(
             alle.stream()
@@ -101,7 +101,7 @@ public class RechnungenUebersichtUseCase {
                             rechnung,
                             angebotVon(jeAngebot, rechnung),
                             namen,
-                            aktuellerSatz,
+                            aktuelle,
                             gegenstuecke.get(rechnung.requireId()))),
             nachgetragene.stream()
                 .map(
@@ -116,13 +116,13 @@ public class RechnungenUebersichtUseCase {
       final Rechnung rechnung,
       final Angebot angebot,
       final Map<Long, String> namen,
-      final BigDecimal aktuellerSatz,
+      final Rechnungseinstellungen aktuelle,
       final @Nullable Rechnung gegenstueck) {
     return Rechnungslistenzeile.vonRechnung(
         rechnung,
         angebot.firmaId(),
         nameVon(namen, angebot.firmaId()),
-        rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuellerSatz)),
+        rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuelle)),
         gegenstueck);
   }
 

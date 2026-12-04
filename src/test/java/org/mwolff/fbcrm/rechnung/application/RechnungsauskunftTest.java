@@ -113,10 +113,18 @@ class RechnungsauskunftTest {
 
   /** Der Satz der aktuellen Einstellungen — er gilt nur, wo eine Rechnung keinen eigenen traegt. */
   private void gegebenerAktuellerSatz(final String steuersatz) {
+    gegebenerAktuellerSatz(steuersatz, false);
+  }
+
+  /** Derselbe Satz, dazu der Schalter der Betriebsart Kleinunternehmer (Plan #608, E1). */
+  private void gegebenerAktuellerSatz(final String steuersatz, final boolean kleinunternehmer) {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal(steuersatz), 10, false));
+                new Nummernmuster("R{JJ}-{NNNN}"),
+                new BigDecimal(steuersatz),
+                10,
+                kleinunternehmer));
   }
 
   @Test
@@ -1447,6 +1455,86 @@ class RechnungsauskunftTest {
             Rechnungsdoppel.EMPFAENGER_KOPIE,
             Rechnungsdoppel.ABSENDER_KOPIE,
             Rechnungsdoppel.ANGELEGT);
+  }
+
+  /* Eine im Kleinunternehmer-Betrieb gestellte Rechnung ueber 10 Stunden (Plan #608, E2). */
+  private static Rechnung imKleinunternehmerBetrieb(final long id, final String nummer) {
+    final Rechnung entwurf =
+        Rechnungsdoppel.entwurf(id, List.of(Rechnungsdoppel.beratung("10.00")));
+    return entwurf
+        .geaendert(
+            ERSTER_OKTOBER,
+            entwurf.leistungszeitraum(),
+            entwurf.positionen(),
+            null,
+            Rechnungsdoppel.ANGELEGT)
+        .gestellt(
+            nummer,
+            new BigDecimal("19.00"),
+            10,
+            Rechnungsdoppel.EMPFAENGER_KOPIE,
+            Rechnungsdoppel.ABSENDER_KOPIE,
+            Rechnungsdoppel.ANGELEGT,
+            Steuerbefreiung.KLEINUNTERNEHMER);
+  }
+
+  @Test
+  void
+      gestellteRechnungen_inTheKleinunternehmerBetrieb_thenBruttoEqualsNettoAndOldOnesKeepTheirs() {
+    // Given — der Schalter ist an (#556, Kriterien 9 und 14): die im Kleinunternehmer-Betrieb
+    //         gestellte Rechnung zaehlt mit brutto gleich netto, die mit 7 % gestellte bleibt.
+    gegebenerAktuellerSatz("19.00", true);
+    gegebenesAngebotMitFirma();
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                imKleinunternehmerBetrieb(1L, "R26-0001"),
+                Rechnungsdoppel.gestellt(
+                    2L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0002",
+                    List.of(Rechnungsdoppel.beratung("10.00")),
+                    ERSTER_OKTOBER)));
+
+    // When
+    final List<GestellteRechnung> zeilen = auskunft.gestellteRechnungen();
+
+    // Then
+    assertThat(zeilen)
+        .containsExactlyInAnyOrder(
+            new GestellteRechnung(
+                ERSTER_OKTOBER,
+                new BigDecimal("1000.00"),
+                new BigDecimal("1000.00"),
+                new BigDecimal("0.00"),
+                Rechnungszustand.GESTELLT,
+                Rechnungsdoppel.FIRMA,
+                Rechnungsdoppel.FIRMENNAME,
+                Steuerbefreiung.KLEINUNTERNEHMER),
+            new GestellteRechnung(
+                ERSTER_OKTOBER,
+                new BigDecimal("1000.00"),
+                new BigDecimal("1070.00"),
+                new BigDecimal("7.00"),
+                Rechnungszustand.GESTELLT,
+                Rechnungsdoppel.FIRMA,
+                Rechnungsdoppel.FIRMENNAME));
+  }
+
+  @Test
+  void gestellte_inTheKleinunternehmerBetrieb_thenTheMonatCountsBruttoEqualToNetto() {
+    // Given — #556, Kriterium 14: die Startseite zaehlt sie wie jede gestellte Rechnung.
+    gegebenerAktuellerSatz("19.00", true);
+    gegebenesAngebotMitFirma();
+    when(rechnungen.findAlle()).thenReturn(List.of(imKleinunternehmerBetrieb(1L, "R26-0001")));
+
+    // When
+    final Monatsabrechnung imMonat =
+        auskunft.gestellte().jeMonat().get(YearMonth.from(ERSTER_OKTOBER));
+
+    // Then
+    assertThat(imMonat.netto()).isEqualByComparingTo("1000.00");
+    assertThat(imMonat.brutto()).isEqualByComparingTo("1000.00");
   }
 
   @Test

@@ -453,4 +453,21 @@ class RechnungAendernUseCaseTest {
         .isInstanceOf(RechnungszustandPasstNicht.class);
     verify(rechnungen, never()).save(any());
   }
+
+  @Test
+  void aendere_withKleinunternehmer_thenTheDomainRejectsItAndNothingIsWritten() {
+    // Given — Plan #608, E6; Plan-Review Fund 10c: die Betriebsart ist kein waehlbarer Grund. Die
+    // Schnittstelle wehrt sie schon ab; dahinter weist die Domaene sie als Invariante ab, und der
+    // Anwendungsfall braucht dafuer keine eigene Logik.
+    gegebenerEntwurf(List.of(Rechnungsdoppel.beratung("80.00")));
+    final RechnungAendernUseCase useCase = useCase();
+    final RechnungDaten daten =
+        datenMit(Steuerbefreiung.KLEINUNTERNEHMER, angabe(Rechnungsdoppel.BERATUNG_ID, "80.00"));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.aendere(ENTWURF, daten))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("KLEINUNTERNEHMER");
+    verify(rechnungen, never()).save(any());
+  }
 }

@@ -12,6 +12,7 @@ import org.mwolff.fbcrm.rechnung.domain.Abrechnungsstand;
 import org.mwolff.fbcrm.rechnung.domain.Positionsstand;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -75,7 +76,7 @@ public class AbrechnungsstandUseCase {
   public Angebotsabrechnung zu(final long angebotId) {
     final Angebot angebot = angebote.findById(angebotId).orElseThrow(AngebotNichtGefunden::new);
     final List<Rechnung> dazu = rechnungen.findByAngebot(angebotId);
-    final BigDecimal aktuellerSatz = einstellungen.lies().steuersatz();
+    final Rechnungseinstellungen aktuelle = einstellungen.lies();
     final Map<Long, BigDecimal> angefallen = arbeitszeit.angefallen(angebotId);
     final Abrechnungsstand stand = Abrechnungsstand.fuer(angebot.positionen(), dazu);
     final List<Positionsabrechnung> zeilen =
@@ -89,8 +90,7 @@ public class AbrechnungsstandUseCase {
             .map(
                 rechnung ->
                     new RechnungMitBetrag(
-                        rechnung,
-                        rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuellerSatz))))
+                        rechnung, rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuelle))))
             .toList(),
         summeDerStunden(zeilen),
         Abrechenbarkeit.STATUS.contains(angebot.status())

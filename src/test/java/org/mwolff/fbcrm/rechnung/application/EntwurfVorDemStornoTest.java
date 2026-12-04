@@ -35,6 +35,7 @@ import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Die Grenze der Abrechenbarkeit am stornierten Angebot (Plan #332, E8).
@@ -111,6 +112,42 @@ class EntwurfVorDemStornoTest {
   @Test
   void stelle_aEntwurfFromBeforeTheStorno_thenItIsGestelltWithMoreThanIsAbrechenbar() {
     // Given
+    gegebenDerWegZumStellen(false);
+
+    // When
+    final Rechnung gestellt = stelle();
+
+    // Then — gestellt mit allen 8 Stunden; das stornierte Angebot bleibt unberuehrt.
+    assertThat(gestellt.zustand()).isEqualTo(Rechnungszustand.GESTELLT);
+    assertThat(gestellt.positionen())
+        .singleElement()
+        .satisfies(position -> assertThat(position.menge()).isEqualByComparingTo("8.00"));
+    verify(angebote, never()).save(any());
+  }
+
+  @Test
+  void stelle_aEntwurfFromBeforeTheStornoInTheKleinunternehmerBetrieb_thenAnEInvoiceWithHinweis() {
+    // Given — Plan #608, E7, E10: auch der Entwurf am stornierten Angebot wird im
+    // Kleinunternehmer-Betrieb ohne Mehrwertsteuer und mit dem Hinweis nach § 19 UStG gestellt.
+    gegebenDerWegZumStellen(true);
+
+    // When
+    final Rechnung gestellt = stelle();
+
+    // Then
+    assertThat(gestellt)
+        .satisfies(
+            rechnung ->
+                assertThat(rechnung.steuerbefreiung()).isEqualTo(Steuerbefreiung.KLEINUNTERNEHMER),
+            rechnung ->
+                assertThat(rechnung.steuerhinweis())
+                    .isEqualTo(Steuerbefreiung.KLEINUNTERNEHMER.hinweis()),
+            rechnung -> assertThat(rechnung.steuersatz()).isEqualByComparingTo("0.00"));
+    verify(drucker).druckeERechnung(any(), any(), any());
+    verify(angebote, never()).save(any());
+  }
+
+  private void gegebenDerWegZumStellen(final boolean kleinunternehmer) {
     when(rechnungen.findByIdMitSperre(ENTWURF))
         .thenReturn(Optional.of(entwurfUeberAlleAchtStunden()));
     when(angebote.findByIdMitSperre(Rechnungsdoppel.ANGEBOT))
@@ -120,7 +157,7 @@ class EntwurfVorDemStornoTest {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 10, false));
+                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 10, kleinunternehmer));
     when(nummernkreis.ziehe(anyInt())).thenReturn(1);
     when(rechnungen.saveAndFlush(any())).thenAnswer(aufruf -> aufruf.getArgument(0));
     when(rechnungen.save(any())).thenAnswer(aufruf -> aufruf.getArgument(0));
@@ -129,30 +166,23 @@ class EntwurfVorDemStornoTest {
     when(schreiber.cii(any())).thenReturn(CII);
     when(drucker.druckeERechnung(any(), any(), any())).thenReturn(PDF);
     when(dokumente.lege(ENTWURF, PDF)).thenReturn("rechnungen/2.pdf");
+  }
 
-    // When
-    final Rechnung gestellt =
-        new RechnungStellenUseCase(
-                rechnungen,
-                angebote,
-                firmen,
-                eigeneAngaben,
-                einstellungen,
-                nummernkreis,
-                rechnungsnummern,
-                drucker,
-                schreiber,
-                dokumente,
-                briefboegen,
-                briefpapier,
-                uhr)
-            .stelle(ENTWURF, 0L, 1L);
-
-    // Then — gestellt mit allen 8 Stunden; das stornierte Angebot bleibt unberuehrt.
-    assertThat(gestellt.zustand()).isEqualTo(Rechnungszustand.GESTELLT);
-    assertThat(gestellt.positionen())
-        .singleElement()
-        .satisfies(position -> assertThat(position.menge()).isEqualByComparingTo("8.00"));
-    verify(angebote, never()).save(any());
+  private Rechnung stelle() {
+    return new RechnungStellenUseCase(
+            rechnungen,
+            angebote,
+            firmen,
+            eigeneAngaben,
+            einstellungen,
+            nummernkreis,
+            rechnungsnummern,
+            drucker,
+            schreiber,
+            dokumente,
+            briefboegen,
+            briefpapier,
+            uhr)
+        .stelle(ENTWURF, 0L, 1L);
   }
 }

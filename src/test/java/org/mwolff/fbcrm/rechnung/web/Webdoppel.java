@@ -224,15 +224,16 @@ final class Webdoppel {
   }
 
   /*
-   * Derselbe Satz, den GeltenderSteuersatz liefert: der festgeschriebene, im Entwurf mit Grund 0,
-   * sonst der der Einstellungen. Die Regel selbst ist package-private in der Anwendungsschicht.
+   * Derselbe Satz, den GeltenderSteuersatz liefert: der festgeschriebene, im Entwurf im
+   * Kleinunternehmer-Betrieb oder mit Grund 0, sonst der der Einstellungen. Die Regel selbst ist
+   * package-private in der Anwendungsschicht.
    */
-  private static BigDecimal geltenderSatz(final Rechnung rechnung) {
+  private static BigDecimal geltenderSatz(final Rechnung rechnung, final boolean kleinunternehmer) {
     final @Nullable BigDecimal eigener = rechnung.steuersatz();
     if (eigener != null) {
       return eigener;
     }
-    return rechnung.steuerbefreiung() == null ? STEUERSATZ : BigDecimal.ZERO;
+    return kleinunternehmer || rechnung.steuerbefreiung() != null ? BigDecimal.ZERO : STEUERSATZ;
   }
 
   /** Der Grund des Stornos aus dem Szenario „Eine Rechnung an den falschen Kunden" (#509). */
@@ -349,7 +350,16 @@ final class Webdoppel {
    * @param storno Grund und Verweise des Stornos
    */
   static Rechnungsansicht ansicht(final Rechnung rechnung, final Stornoangaben storno) {
-    return ansicht(rechnung, "0", TITEL, storno);
+    return ansicht(rechnung, "0", TITEL, storno, false);
+  }
+
+  /**
+   * Dieselbe Ansicht mit eingeschaltetem Kleinunternehmer in den Einstellungen (Plan #608, E5).
+   *
+   * @param rechnung die Rechnung
+   */
+  static Rechnungsansicht ansichtImKleinunternehmerBetrieb(final Rechnung rechnung) {
+    return ansicht(rechnung, "0", TITEL, Stornoangaben.KEINE, true);
   }
 
   private static Rechnungsansicht ansicht(
@@ -357,6 +367,15 @@ final class Webdoppel {
       final String abgerechnet,
       final @Nullable String titel,
       final Stornoangaben storno) {
+    return ansicht(rechnung, abgerechnet, titel, storno, false);
+  }
+
+  private static Rechnungsansicht ansicht(
+      final Rechnung rechnung,
+      final String abgerechnet,
+      final @Nullable String titel,
+      final Stornoangaben storno,
+      final boolean kleinunternehmer) {
     final BigDecimal fremd = new BigDecimal(abgerechnet);
     final BigDecimal jetzt = rechnung.positionen().getFirst().menge();
     final BigDecimal offen = BigDecimal.ZERO.max(BERATUNG.menge().subtract(fremd));
@@ -365,8 +384,9 @@ final class Webdoppel {
         FIRMA,
         rechnung.empfaenger() == null ? FIRMENNAME : rechnung.empfaenger().firma(),
         titel,
-        geltenderSatz(rechnung),
+        geltenderSatz(rechnung, kleinunternehmer),
         STEUERSATZ,
+        kleinunternehmer,
         List.of(
             new Abrechnungszeile(
                 BERATUNG,

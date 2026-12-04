@@ -1322,7 +1322,48 @@ class RechnungControllerTest {
         .andExpect(jsonPath("$.steuerbefreiung").value(nullValue()))
         .andExpect(jsonPath("$.steuerhinweis").value(nullValue()))
         .andExpect(jsonPath("$.einstellungssatzInHundertsteln").value(1900))
+        .andExpect(jsonPath("$.kleinunternehmer").value(false))
         .andExpect(jsonPath("$.steuersatz").value(19.00));
+  }
+
+  @Test
+  void lesen_anEntwurfWithAGrundInTheKleinunternehmerBetrieb_thenTheAnswerCarriesTheSchalter()
+      throws Exception {
+    // Given — Plan #608, E5: die Maske erfaehrt die Betriebsart ueber die Antwort; die Wahl des
+    // Entwurfs bleibt, gerechnet wird mit 0 (E4).
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansichtImKleinunternehmerBetrieb(
+                Webdoppel.entwurfOhneMehrwertsteuer(Steuerbefreiung.GESCHAEFTSKUNDE_EU, "80.00")));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.kleinunternehmer").value(true))
+        .andExpect(jsonPath("$.steuerbefreiung").value("GESCHAEFTSKUNDE_EU"))
+        .andExpect(jsonPath("$.einstellungssatzInHundertsteln").value(1900))
+        .andExpect(jsonPath("$.steuersatz").value(0))
+        .andExpect(jsonPath("$.steuer").value(0))
+        .andExpect(jsonPath("$.brutto").value(8000.00));
+  }
+
+  @Test
+  void lesen_anEntwurfWithoutAGrundInTheKleinunternehmerBetrieb_thenItRechnetWithZero()
+      throws Exception {
+    // Given — #556, Kriterium 3: der Entwurf rechnet ohne Mehrwertsteuer.
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(Webdoppel.ansichtImKleinunternehmerBetrieb(Webdoppel.entwurf("80.00")));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.kleinunternehmer").value(true))
+        .andExpect(jsonPath("$.steuerbefreiung").value(nullValue()))
+        .andExpect(jsonPath("$.steuersatz").value(0))
+        .andExpect(jsonPath("$.netto").value(8000.00))
+        .andExpect(jsonPath("$.brutto").value(8000.00));
   }
 
   @Test

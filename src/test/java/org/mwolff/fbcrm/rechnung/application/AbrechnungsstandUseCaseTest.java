@@ -74,10 +74,17 @@ class AbrechnungsstandUseCaseTest {
   }
 
   private void gegebeneEinstellungen(final String steuersatz) {
+    gegebeneEinstellungen(steuersatz, false);
+  }
+
+  private void gegebeneEinstellungen(final String steuersatz, final boolean kleinunternehmer) {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal(steuersatz), 10, false));
+                new Nummernmuster("R{JJ}-{NNNN}"),
+                new BigDecimal(steuersatz),
+                10,
+                kleinunternehmer));
   }
 
   @Test
@@ -147,6 +154,35 @@ class AbrechnungsstandUseCaseTest {
             zeilen -> assertThat(zeilen.getFirst().rechnung().requireId()).isEqualTo(2L),
             zeilen -> assertThat(zeilen.getFirst().brutto()).isEqualByComparingTo("9520.00"),
             zeilen -> assertThat(zeilen.get(1).rechnung().requireId()).isEqualTo(1L),
+            zeilen -> assertThat(zeilen.get(1).brutto()).isEqualByComparingTo("10700.00"));
+  }
+
+  @Test
+  void zu_inTheKleinunternehmerBetrieb_thenTheEntwurfRechnetWithZeroAndTheGestellteKeepsItsSatz() {
+    // Given — Plan #608, E4: der Schalter ist an; der Entwurf rechnet ohne Mehrwertsteuer, die mit
+    // 7 Prozent gestellte Rechnung bleibt, wie sie ist (#556, Kriterium 9).
+    when(angebote.findById(Rechnungsdoppel.ANGEBOT))
+        .thenReturn(Optional.of(Rechnungsdoppel.angebot()));
+    when(rechnungen.findByAngebot(Rechnungsdoppel.ANGEBOT))
+        .thenReturn(
+            List.of(
+                Rechnungsdoppel.gestellt(
+                    1L,
+                    Rechnungsdoppel.ANGEBOT,
+                    "R26-0001",
+                    List.of(Rechnungsdoppel.beratung("100.00")),
+                    LocalDate.of(2026, 9, 20)),
+                Rechnungsdoppel.entwurf(2L, List.of(Rechnungsdoppel.beratung("80.00")))));
+    gegebeneEinstellungen("19.00", true);
+
+    // When
+    final Angebotsabrechnung abrechnung = useCase.zu(Rechnungsdoppel.ANGEBOT);
+
+    // Then
+    assertThat(abrechnung.rechnungen())
+        .hasSize(2)
+        .satisfies(
+            zeilen -> assertThat(zeilen.getFirst().brutto()).isEqualByComparingTo("8000.00"),
             zeilen -> assertThat(zeilen.get(1).brutto()).isEqualByComparingTo("10700.00"));
   }
 

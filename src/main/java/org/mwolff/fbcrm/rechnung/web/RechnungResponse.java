@@ -28,7 +28,9 @@ import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
  * zeigen kann, ohne ihn selbst zu fuehren. Mit Grund rechnet schon der Entwurf mit Satz 0, brutto
  * ist dann gleich netto. {@code einstellungssatzInHundertsteln} ist der Satz der
  * Rechnungseinstellungen als ganze Zahl in Hundertstel-Prozent — 19,00 Prozent sind 1900 —: Stellt
- * die Maske ungespeichert auf „Mit Mehrwertsteuer" zurueck, rechnet sie damit statt mit 0.
+ * die Maske ungespeichert auf „Mit Mehrwertsteuer" zurueck, rechnet sie damit statt mit 0. {@code
+ * kleinunternehmer} ist der Schalter der Betriebsart (Plan #608, E5): Ist er an, rechnet der
+ * Entwurf mit 0, gleich welche Wahl er traegt.
  *
  * <p>Die Zustaende {@code STORNIERT} und {@code STORNORECHNUNG} gehen wie jeder andere als Text
  * hinaus; die Betraege der Stornorechnung tragen ein fuehrendes Minus (Plan #514, E11).
@@ -68,6 +70,9 @@ import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
  * @param steuerhinweis der Hinweis des Grundes, oder {@code null} ohne Grund
  * @param einstellungssatzInHundertsteln der Satz der Rechnungseinstellungen in ganzen
  *     Hundertstel-Prozent
+ * @param kleinunternehmer ob in den Rechnungseinstellungen jetzt die Betriebsart Kleinunternehmer
+ *     eingeschaltet ist; immer gesetzt, von Belang nur am Entwurf — die gestellte Rechnung nennt
+ *     ihren Stand in {@code steuerbefreiung} (Plan #608, E5)
  */
 public record RechnungResponse(
     long id,
@@ -93,7 +98,8 @@ public record RechnungResponse(
     @Nullable RechnungsverweisResponse ursprung,
     @Nullable Steuerbefreiung steuerbefreiung,
     @Nullable String steuerhinweis,
-    int einstellungssatzInHundertsteln) {
+    int einstellungssatzInHundertsteln,
+    boolean kleinunternehmer) {
 
   /** Prozent zu Hundertstel-Prozent: zwei Stellen nach rechts. */
   private static final int HUNDERTSTEL = 2;
@@ -130,7 +136,8 @@ public record RechnungResponse(
             .einstellungssatz()
             .setScale(HUNDERTSTEL, RoundingMode.UNNECESSARY)
             .movePointRight(HUNDERTSTEL)
-            .intValueExact());
+            .intValueExact(),
+        ansicht.kleinunternehmer());
   }
 
   /*

@@ -243,10 +243,15 @@ class RechnungStornierenUseCaseTest {
   }
 
   private void nummerWirdGezogen() {
+    nummerWirdGezogen(false);
+  }
+
+  /** Dieselbe Nummer mit dem Schalter der Betriebsart Kleinunternehmer (Plan #608, E10). */
+  private void nummerWirdGezogen(final boolean kleinunternehmer) {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster(MUSTER), new BigDecimal("19.00"), 14, false));
+                new Nummernmuster(MUSTER), new BigDecimal("19.00"), 14, kleinunternehmer));
     when(nummernkreis.ziehe(anyInt())).thenReturn(2);
   }
 
@@ -281,10 +286,19 @@ class RechnungStornierenUseCaseTest {
   /** Derselbe Weg mit einem frei gewaehlten Angebot. */
   private void bisZumDokument(
       final Rechnung rechnung, final EigeneAngaben heute, final Angebot angebot) {
+    bisZumDokument(rechnung, heute, angebot, false);
+  }
+
+  /** Derselbe Weg mit dem Schalter der Betriebsart, wie er beim Stornieren steht. */
+  private void bisZumDokument(
+      final Rechnung rechnung,
+      final EigeneAngaben heute,
+      final Angebot angebot,
+      final boolean kleinunternehmer) {
     ursprungLiegt(rechnung);
     angebotLiegt(angebot);
     when(eigeneAngaben.lies()).thenReturn(heute);
-    nummerWirdGezogen();
+    nummerWirdGezogen(kleinunternehmer);
     speichernGelingt();
   }
 
@@ -869,6 +883,69 @@ class RechnungStornierenUseCaseTest {
             daten -> assertThat(daten.brutto()).isEqualByComparingTo("-1000.00"));
     verify(drucker).druckeERechnung(any(), isNull(), eq(CII));
     verify(drucker, never()).drucke(any(), any());
+  }
+
+  // --- Stornorechnung nach einem Wechsel der Betriebsart (Plan #608, E10) ---------------------
+
+  @ParameterizedTest
+  @ValueSource(booleans = {true, false})
+  void storniere_aKleinunternehmerRechnung_thenAnEInvoiceWithTheHinweisWhateverTheSchalter(
+      final boolean kleinunternehmer) {
+    // Given — #556, Kriterium 12: die Stornorechnung folgt ihrer Ursprungsrechnung, gleich wie der
+    // Schalter beim Stornieren steht; die Ausnahme fuer ein gewoehnliches PDF gilt nie.
+    final Steuerbefreiung betriebsart = Steuerbefreiung.KLEINUNTERNEHMER;
+    bisZumDokument(
+        mitGrund(betriebsart, empfaengerFuer(betriebsart), mitSteuer("75/123/45678", null)),
+        Rechnungsdoppel.eigeneAngaben(),
+        angebotUeber10Stunden(Angebotsstatus.BESTELLT),
+        kleinunternehmer);
+    eRechnungGelingt();
+    danachTraegtDasAngebot();
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then
+    assertThat(dieStornorechnung())
+        .satisfies(
+            storno -> assertThat(storno.steuerbefreiung()).isEqualTo(betriebsart),
+            storno -> assertThat(storno.steuerhinweis()).isEqualTo(betriebsart.hinweis()),
+            storno -> assertThat(storno.steuersatz()).isEqualByComparingTo("0.00"),
+            storno -> assertThat(storno.netto()).isEqualByComparingTo("-1000.00"));
+    verify(schreiber).cii(erechnung.capture());
+    assertThat(erechnung.getValue().steuerhinweis()).isEqualTo(betriebsart.hinweis());
+    verify(drucker).druckeERechnung(any(), isNull(), eq(CII));
+    verify(drucker, never()).drucke(any(), any());
+  }
+
+  @Test
+  void storniere_aRechnungWithMehrwertsteuerWhileTheSchalterIsOn_thenItsSatzWithMinus() {
+    // Given — #556, Kriterium 12 und Szenario „Storno nach dem Wechsel": gestellt mit 19 %,
+    // inzwischen ist der Kleinunternehmer eingeschaltet.
+    bisZumDokument(
+        ursprung(),
+        Rechnungsdoppel.eigeneAngaben(),
+        angebotUeber10Stunden(Angebotsstatus.BESTELLT),
+        true);
+    eRechnungGelingt();
+    danachTraegtDasAngebot(ursprung());
+
+    // When
+    useCase.storniere(URSPRUNG, GRUND, GELESEN, MANFRED);
+
+    // Then — 19 % Mehrwertsteuer mit Minus und kein Hinweis auf § 19 UStG.
+    assertThat(dieStornorechnung())
+        .satisfies(
+            storno -> assertThat(storno.steuersatz()).isEqualByComparingTo("19.00"),
+            storno -> assertThat(storno.steuerbefreiung()).isNull(),
+            storno -> assertThat(storno.steuerhinweis()).isNull(),
+            storno ->
+                assertThat(storno.steuer(new BigDecimal("19.00"))).isEqualByComparingTo("-190.00"));
+    verify(schreiber).cii(erechnung.capture());
+    assertThat(erechnung.getValue())
+        .satisfies(
+            daten -> assertThat(daten.steuerhinweis()).isNull(),
+            daten -> assertThat(daten.brutto()).isEqualByComparingTo("-1190.00"));
   }
 
   @Test

@@ -17,6 +17,7 @@ import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnung;
 import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
@@ -90,6 +91,14 @@ import org.springframework.transaction.annotation.Transactional;
  */
 @Service
 @Transactional(readOnly = true)
+/*
+ * PMD.CouplingBetweenObjects: Die Klasse ist die eine Tuer, durch die andere Module das Gestellte
+ * lesen, und kennt darum beide Bestaende, Angebote, Firmen und die Einstellungen. Seit dem
+ * Kleinunternehmer (Plan #608, E4) geht der geltende Satz aus den ganzen Einstellungen hervor und
+ * nicht mehr aus ihrem Satz allein; der eine zusaetzliche Typ hebt die Zahl auf 21. Die Tuer zu
+ * teilen, gaebe den Aufrufern die Regeln zurueck, die sie hier nicht kennen sollen.
+ */
+@SuppressWarnings("PMD.CouplingBetweenObjects")
 public class Rechnungsauskunft {
 
   private final RechnungRepository bestand;
@@ -137,7 +146,7 @@ public class Rechnungsauskunft {
    *     Angebote noch Firmen werden geloescht
    */
   public Gestellte gestellte() {
-    final BigDecimal aktuellerSatz = einstellungen.lies().steuersatz();
+    final Rechnungseinstellungen aktuelle = einstellungen.lies();
     final Map<YearMonth, List<Monatsabrechnung>> rechnungenJeMonat = new HashMap<>();
     final Map<Long, BigDecimal> mengen = new HashMap<>();
     final List<Rechnung> offeneEigene = new ArrayList<>();
@@ -151,7 +160,7 @@ public class Rechnungsauskunft {
           .add(
               alsAbrechnung(
                   rechnung.netto(),
-                  rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuellerSatz)),
+                  rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuelle)),
                   rechnung.zustand()));
       if (rechnung.zustand().istOffen()) {
         offeneEigene.add(rechnung);
@@ -197,13 +206,13 @@ public class Rechnungsauskunft {
    *     Rechnung nicht gibt — beides waere ein Widerspruch im Bestand
    */
   public List<GestellteRechnung> gestellteRechnungen() {
-    final BigDecimal aktuellerSatz = einstellungen.lies().steuersatz();
+    final Rechnungseinstellungen aktuelle = einstellungen.lies();
     final List<Rechnung> eigene =
         bestand.findAlle().stream().filter(rechnung -> rechnung.zustand().istGestellt()).toList();
     final List<NachgetrageneRechnung> nachgetragene = nachtraege.findAlle();
     final Firmenblick blick = Firmenblick.fuer(eigene, nachgetragene, angebote, firmen);
     return Stream.concat(
-            eigene.stream().map(rechnung -> zeile(rechnung, aktuellerSatz, blick)),
+            eigene.stream().map(rechnung -> zeile(rechnung, aktuelle, blick)),
             nachgetragene.stream().map(rechnung -> zeile(rechnung, blick)))
         .toList();
   }
@@ -228,8 +237,8 @@ public class Rechnungsauskunft {
    * ihr Grund der festgeschriebene (Plan #544, E12).
    */
   private static GestellteRechnung zeile(
-      final Rechnung rechnung, final BigDecimal aktuellerSatz, final Firmenblick blick) {
-    final BigDecimal satz = GeltenderSteuersatz.fuer(rechnung, aktuellerSatz);
+      final Rechnung rechnung, final Rechnungseinstellungen aktuelle, final Firmenblick blick) {
+    final BigDecimal satz = GeltenderSteuersatz.fuer(rechnung, aktuelle);
     final long firmaId = blick.firmaVon(rechnung);
     return new GestellteRechnung(
         rechnung.rechnungDatum(),

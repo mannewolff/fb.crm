@@ -59,9 +59,10 @@ import org.springframework.transaction.annotation.Transactional;
  *       Umfang, Pflichtangaben). Den Umfang bestimmt die Wahl am Entwurf: Ohne Grund weist {@link
  *       RechnungAusserhalbDesUmfangs} einen Kunden ausserhalb Deutschlands oder den Steuersatz 0 %
  *       ab (Plan #461, E18); mit Grund weist {@link SteuergrundPasstNichtZumLand} einen Grund ab,
- *       der nicht zum Land des Kunden passt, und der Satz der Einstellungen spielt keine Rolle. Der
- *       Umfang kommt vor den Pflichtangaben: Wer am falschen Land scheitert, soll nicht erst
- *       Angaben nachtragen und dann trotzdem abgewiesen werden (#542, Kriterium 5).
+ *       der nicht zum Land des Kunden passt, und der Satz der Einstellungen spielt keine Rolle. Im
+ *       Kleinunternehmer-Betrieb gilt statt der Wahl die Betriebsart, und allein das Land zaehlt
+ *       (Plan #608, E7). Der Umfang kommt vor den Pflichtangaben: Wer am falschen Land scheitert,
+ *       soll nicht erst Angaben nachtragen und dann trotzdem abgewiesen werden (#542, Kriterium 5).
  *   <li><b>Erst die gestellte Rechnung, dann ihr Dokument.</b> Entstuende das Dokument vorher,
  *       muesste die Nummer danach geschrieben werden, und ein fehlgeschlagener Druck risse eine
  *       Luecke in den Nummernkreis. So liegt im schlechten Fall ein Objekt ohne Rechnung im
@@ -167,7 +168,8 @@ public class RechnungStellenUseCase {
    * @throws AngebotNichtGefunden wenn es das Angebot der Rechnung nicht gibt
    * @throws FirmaNichtGefunden wenn es die Firma des Angebots nicht gibt
    * @throws RechnungAusserhalbDesUmfangs wenn der Entwurf mit Mehrwertsteuer gestellt werden soll
-   *     und der Kunde nicht in Deutschland sitzt oder der Steuersatz 0 % betraegt
+   *     und der Kunde nicht in Deutschland sitzt oder der Steuersatz 0 % betraegt, oder im
+   *     Kleinunternehmer-Betrieb, wenn der Kunde nicht in Deutschland sitzt
    * @throws SteuergrundPasstNichtZumLand wenn der gewaehlte Grund nicht zum Land des Kunden passt
    * @throws PflichtangabenFehlen wenn eine Angabe fehlt, die auf einem Beleg stehen muss
    * @throws RechnungsnummerSchonVergeben wenn die gezogene Nummer schon eine Rechnung traegt, auch
@@ -188,13 +190,25 @@ public class RechnungStellenUseCase {
     final Firma firma = firmen.findById(angebot.firmaId()).orElseThrow(FirmaNichtGefunden::new);
     final Rechnungseinstellungen satz = einstellungen.lies();
     final EigeneAngaben eigene = eigeneAngaben.lies();
-    pruefeUmfang(entwurf.steuerbefreiung(), firma, satz);
-    Belegpflichtangaben.pruefe(eigene, firma, entwurf.steuerbefreiung());
+    final @Nullable Steuerbefreiung wirksam = wirksam(entwurf, satz);
+    pruefeUmfang(wirksam, firma, satz);
+    Belegpflichtangaben.pruefe(eigene, firma, wirksam);
 
-    final Rechnung festgeschrieben = schreibeFest(entwurf, satz, eigene, firma, konto);
+    final Rechnung festgeschrieben = schreibeFest(entwurf, wirksam, satz, eigene, firma, konto);
     final Rechnung gestellt = mitDokument(festgeschrieben);
     schliesseAngebotAbWennNichtsOffenIst(angebot, konto);
     return gestellt;
+  }
+
+  /*
+   * Der Wert, der beim Stellen gilt (Plan #608, E7): Im Kleinunternehmer-Betrieb die Betriebsart,
+   * gleich welche Wahl der Entwurf traegt; sonst seine Wahl. Es gilt der Stand der Einstellungen im
+   * Augenblick des Stellens, ohne eigene Sperre (E9). Die Wahl bleibt am Entwurf unberuehrt und
+   * wirkt nach dem Ausschalten wieder (#556, Kriterium 4).
+   */
+  private static @Nullable Steuerbefreiung wirksam(
+      final Rechnung entwurf, final Rechnungseinstellungen satz) {
+    return satz.kleinunternehmer() ? Steuerbefreiung.KLEINUNTERNEHMER : entwurf.steuerbefreiung();
   }
 
   /*
@@ -202,21 +216,37 @@ public class RechnungStellenUseCase {
    * (#460, Kriterium 13; Plan #461, E18). Ein gewoehnliches Dokument als Ersatz gibt es nicht. Mit
    * Grund zaehlt allein, ob er zum Land des Kunden passt (Plan #544, E8); den Satz schreibt dann
    * Rechnung.gestellt mit 0,00 fest, der Satz der Einstellungen spielt keine Rolle.
+   *
+   * Im Kleinunternehmer-Betrieb zaehlt allein das Land (Plan #608, E7): Ausserhalb Deutschlands
+   * weist eine eigene Meldung ab, die keinen Grund und keine Auswahl nennt, und die Meldung zum
+   * Satz 0 % kommt nicht (#556, Kriterien 6 und 7).
    */
   private static void pruefeUmfang(
       final @Nullable Steuerbefreiung grund, final Firma firma, final Rechnungseinstellungen satz) {
     final @Nullable String land = firma.anschrift().land();
-    if (grund != null) {
-      if (land == null || !grund.passtZu(land)) {
-        throw new SteuergrundPasstNichtZumLand(grund, land);
+    if (grund == Steuerbefreiung.KLEINUNTERNEHMER) {
+      pruefeInland(land, RechnungAusserhalbDesUmfangs.AUSLAND_KLEINUNTERNEHMER);
+    } else if (grund != null) {
+      pruefeGrund(grund, land);
+    } else {
+      pruefeInland(land, RechnungAusserhalbDesUmfangs.AUSLAND);
+      if (satz.steuersatz().signum() == 0) {
+        throw new RechnungAusserhalbDesUmfangs(RechnungAusserhalbDesUmfangs.OHNE_STEUER);
       }
-      return;
     }
+  }
+
+  /* Ausserhalb Deutschlands weist das Stellen mit dem Satz der jeweiligen Betriebsart ab. */
+  private static void pruefeInland(final @Nullable String land, final String auslandsgrund) {
     if (!INLAND.equals(land)) {
-      throw new RechnungAusserhalbDesUmfangs(RechnungAusserhalbDesUmfangs.AUSLAND);
+      throw new RechnungAusserhalbDesUmfangs(auslandsgrund);
     }
-    if (satz.steuersatz().signum() == 0) {
-      throw new RechnungAusserhalbDesUmfangs(RechnungAusserhalbDesUmfangs.OHNE_STEUER);
+  }
+
+  /* Mit Grund zaehlt allein, ob er zum Land des Kunden passt (Plan #544, E8). */
+  private static void pruefeGrund(final Steuerbefreiung grund, final @Nullable String land) {
+    if (land == null || !grund.passtZu(land)) {
+      throw new SteuergrundPasstNichtZumLand(grund, land);
     }
   }
 
@@ -228,6 +258,7 @@ public class RechnungStellenUseCase {
    */
   private Rechnung schreibeFest(
       final Rechnung entwurf,
+      final @Nullable Steuerbefreiung wirksam,
       final Rechnungseinstellungen satz,
       final EigeneAngaben eigene,
       final Firma firma,
@@ -249,7 +280,8 @@ public class RechnungStellenUseCase {
                   satz.zahlungszielTage(),
                   empfaengerAus(firma, null),
                   absenderAus(eigene),
-                  jetzt)
+                  jetzt,
+                  wirksam)
               .durch(konto));
     } catch (final DataIntegrityViolationException vergeben) {
       throw new RechnungsnummerSchonVergeben(nummer, vergeben);

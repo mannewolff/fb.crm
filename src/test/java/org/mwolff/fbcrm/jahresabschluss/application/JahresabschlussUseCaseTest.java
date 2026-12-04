@@ -1223,4 +1223,94 @@ class JahresabschlussUseCaseTest {
             new Einnahmen(
                 new BigDecimal("1400.00"), new BigDecimal("1590.00"), new BigDecimal("190.00")));
   }
+
+  // --- Kleinunternehmer (Plan #608, E11) ------------------------------------------------------
+
+  @Test
+  void abschluss_inAYearWithWechsel_thenTheKleinunternehmerZeileStandsLastAmongTheGruende() {
+    // Given — #556, Kriterium 13 und Szenario „Jahresabschluss in einem Jahr mit Wechsel": bis
+    //         Maerz mit 19 %, ein Grund, ab April Kleinunternehmer, dazu ein Nachtrag.
+    gegeben(
+        List.of(
+            rechnung(LocalDate.of(2026, 2, 1), "1000.00", "1190.00", "19.00", GESTELLT),
+            mitGrund(LocalDate.of(2026, 3, 1), "200.00", GESTELLT, Steuerbefreiung.AUSSERHALB_EU),
+            mitGrund(LocalDate.of(2026, 4, 1), "300.00", BEZAHLT, Steuerbefreiung.KLEINUNTERNEHMER),
+            mitGrund(
+                LocalDate.of(2026, 6, 1), "500.00", GESTELLT, Steuerbefreiung.KLEINUNTERNEHMER),
+            rechnung(LocalDate.of(2026, 7, 1), "80.00", "95.20", null, GESTELLT)),
+        List.of());
+
+    // When
+    final Jahresabschluss abschluss = useCase.abschluss(Year.of(2026));
+
+    // Then — die Zeile „Kleinunternehmer" ist die letzte der Zeilen ohne Mehrwertsteuer, mit der
+    //        Nettosumme und 0,00 € Umsatzsteuer; oben zaehlen ihre Rechnungen brutto gleich netto.
+    final BigDecimal nullKommaNull = new BigDecimal("0.00");
+    assertThat(abschluss.steuerzeilen())
+        .extracting(
+            Steuerzeile::satz, Steuerzeile::grund, Steuerzeile::netto, Steuerzeile::umsatzsteuer)
+        .containsExactly(
+            tuple(
+                new BigDecimal("19.00"), null, new BigDecimal("1000.00"), new BigDecimal("190.00")),
+            tuple(
+                nullKommaNull,
+                Steuerbefreiung.AUSSERHALB_EU,
+                new BigDecimal("200.00"),
+                nullKommaNull),
+            tuple(
+                nullKommaNull,
+                Steuerbefreiung.KLEINUNTERNEHMER,
+                new BigDecimal("800.00"),
+                nullKommaNull),
+            tuple(null, null, new BigDecimal("80.00"), new BigDecimal("15.20")));
+    assertThat(abschluss.einnahmen())
+        .isEqualTo(
+            new Einnahmen(
+                new BigDecimal("2080.00"), new BigDecimal("2285.20"), new BigDecimal("205.20")));
+  }
+
+  @Test
+  void abschluss_whenTheStornorechnungOfAKleinunternehmerRechnungFallsInTheYear_thenMinus() {
+    // Given — #556, Kriterium 13: die Stornorechnung zaehlt mit Minus im Jahr ihres Datums.
+    gegeben(
+        List.of(
+            mitGrund(
+                LocalDate.of(2026, 4, 1), "700.00", GESTELLT, Steuerbefreiung.KLEINUNTERNEHMER),
+            mitGrund(
+                LocalDate.of(2026, 5, 2), "1000.00", STORNIERT, Steuerbefreiung.KLEINUNTERNEHMER),
+            mitGrund(
+                LocalDate.of(2026, 5, 4),
+                "-1000.00",
+                STORNORECHNUNG,
+                Steuerbefreiung.KLEINUNTERNEHMER)),
+        List.of());
+
+    // When / Then
+    assertThat(useCase.abschluss(Year.of(2026)).steuerzeilen())
+        .containsExactly(
+            new Steuerzeile(
+                new BigDecimal("0.00"),
+                Steuerbefreiung.KLEINUNTERNEHMER,
+                new BigDecimal("700.00"),
+                new BigDecimal("0.00")));
+  }
+
+  @Test
+  void abschluss_whenTheOnlyZeileIsTheKleinunternehmerZeile_thenTheAufteilungStaysVisible() {
+    // Given — #556, Kriterium 13: die Karte erscheint schon bei dieser einen Zeile.
+    gegeben(
+        List.of(
+            mitGrund(
+                LocalDate.of(2026, 4, 1), "1000.00", GESTELLT, Steuerbefreiung.KLEINUNTERNEHMER)),
+        List.of());
+
+    // When / Then
+    assertThat(useCase.abschluss(Year.of(2026)).steuerzeilen())
+        .containsExactly(
+            new Steuerzeile(
+                new BigDecimal("0.00"),
+                Steuerbefreiung.KLEINUNTERNEHMER,
+                new BigDecimal("1000.00"),
+                new BigDecimal("0.00")));
+  }
 }

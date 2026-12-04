@@ -26,6 +26,8 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
  * @param steuersatz der Satz in Prozent, mit dem diese Rechnung rechnet
  * @param einstellungssatz der Satz der Rechnungseinstellungen in Prozent — damit rechnet die Maske,
  *     wenn sie ungespeichert auf „Mit Mehrwertsteuer" zurueckstellt (Plan #544, E3, E13)
+ * @param kleinunternehmer ob in den Rechnungseinstellungen jetzt die Betriebsart Kleinunternehmer
+ *     eingeschaltet ist — nur fuer den Entwurf von Belang (Plan #608, E5)
  * @param zeilen je Position des Angebots eine Zeile, in der Reihenfolge des Angebots
  * @param storno Grund und Verweis des Stornos, {@link Stornoangaben#KEINE} ohne Storno (Plan #514,
  *     E10, E11)
@@ -37,6 +39,7 @@ public record Rechnungsansicht(
     @Nullable String angebotTitel,
     BigDecimal steuersatz,
     BigDecimal einstellungssatz,
+    boolean kleinunternehmer,
     List<Abrechnungszeile> zeilen,
     Stornoangaben storno) {
 

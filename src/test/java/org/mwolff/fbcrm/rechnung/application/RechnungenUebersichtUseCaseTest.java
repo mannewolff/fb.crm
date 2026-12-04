@@ -73,10 +73,17 @@ class RechnungenUebersichtUseCaseTest {
   }
 
   private void gegebeneEinstellungen(final String steuersatz) {
+    gegebeneEinstellungen(steuersatz, false);
+  }
+
+  private void gegebeneEinstellungen(final String steuersatz, final boolean kleinunternehmer) {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal(steuersatz), 10, false));
+                new Nummernmuster("R{JJ}-{NNNN}"),
+                new BigDecimal(steuersatz),
+                10,
+                kleinunternehmer));
   }
 
   @Test
@@ -249,6 +256,27 @@ class RechnungenUebersichtUseCaseTest {
         .singleElement()
         .extracting(Rechnungslistenzeile::brutto)
         .isEqualTo(new BigDecimal("9520.00"));
+  }
+
+  @Test
+  void rechnungen_forAnEntwurfInTheKleinunternehmerBetrieb_thenTheBruttoIsTheNetto() {
+    // Given — Plan #608, E4: der Schalter ist an, die Einstellungen sagen weiter 19 Prozent.
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(Rechnungsdoppel.entwurf(2L, List.of(Rechnungsdoppel.beratung("80.00")))));
+    when(angebote.findAlle(Optional.empty())).thenReturn(List.of(Rechnungsdoppel.angebot()));
+    when(firmen.findAllById(any()))
+        .thenReturn(List.of(Rechnungsdoppel.firma(Rechnungsdoppel.FIRMA, "Adler AG")));
+    gegebeneEinstellungen("19.00", true);
+
+    // When
+    final List<Rechnungslistenzeile> zeilen = useCase.rechnungen();
+
+    // Then
+    assertThat(zeilen)
+        .singleElement()
+        .extracting(Rechnungslistenzeile::brutto)
+        .isEqualTo(new BigDecimal("8000.00"));
   }
 
   @Test

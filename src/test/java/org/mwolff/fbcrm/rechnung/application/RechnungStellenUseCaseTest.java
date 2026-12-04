@@ -674,6 +674,183 @@ class RechnungStellenUseCaseTest {
             rechnung -> assertThat(rechnung.steuerhinweis()).isEqualTo(grund.hinweis()));
   }
 
+  /** Der Schalter der Betriebsart ist an; der Satz bleibt gespeichert (Plan #608, E1). */
+  private void kleinunternehmerMitSatz(final String steuersatz) {
+    when(einstellungen.lies())
+        .thenReturn(
+            new Rechnungseinstellungen(
+                new Nummernmuster(MUSTER_MIT_JAHR),
+                new BigDecimal(steuersatz),
+                ZAHLUNGSZIEL,
+                true));
+  }
+
+  /** Der Entwurf ueber 80 Stunden, ohne Grund oder mit dem gewaehlten. */
+  private static Rechnung entwurfMitWahl(final @Nullable Steuerbefreiung wahl) {
+    return wahl == null ? entwurfUeber("80.00") : entwurfMit(wahl);
+  }
+
+  /** Jede Wahl am Entwurf: ohne Grund und jeder waehlbare Grund (#556, Kriterium 4). */
+  private static Stream<Arguments> jedeWahl() {
+    return Stream.of(
+        Arguments.of((Steuerbefreiung) null),
+        Arguments.of(Steuerbefreiung.GESCHAEFTSKUNDE_EU),
+        Arguments.of(Steuerbefreiung.AUSSERHALB_EU),
+        Arguments.of(Steuerbefreiung.BILDUNGSLEISTUNG));
+  }
+
+  @ParameterizedTest
+  @MethodSource("jedeWahl")
+  void stelle_inTheKleinunternehmerBetriebGivenAKundeInOesterreich_thenOutOfScopeWithoutANummer(
+      final @Nullable Steuerbefreiung wahl) {
+    // Given — #556, Kriterium 7; Plan #608, E7: allein das Land zaehlt, gleich welche Wahl.
+    entwurfLiegt(entwurfMitWahl(wahl));
+    angabenSind(firmaIn("AT", "ATU12345678"), Rechnungsdoppel.eigeneAngaben());
+    kleinunternehmerMitSatz("19.00");
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.stelle(ENTWURF, GELESEN, MANFRED))
+        .isInstanceOf(RechnungAusserhalbDesUmfangs.class)
+        .hasMessage(
+            "Diese Rechnung kann fb.crm nicht als E-Rechnung stellen: "
+                + "Der Kunde sitzt nicht in Deutschland. Im Kleinunternehmer-Betrieb stellt fb.crm"
+                + " Rechnungen nur an Kunden in Deutschland.");
+    verifyNoInteractions(nummernkreis, rechnungsnummern, drucker, dokumente, briefboegen);
+    verify(rechnungen, never()).saveAndFlush(any());
+    verify(rechnungen, never()).save(any());
+    verify(angebote, never()).save(any());
+  }
+
+  @Test
+  void stelle_inTheKleinunternehmerBetriebGivenAKundeWithoutLand_thenOutOfScope() {
+    // Given
+    entwurfLiegt(entwurfUeber("80.00"));
+    angabenSind(
+        new Firma(
+            Rechnungsdoppel.firma().id(),
+            Rechnungsdoppel.FIRMENNAME,
+            new Anschrift("Hauptstrasse 1", "28195", "Bremen", null),
+            null,
+            null,
+            true,
+            Rechnungsdoppel.ANGELEGT,
+            Rechnungsdoppel.ANGELEGT,
+            0L,
+            null),
+        Rechnungsdoppel.eigeneAngaben());
+    kleinunternehmerMitSatz("19.00");
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.stelle(ENTWURF, GELESEN, MANFRED))
+        .isInstanceOf(RechnungAusserhalbDesUmfangs.class)
+        .hasMessageEndingWith(RechnungAusserhalbDesUmfangs.AUSLAND_KLEINUNTERNEHMER);
+    verifyNoInteractions(nummernkreis);
+  }
+
+  @Test
+  void stelle_inTheKleinunternehmerBetriebAbroadAndMissingPflichtangaben_thenTheLandComesFirst() {
+    // Given — #556, Kriterium 7: die Meldung kommt vor der Liste fehlender Angaben.
+    entwurfLiegt(entwurfMit(Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+    angabenSind(firmaIn("AT"), OHNE_ANGABEN);
+    kleinunternehmerMitSatz("19.00");
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.stelle(ENTWURF, GELESEN, MANFRED))
+        .isInstanceOf(RechnungAusserhalbDesUmfangs.class)
+        .hasMessageEndingWith(RechnungAusserhalbDesUmfangs.AUSLAND_KLEINUNTERNEHMER);
+    verifyNoInteractions(nummernkreis);
+  }
+
+  @Test
+  void
+      stelle_inTheKleinunternehmerBetriebInDeutschlandWithMissingPflichtangaben_thenTheyAreNamed() {
+    // Given — im Inland greift die Pruefung der Pflichtangaben wie sonst.
+    entwurfLiegt(entwurfUeber("80.00"));
+    angabenSind(Rechnungsdoppel.firma(), ohneBankverbindung());
+    kleinunternehmerMitSatz("19.00");
+
+    // When
+    final PflichtangabenFehlen fehler =
+        catchThrowableOfType(
+            PflichtangabenFehlen.class, () -> useCase.stelle(ENTWURF, GELESEN, MANFRED));
+
+    // Then
+    assertThat(fehler.felder()).containsOnlyKeys("iban", "kontoinhaber");
+    verifyNoInteractions(nummernkreis);
+  }
+
+  @ParameterizedTest
+  @MethodSource("jedeWahl")
+  void stelle_inTheKleinunternehmerBetrieb_thenKleinunternehmerSatzZeroAndTheHinweisAreFest(
+      final @Nullable Steuerbefreiung wahl) {
+    // Given — #556, Kriterien 4 und 9; Plan #608, E7: die Wahl des Entwurfs wirkt nicht, der
+    // wirksame Wert ist die Betriebsart.
+    entwurfLiegt(entwurfMitWahl(wahl));
+    angabenSind(Rechnungsdoppel.firma(), Rechnungsdoppel.eigeneAngaben());
+    kleinunternehmerMitSatz("19.00");
+    when(nummernkreis.ziehe(anyInt())).thenReturn(1);
+    schreibenUndDruckenGelingen();
+    when(rechnungen.findByAngebot(Rechnungsdoppel.ANGEBOT))
+        .thenReturn(List.of(gestelltUeber("80.00")));
+
+    // When
+    useCase.stelle(ENTWURF, GELESEN, MANFRED);
+
+    // Then
+    verify(rechnungen).saveAndFlush(festgeschrieben.capture());
+    assertThat(festgeschrieben.getValue())
+        .satisfies(
+            rechnung -> assertThat(rechnung.zustand()).isEqualTo(Rechnungszustand.GESTELLT),
+            rechnung -> assertThat(rechnung.nummer()).isEqualTo(NUMMER),
+            rechnung -> assertThat(rechnung.steuersatz()).isEqualByComparingTo("0.00"),
+            rechnung ->
+                assertThat(rechnung.steuerbefreiung()).isEqualTo(Steuerbefreiung.KLEINUNTERNEHMER),
+            rechnung ->
+                assertThat(rechnung.steuerhinweis())
+                    .isEqualTo(Steuerbefreiung.KLEINUNTERNEHMER.hinweis())
+                    .isEqualTo(
+                        "Gemäß § 19 UStG wird keine Umsatzsteuer berechnet (Kleinunternehmer)."));
+  }
+
+  @Test
+  void stelle_inTheKleinunternehmerBetriebWithASteuersatzOfZero_thenNotRejected() {
+    // Given — #556, Kriterium 6: die Meldung „Der Steuersatz beträgt 0 %." kommt nicht.
+    entwurfLiegt(entwurfUeber("80.00"));
+    angabenSind(Rechnungsdoppel.firma(), Rechnungsdoppel.eigeneAngaben());
+    kleinunternehmerMitSatz("0.00");
+    when(nummernkreis.ziehe(anyInt())).thenReturn(1);
+    schreibenUndDruckenGelingen();
+    when(rechnungen.findByAngebot(Rechnungsdoppel.ANGEBOT))
+        .thenReturn(List.of(gestelltUeber("80.00")));
+
+    // When
+    final Rechnung gestellt = useCase.stelle(ENTWURF, GELESEN, MANFRED);
+
+    // Then
+    assertThat(gestellt.steuerbefreiung()).isEqualTo(Steuerbefreiung.KLEINUNTERNEHMER);
+    assertThat(gestellt.steuersatz()).isEqualByComparingTo("0.00");
+  }
+
+  @Test
+  void stelle_inTheKleinunternehmerBetriebWithTheEuGrund_thenNoEuPflichtangabenAreDemanded() {
+    // Given — Plan #608, E7: die Pflichtangaben pruefen mit dem wirksamen Wert. Der Kunde hat
+    // keine USt-IdNr., und die eigenen Angaben tragen nur die Steuernummer; mit dem EU-Grund
+    // fehlten beide.
+    entwurfLiegt(entwurfMit(Steuerbefreiung.GESCHAEFTSKUNDE_EU));
+    angabenSind(Rechnungsdoppel.firma(), mitSteuerangaben("75/123/45678", null));
+    kleinunternehmerMitSatz("19.00");
+    when(nummernkreis.ziehe(anyInt())).thenReturn(1);
+    schreibenUndDruckenGelingen();
+    when(rechnungen.findByAngebot(Rechnungsdoppel.ANGEBOT))
+        .thenReturn(List.of(gestelltUeber("80.00")));
+
+    // When
+    final Rechnung gestellt = useCase.stelle(ENTWURF, GELESEN, MANFRED);
+
+    // Then
+    assertThat(gestellt.steuerbefreiung()).isEqualTo(Steuerbefreiung.KLEINUNTERNEHMER);
+  }
+
   @Test
   void stelle_givenTheEuGrund_thenTheEmpfaengerCarriesTheUstIdOfTheKunde() {
     // Given
