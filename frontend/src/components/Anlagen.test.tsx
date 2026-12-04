@@ -1,13 +1,16 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { ThemeProvider } from '@mui/material/styles';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { afterAll, afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 
 import Anlagen from './Anlagen';
+import type { Anlage } from '../api/anlagen';
 import { MAX_UPLOAD_BYTE } from '../lib/dateigroesse';
 import { fetchNachPfad, formularWeg, json, leer, problem } from '../test/fetchNachPfad';
 import { alsRolle } from '../test/rechteDoppel';
 import { renderMitTheme } from '../test/render';
+import { theme } from '../theme';
 
 vi.mock('../auth/rechte', () => import('../test/rechteDoppel'));
 
@@ -627,5 +630,152 @@ describe('Anlagen — anzeigen (Kriterium 15)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(taste).toHaveFocus();
     expect(objektUrl.gebeFrei).toHaveBeenCalledWith('blob:fbcrm/vorschau');
+  });
+});
+
+describe('Anlagen — eine Anlage von aussen (Issue #629)', () => {
+  /** Das erzeugte Angebotsdokument, wie die Ansicht es hereinreicht. */
+  const DOKUMENT = {
+    id: 12,
+    dateiName: 'Angebot-AN-2026-0007.pdf',
+    groesse: 4096,
+    vorschauArt: 'PDF' as const,
+    createdAt: '2026-10-01T10:00:00Z',
+  };
+
+  /**
+   * Die Karte mit einem Zugang; `zeige` reicht einen neuen herein, ohne sie neu aufzubauen.
+   *
+   * Dieselbe Karte ist der Kern des Funds: Ein Neuaufbau verwarf, was in ihr noch unterwegs war.
+   */
+  function renderMitZugang() {
+    const baum = (zugang: Anlage | null) => (
+      <ThemeProvider theme={theme}>
+        <MemoryRouter>
+          <Anlagen angebotId={9} zugang={zugang} />
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+    const { rerender } = render(baum(null));
+    return {
+      zeige: (zugang: Anlage) => {
+        rerender(baum(zugang));
+      },
+    };
+  }
+
+  it('stellt den Zugang zuoberst, ohne die Liste neu zu lesen', async () => {
+    const fetchMock = fetchNachPfad({ [`GET ${WEG}`]: json(200, { anlagen: [ALTE] }) });
+
+    const { zeige } = renderMitZugang();
+    await screen.findByText(ALTE.dateiName);
+    zeige(DOKUMENT);
+
+    expect(await screen.findByText(DOKUMENT.dateiName)).toBeInTheDocument();
+    expect(namen()).toEqual([DOKUMENT.dateiName, ALTE.dateiName]);
+    expect(screen.getByTestId('karte-anzahl')).toHaveTextContent('2');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('fuehrt eine schon gefuehrte Anlage nicht ein zweites Mal', async () => {
+    fetchNachPfad({ [`GET ${WEG}`]: json(200, { anlagen: [ALTE] }) });
+
+    const { zeige } = renderMitZugang();
+    await screen.findByText(ALTE.dateiName);
+    zeige(DOKUMENT);
+    await screen.findByText(DOKUMENT.dateiName);
+    // Ein neues Objekt mit derselben Kennung — wie eine zweite Antwort zu derselben Anlage.
+    zeige({ ...DOKUMENT });
+
+    expect(namen()).toEqual([DOKUMENT.dateiName, ALTE.dateiName]);
+  });
+
+  it('behaelt einen Zugang, der waehrend des Lesens eintrifft, auch wenn die Liste ihn nicht kennt', async () => {
+    const lesen = angehalten(json(200, { anlagen: [ALTE] }));
+    fetchNachPfad({ [`GET ${WEG}`]: lesen.weg });
+
+    const { zeige } = renderMitZugang();
+    zeige(DOKUMENT);
+    lesen.loesen();
+
+    expect(await screen.findByText(ALTE.dateiName)).toBeInTheDocument();
+    expect(namen()).toEqual([DOKUMENT.dateiName, ALTE.dateiName]);
+  });
+
+  it('fuehrt einen Zugang, den die gelesene Liste schon kennt, nur einmal', async () => {
+    const lesen = angehalten(json(200, { anlagen: [DOKUMENT, ALTE] }));
+    fetchNachPfad({ [`GET ${WEG}`]: lesen.weg });
+
+    const { zeige } = renderMitZugang();
+    zeige(DOKUMENT);
+    lesen.loesen();
+
+    expect(await screen.findByText(ALTE.dateiName)).toBeInTheDocument();
+    expect(namen()).toEqual([DOKUMENT.dateiName, ALTE.dateiName]);
+  });
+
+  it('behaelt den Zugang, wenn ein Hochladen danach endet', async () => {
+    const nutzer = userEvent.setup();
+    const hochladen = angehalten(json(201, NEUE));
+    fetchNachPfad({
+      [`GET ${WEG}`]: json(200, { anlagen: [ALTE] }),
+      [`POST ${WEG}`]: hochladen.weg,
+    });
+
+    const { zeige } = renderMitZugang();
+    await screen.findByText(ALTE.dateiName);
+    await nutzer.upload(dateifeld(), dateiMitGroesse(NEUE.dateiName, NEUE.groesse));
+    zeige(DOKUMENT);
+    await screen.findByText(DOKUMENT.dateiName);
+    hochladen.loesen();
+
+    expect(await screen.findByText(NEUE.dateiName)).toBeInTheDocument();
+    expect(namen()).toEqual([NEUE.dateiName, DOKUMENT.dateiName, ALTE.dateiName]);
+  });
+
+  it('nimmt beim Wechsel des Angebots nichts aus der Liste des vorigen mit', async () => {
+    const zehn = angehalten(json(200, { anlagen: [TABELLE] }));
+    fetchNachPfad({
+      [`GET ${WEG}`]: json(200, { anlagen: [ALTE] }),
+      'GET /api/angebote/10/anlagen': zehn.weg,
+    });
+    const baum = (angebotId: number) => (
+      <ThemeProvider theme={theme}>
+        <MemoryRouter>
+          <Anlagen angebotId={angebotId} />
+        </MemoryRouter>
+      </ThemeProvider>
+    );
+
+    const { rerender } = render(baum(9));
+    await screen.findByText(ALTE.dateiName);
+    rerender(baum(10));
+    zehn.loesen();
+
+    expect(await screen.findByText(TABELLE.dateiName)).toBeInTheDocument();
+    expect(namen()).toEqual([TABELLE.dateiName]);
+  });
+
+  it('behaelt den Zugang, wenn ein Loeschen danach endet', async () => {
+    const nutzer = userEvent.setup();
+    const loeschen = angehalten(leer(204));
+    fetchNachPfad({
+      [`GET ${WEG}`]: json(200, { anlagen: [ALTE] }),
+      [`DELETE ${WEG}/1`]: loeschen.weg,
+    });
+
+    const { zeige } = renderMitZugang();
+    await screen.findByText(ALTE.dateiName);
+    await waehle(nutzer, ALTE.dateiName, 'Löschen');
+    const frage = await screen.findByRole('dialog');
+    await nutzer.click(within(frage).getByRole('button', { name: 'Löschen' }));
+    zeige(DOKUMENT);
+    await screen.findByText(DOKUMENT.dateiName);
+    loeschen.loesen();
+
+    await waitFor(() => {
+      expect(screen.queryByText(ALTE.dateiName)).not.toBeInTheDocument();
+    });
+    expect(namen()).toEqual([DOKUMENT.dateiName]);
   });
 });

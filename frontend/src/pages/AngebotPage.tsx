@@ -31,6 +31,7 @@ import {
   angebotsdokumentErzeugen,
 } from '../api/angebote';
 import type { Angebot, AngebotPosition } from '../api/angebote';
+import type { Anlage } from '../api/anlagen';
 import type { FieldErrors } from '../api/client';
 import { useRechte } from '../auth/rechte';
 import { angebotAbrechnung, rechnungAnlegen } from '../api/rechnungen';
@@ -153,8 +154,9 @@ import { ABSTAND_BUEHNE, RADIUS_RUND, TASTE_INNENABSTAND, ZAHLEN_KLASSE } from '
  * E18): „Angebotsdokument erzeugen" steht weich bei „Bearbeiten", am Kundenangebot und nicht am
  * stornierten. Ohne Position ist die Taste gesperrt, und der Satz daneben sagt, warum. Das Erzeugen
  * legt den gezeigten Stand vor wie jeder Wechsel, aendert ihn aber nicht: Aus der Antwort kommt
- * allein die Nummer in die Ansicht, die Version bleibt. Die Karte „Anlagen" baut sich danach neu
- * auf — ein Zaehler erzeugter Dokumente ist ihr Schluessel — und liest ihre Liste vom Server.
+ * allein die Nummer in die Ansicht, die Version bleibt. Die Anlage aus der Antwort tritt zuoberst
+ * in die Karte „Anlagen"; die Karte bleibt dabei dieselbe, damit ein Hochladen, das noch laeuft,
+ * seine Datei oder seine Meldung nicht verliert (Issue #629).
  * Fehlende Angaben stehen als Liste ueber der Karte ({@link Pflichtangaben}), ein
  * Bearbeitungskonflikt als {@link Konfliktmeldung}, jede andere Abweisung mit dem Satz des Servers.
  *
@@ -724,8 +726,8 @@ function Angebotsansicht() {
   const [abweisung, setzeAbweisung] = useState<unknown>(null);
   // Die Angaben, die der Server fuer das Angebotsdokument vermisst (#504, Kriterium 15).
   const [fehlende, setzeFehlende] = useState<FieldErrors | null>(null);
-  // Zaehlt die erzeugten Dokumente — als Schluessel baut er die Karte „Anlagen" neu auf (E17).
-  const [dokumente, setzeDokumente] = useState(0);
+  // Das zuletzt erzeugte Dokument — die Karte „Anlagen" stellt es zuoberst (Issue #629).
+  const [erzeugt, setzeErzeugt] = useState<Anlage | null>(null);
   const [laeuft, setzeLaeuft] = useState(false);
   const [wahlOffen, setzeWahlOffen] = useState(false);
   const [wahlmeldung, setzeWahlmeldung] = useState<string | null>(null);
@@ -820,7 +822,8 @@ function Angebotsansicht() {
    *
    * Aus der Antwort kommt nur die Nummer in die Ansicht. Die Version bleibt die gezeigte: Das
    * Erzeugen aendert den Stand des Angebots nicht (E14), und ein Wechsel danach legt weiter sie
-   * vor. Der Zaehler baut die Karte „Anlagen" neu auf, die ihre Liste dann selbst liest.
+   * vor. Die Anlage aus der Antwort geht an die Karte „Anlagen", die sie zuoberst stellt — ohne
+   * Neuaufbau, der ein laufendes Hochladen verwerfen wuerde (Issue #629).
    *
    * Scheitert es, entsteht nichts: fehlende Angaben stehen als Liste, ein Bearbeitungskonflikt als
    * Konfliktmeldung, alles andere — Umfang, storniert, intern, Ausfall — als Meldung.
@@ -836,7 +839,7 @@ function Angebotsansicht() {
         art: 'daten',
         angebot: { ...angebot, angebotsnummer: dokument.angebotsnummer },
       });
-      setzeDokumente((zahl) => zahl + 1);
+      setzeErzeugt(dokument.anlage);
     } catch (ursache: unknown) {
       const felder = feldMeldungen(ursache);
       if (istBearbeitungskonflikt(ursache)) {
@@ -1243,8 +1246,8 @@ function Angebotsansicht() {
         >
           {rechnungenInhalt(abrechnung)}
         </Karte>
-        {/* Jedes erzeugte Dokument baut die Karte neu auf; sie liest ihre Liste dann selbst (E17). */}
-        <Anlagen key={dokumente} angebotId={angebot.id} />
+        {/* Das erzeugte Dokument tritt hinzu; die Karte bleibt samt laufendem Hochladen (#629). */}
+        <Anlagen angebotId={angebot.id} zugang={erzeugt} />
         <Kommentare angebotId={angebot.id} />
       </>
     );

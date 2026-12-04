@@ -62,11 +62,23 @@ import WeicheTaste from './WeicheTaste';
  * E16). Eine Anlage traegt keine Version, das Loeschen legt darum keinen Stand vor. Hat sie jemand
  * inzwischen geloescht — ein anderer oder man selbst in einem anderen Fenster —, steht die
  * {@link Konfliktmeldung} im Bereich, und „Zur Übersicht" fuehrt zur Liste der Angebote.
+ *
+ * <b>Eine Anlage von aussen tritt hinzu, die Karte bleibt</b> (Issue #629). Das erzeugte
+ * Angebotsdokument reicht die Ansicht als `zugang` herein, und es tritt zuoberst in die Liste —
+ * ohne dass die Karte neu aufgebaut oder ihre Liste neu gelesen wird. Ein Neuaufbau verwarf ein
+ * Hochladen, das noch unterwegs war: Seine Antwort traf die abgebaute Karte, und die Datei oder
+ * ihre Meldung fehlte in der sichtbaren. Aus demselben Grund schreibt jede Aenderung der Liste auf
+ * den jeweils neuesten Stand und nicht auf den, der beim Anstossen galt.
  */
 
 export interface AnlagenProps {
   /** Das Angebot, an dem die Anlagen haengen. */
   readonly angebotId: number;
+  /**
+   * Eine Anlage, die ausserhalb der Karte entstanden ist — das erzeugte Angebotsdokument
+   * (Issue #629). Jede neue tritt zuoberst in die Liste; eine schon gefuehrte bleibt, wo sie steht.
+   */
+  readonly zugang?: Anlage | null;
 }
 
 const LAEDT = 'Die Anlagen werden geladen …';
@@ -129,6 +141,22 @@ async function laden(angebotId: number): Promise<readonly Anlage[] | null> {
   }
 }
 
+/** Die Liste mit dem Zugang zuoberst; eine schon gefuehrte Anlage bleibt, wo sie steht. */
+function mitZugang(anlagen: readonly Anlage[], zugang: Anlage): readonly Anlage[] {
+  return anlagen.some((anlage) => anlage.id === zugang.id) ? anlagen : [zugang, ...anlagen];
+}
+
+/**
+ * Die gelesene Liste samt dem, was waehrend des Lesens hinzutrat.
+ *
+ * Trifft ein Zugang ein, solange die Liste noch gelesen wird, kann die Antwort des Servers aelter
+ * sein als er. Er bleibt dann zuoberst stehen, statt von ihr verdraengt zu werden.
+ */
+function vereinigt(gelesen: readonly Anlage[], bisher: readonly Anlage[]): readonly Anlage[] {
+  const hinzu = bisher.filter((anlage) => !gelesen.some((alte) => alte.id === anlage.id));
+  return [...hinzu, ...gelesen];
+}
+
 /**
  * Die Anlage mit belegter Vorschauart, oder `null`, wenn es zu ihr keine Vorschau gibt.
  *
@@ -149,7 +177,7 @@ function vorpruefung(datei: File): string | null {
   return datei.size > MAX_UPLOAD_BYTE ? ZU_GROSS : null;
 }
 
-export default function Anlagen({ angebotId }: AnlagenProps) {
+export default function Anlagen({ angebotId, zugang = null }: AnlagenProps) {
   const { darfFachlichSchreiben } = useRechte();
   const [stand, setzeStand] = useState<Stand>('laedt');
   const [anlagen, setzeAnlagen] = useState<readonly Anlage[]>([]);
@@ -165,6 +193,8 @@ export default function Anlagen({ angebotId }: AnlagenProps) {
   useEffect(() => {
     let aktuell = true;
     setzeStand('laedt');
+    // Was ein anderes Angebot fuehrte, gehoert nicht in die Liste dieses (siehe `vereinigt`).
+    setzeAnlagen([]);
     void laden(angebotId).then((gelesen) => {
       // Nach dem Ausbau — und nach einem Wechsel des Angebots — schreibt dieser Lauf nichts mehr.
       if (!aktuell) {
@@ -174,7 +204,7 @@ export default function Anlagen({ angebotId }: AnlagenProps) {
         setzeStand('ausfall');
         return;
       }
-      setzeAnlagen(gelesen);
+      setzeAnlagen((bisher) => vereinigt(gelesen, bisher));
       setzeStand('gelesen');
     });
     return () => {
@@ -182,12 +212,19 @@ export default function Anlagen({ angebotId }: AnlagenProps) {
     };
   }, [angebotId]);
 
+  useEffect(() => {
+    if (zugang !== null) {
+      setzeAnlagen((bisher) => mitZugang(bisher, zugang));
+    }
+  }, [zugang]);
+
   /** Laedt die Datei hoch und stellt die Antwort zuoberst (Kriterien 2, 4, 14). */
   const hochladen = async (datei: File) => {
     setzeLaeuft(true);
     try {
       const neu = await anlageHochladen(angebotId, datei);
-      setzeAnlagen([neu, ...anlagen]);
+      // Auf den neuesten Stand: Waehrend des Hochladens kann ein Zugang hinzugetreten sein.
+      setzeAnlagen((bisher) => [neu, ...bisher]);
     } catch (ursache: unknown) {
       // Die Feldmeldung des Servers zu `datei` ist der genauere Satz; ohne sie bleibt der Ausfall.
       setzeMeldung(meldungAm(feldMeldungen(ursache), FELD) ?? AUSFALL_HOCHLADEN);
@@ -225,7 +262,7 @@ export default function Anlagen({ angebotId }: AnlagenProps) {
     setzeLaeuft(true);
     try {
       await anlageLoeschen(angebotId, anlage.id);
-      setzeAnlagen(anlagen.filter((alte) => alte.id !== anlage.id));
+      setzeAnlagen((bisher) => bisher.filter((alte) => alte.id !== anlage.id));
     } catch (ursache: unknown) {
       if (istBearbeitungskonflikt(ursache)) {
         setzeAbweisung(ursache);
