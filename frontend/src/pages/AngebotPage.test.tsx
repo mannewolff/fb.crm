@@ -2434,7 +2434,6 @@ describe('AngebotPage — das Angebotsdokument (Issue #586; #504, Kriterien 1, 5
     const nutzer = userEvent.setup();
     const fetchMock = fetchNachPfad({
       ...LEERE_BEREICHE,
-      [ANLAGEN]: nacheinander(json(200, { anlagen: [] }), json(200, { anlagen: [DOKUMENT] })),
       'GET /api/angebote/9': json(200, ANGELEGT),
       [WEG_DOKUMENT]: ERZEUGT,
     });
@@ -2447,11 +2446,103 @@ describe('AngebotPage — das Angebotsdokument (Issue #586; #504, Kriterien 1, 5
     // Die Nummer steht bei den Angaben, das PDF ohne Neuladen der Seite in der Karte „Anlagen".
     expect(await angaben().findByText(NUMMER)).toBeInTheDocument();
     expect(await screen.findByText(DOKUMENT.dateiName)).toBeInTheDocument();
-    expect(aufrufe(fetchMock, ANLAGEN)).toBe(2);
+    // Die Anlage kommt aus der Antwort; die Karte bleibt und liest ihre Liste nicht neu (#629).
+    expect(aufrufe(fetchMock, ANLAGEN)).toBe(1);
     // Der Status ist weiter „Angelegt", und das Angebot wurde nicht neu gelesen.
     expect(angaben().getByTestId('chip')).toHaveTextContent('Angelegt');
     expect(aufrufe(fetchMock, 'GET /api/angebote/9')).toBe(1);
     expect(vorgelegteStaende(fetchMock, WEG_DOKUMENT)).toEqual(['"0"']);
+  });
+
+  /**
+   * Ein Hochladen laeuft noch, waehrend das Dokument entsteht (Issue #629).
+   *
+   * Die Karte „Anlagen" bleibt dabei dieselbe: Die spaete Antwort des Hochladens landet in der
+   * sichtbaren Liste — als neue Zeile oder als Meldung — und nicht in einer abgebauten Karte.
+   */
+  describe('waehrend ein Hochladen noch laeuft (Issue #629)', () => {
+    const WEG_HOCHLADEN = 'POST /api/angebote/9/anlagen';
+    const HOCHGELADEN = {
+      id: 13,
+      dateiName: 'Lastenheft.pdf',
+      groesse: 2048,
+      vorschauArt: 'PDF',
+      createdAt: '2026-11-12T09:59:00Z',
+    };
+
+    /** Eine Antwort, die erst auf Abruf eintrifft — so bleibt das Hochladen unterwegs. */
+    function angehalten(antwort: () => Response) {
+      let liefere!: (wert: Response) => void;
+      const spaeter = new Promise<Response>((aufloesen) => {
+        liefere = aufloesen;
+      });
+      return {
+        weg: () => spaeter,
+        loesen: () => {
+          liefere(antwort());
+        },
+      };
+    }
+
+    /** Hochladen anstossen und, solange es laeuft, das Dokument erzeugen. */
+    async function hochladenUndErzeugen(nutzer: ReturnType<typeof userEvent.setup>) {
+      renderSeite();
+      await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+      await screen.findByText('Noch keine Anlage.');
+      await nutzer.upload(
+        screen.getByLabelText('Datei auswählen'),
+        new File(['x'], HOCHGELADEN.dateiName, { type: 'application/pdf' }),
+      );
+      await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+      expect(await angaben().findByText(NUMMER)).toBeInTheDocument();
+      expect(await screen.findByText(DOKUMENT.dateiName)).toBeInTheDocument();
+    }
+
+    it('zeigt die hochgeladene Datei neben dem Dokument, wenn ihre Antwort danach eintrifft', async () => {
+      alsRolle('EMPLOYEE');
+      const nutzer = userEvent.setup();
+      const hochladen = angehalten(json(201, HOCHGELADEN));
+      fetchNachPfad({
+        ...LEERE_BEREICHE,
+        // Liest die Karte nach dem Erzeugen erneut, kennt der Server das Dokument schon, die noch
+        // unterwegs befindliche Datei aber nicht — genau die Lage des Funds.
+        [ANLAGEN]: nacheinander(json(200, { anlagen: [] }), json(200, { anlagen: [DOKUMENT] })),
+        'GET /api/angebote/9': json(200, ANGELEGT),
+        [WEG_DOKUMENT]: ERZEUGT,
+        [WEG_HOCHLADEN]: hochladen.weg,
+      });
+
+      await hochladenUndErzeugen(nutzer);
+      hochladen.loesen();
+
+      expect(await screen.findByText(HOCHGELADEN.dateiName)).toBeInTheDocument();
+      expect(screen.getByText(DOKUMENT.dateiName)).toBeInTheDocument();
+      expect(screen.getAllByTestId('anlage')).toHaveLength(2);
+    });
+
+    it('zeigt die Meldung des Hochladens, wenn es nach dem Erzeugen scheitert', async () => {
+      alsRolle('EMPLOYEE');
+      const nutzer = userEvent.setup();
+      const hochladen = angehalten(leer(503));
+      fetchNachPfad({
+        ...LEERE_BEREICHE,
+        // Liest die Karte nach dem Erzeugen erneut, kennt der Server das Dokument schon, die noch
+        // unterwegs befindliche Datei aber nicht — genau die Lage des Funds.
+        [ANLAGEN]: nacheinander(json(200, { anlagen: [] }), json(200, { anlagen: [DOKUMENT] })),
+        'GET /api/angebote/9': json(200, ANGELEGT),
+        [WEG_DOKUMENT]: ERZEUGT,
+        [WEG_HOCHLADEN]: hochladen.weg,
+      });
+
+      await hochladenUndErzeugen(nutzer);
+      hochladen.loesen();
+
+      expect(
+        await screen.findByText('Die Datei wurde nicht hochgeladen. Bitte später erneut versuchen.'),
+      ).toBeInTheDocument();
+      expect(screen.getByText(DOKUMENT.dateiName)).toBeInTheDocument();
+      expect(screen.getAllByTestId('anlage')).toHaveLength(1);
+    });
   });
 
   it('Szenario: Angaben der Firma fehlen', async () => {
