@@ -1,16 +1,34 @@
+import { fileURLToPath } from 'node:url';
+
 import react from '@vitejs/plugin-react';
+import { normalizePath } from 'vite';
 // defineConfig aus vitest/config, weil der Block `test` unten sonst kein bekanntes Feld
 // ist — mit dem Import aus 'vite' meldet tsc TS2769, sobald die Datei geprueft wird.
 import { defineConfig } from 'vitest/config';
 
-export default defineConfig({
+// Lokaler Zustand des Kits im Repository: Einstellungen und Zugangsdaten wie das Board-Token
+// (.claude/toolbox.cli/tbx.token). Verankert an genau diesem Verzeichnis, nicht als `**/.claude/**`:
+// Eine Arbeitskopie unter <repo>/.claude/worktrees/ wuerde sonst ihr eigenes Frontend sperren.
+const KIT_ZUSTAND = normalizePath(fileURLToPath(new URL('../.claude', import.meta.url)));
+
+/** Maskiert die Zeichen, die picomatch in einem Pfad als Muster lesen wuerde. */
+function alsMuster(pfad: string): string {
+  return pfad.replace(/[*?[\]{}()!@+]/gu, '\\$&');
+}
+
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   server: {
     fs: {
-      // Nur fuer den Testlauf: Vitest laedt die Release-Skripte aus ../scripts, und die
-      // liegen ausserhalb dieses Projektverzeichnisses (Issue #26). Der Dev-Server
-      // serviert von hier nichts — er liefert die Anwendung aus src und leitet /api weiter.
-      allow: ['..'],
+      // Der Dev-Server ist per HTTP erreichbar, sobald jemand seinen Port freigibt; was hier
+      // freigegeben ist, kann jeder ueber /@fs/… lesen (Issue #627). Darum nur das Frontend
+      // selbst. Die Texte aus ../docs, die die Anwendung als Rohtext einbindet, liefert Vite
+      // ohne Freigabe aus, weil sie als importiertes Modul bekannt sind. ../scripts nur im
+      // Testlauf — Vitest laedt die Release-Skripte von dort (Issue #26).
+      allow: mode === 'test' ? ['.', '../scripts'] : ['.'],
+      // Ersetzt Vites Vorgabe, darum stehen deren drei Muster hier mit. Die Sperre fuer
+      // .claude/ haelt auch dann, wenn jemand die Freigabe wieder weitet.
+      deny: ['.env', '.env.*', '*.{crt,pem}', `${alsMuster(KIT_ZUSTAND)}/**`],
     },
     // Im Dev leitet der Vite-Server /api an Spring Boot weiter; in Produktion serviert
     // Spring Boot den Build aus classpath:/static/. Eine Origin, kein CORS (CLAUDE.md).
@@ -73,4 +91,4 @@ export default defineConfig({
       },
     },
   },
-});
+}));
