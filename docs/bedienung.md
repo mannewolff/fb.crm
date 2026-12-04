@@ -32,7 +32,8 @@ Danach ist man angemeldet und sieht die Startseite. Ein Code gilt 10 Minuten und
 er falsch, abgelaufen oder schon benutzt, meldet die Seite „Der Code ist falsch, abgelaufen oder
 schon benutzt. Bitte einen neuen Code anfordern." Über „Andere Adresse" geht es zurück zum ersten
 Schritt, dort fordert man einen neuen Code an oder korrigiert die Adresse. Ist der Mailversand
-ausgeschaltet, steht der Code im Protokoll des Servers (siehe Teil „Betrieb").
+ausgeschaltet, kommt keine Mail: Im Entwicklungsbetrieb steht der Code dann im Protokoll des
+Servers, sonst stellt fb.crm keinen Code aus (siehe Teil „Betrieb").
 
 ### Aufbau der Oberfläche
 

@@ -102,14 +102,17 @@ weiteren Konten legt ein C-Level in fb.crm selbst an (Abschnitt „Weitere Konte
    anfordern" wählen. Mit falschem Schlüssel weist die Seite die Anfrage ab, und fb.crm verschickt
    keinen Code.
 3. fb.crm schickt sofort einen sechsstelligen Code. Mit eingeschaltetem Mailversand kommt er per
-   Mail an die eingegebene Adresse; ohne Mailversand steht er im Protokoll des Servers (siehe
-   unten).
+   Mail an die eingegebene Adresse; ohne Mailversand steht er nur im Entwicklungsbetrieb
+   (`FBCRM_DEV_MODE=true`) im Protokoll des Servers (siehe unten). Außerhalb des
+   Entwicklungsbetriebs stellt fb.crm ohne Mailversand keinen Code aus; dort vor der Einrichtung
+   den Mailversand einrichten (Abschnitt „Mailversand einrichten").
 4. Den Code in das Feld „Code" eintippen und „Einrichten" wählen. Erst jetzt entsteht das Konto,
    und man ist angemeldet.
 
 ### Code aus dem Protokoll
 
-Ist der Mailversand ausgeschaltet, schreibt fb.crm jeden Code in das
+Ist der Mailversand ausgeschaltet und läuft fb.crm im Entwicklungsbetrieb
+(`FBCRM_DEV_MODE=true`, die Vorgabe des lokalen Stacks), schreibt fb.crm jeden Code in das
 Protokoll des Servers, bei der Einrichtung wie bei jeder späteren Anmeldung. Die Zeile lautet
 „Mailversand ausgeschaltet — Einmalcode … gilt bis …" und zeigt sich mit:
 
@@ -118,6 +121,13 @@ docker compose logs fbcrm-api | grep Einmalcode
 ```
 
 Ist der Mailversand eingeschaltet, steht kein Code im Protokoll.
+
+Außerhalb des Entwicklungsbetriebs (`FBCRM_DEV_MODE=false`, etwa unter eigenem Namen oder hinter
+Traefik) steht nie ein Code im Protokoll: Wer die Protokolle des Servers lesen kann, könnte sich
+sonst mit jeder bekannten Adresse anmelden. Ohne Mailversand stellt fb.crm dort keinen Code aus,
+und das Protokoll zeigt stattdessen die Warnung „Mailversand ausgeschaltet und kein
+Entwicklungsbetrieb — es wurde kein Einmalcode ausgestellt." Abhilfe ist, den Mailversand
+einzurichten (Abschnitt „Mailversand einrichten").
 
 Ein Code gilt 10 Minuten und nur einmal. Über „Angaben ändern" geht es zurück zum ersten Schritt,
 dort fordert man einen neuen Code an. Mit eingeschaltetem Mailversand ist die Adresse damit
@@ -165,8 +175,9 @@ muss der Mailversand eingerichtet sein (Abschnitt „Mailversand einrichten"). J
 sich mit einem Code an, den fb.crm an ihre eigene Adresse schickt, und erfährt beim Anlegen ihres
 Kontos per Begrüßungsmail, unter welcher Adresse fb.crm erreichbar ist. Diese Adresse ist
 `FBCRM_BASE_URL`. Ohne Mailversand geht keine Begrüßungsmail hinaus, und die Maske sagt das nach
-dem Anlegen; jeder Code steht dann weiterhin im Protokoll des Servers (Abschnitt „Konto
-einrichten", „Code aus dem Protokoll"), wo ihn nur der Betreiber liest.
+dem Anlegen; einen Code gibt es dann nur im Entwicklungsbetrieb, und zwar im Protokoll des Servers
+(Abschnitt „Konto einrichten", „Code aus dem Protokoll"). Außerhalb des Entwicklungsbetriebs stellt
+fb.crm ohne Mailversand keinen Code aus, und niemand kann sich anmelden.
 
 ### Stillgelegte Konten
 
@@ -206,6 +217,10 @@ FBCRM_DOMAIN=crm.example.org
 FBCRM_ACME_EMAIL=admin@example.org
 ```
 
+Mit `FBCRM_DEV_MODE=false` steht kein Code mehr im Protokoll des Servers. Ohne Mailversand
+kommen dann weder die Einrichtung noch eine Anmeldung zustande; vor dem ersten Start darum auch den
+Mailversand einrichten (Abschnitt „Mailversand einrichten").
+
 Danach starten, wie im Abschnitt „Starten" beschrieben. Caddy holt das Zertifikat beim ersten
 Aufruf der Domain selbst; der Browser zeigt danach keine Warnung. Den Abschnitt „Konto einrichten"
 dann unter der eigenen Domain durchlaufen.
@@ -224,9 +239,10 @@ auf. Compose erstellt dann die betroffenen Container neu.
 ## Mailversand einrichten
 
 fb.crm verschickt den Code für die Anmeldung und die Einrichtung per Mail. Der Mailversand ist zu
-Beginn abgeschaltet; solange er aus ist, steht jeder Code im Protokoll des Servers (Abschnitt „Konto
-einrichten", „Code aus dem Protokoll"). Der Versand ist damit keine Voraussetzung für den Zugang.
-Eingeschaltet wird er in der `.env`:
+Beginn abgeschaltet; solange er aus ist, steht jeder Code nur im Entwicklungsbetrieb
+(`FBCRM_DEV_MODE=true`) im Protokoll des Servers (Abschnitt „Konto einrichten", „Code aus dem
+Protokoll"). Außerhalb des Entwicklungsbetriebs ist der Versand Voraussetzung für den Zugang: Ohne
+ihn stellt fb.crm keinen Code aus. Eingeschaltet wird er in der `.env`:
 
 - `FBCRM_MAIL_ENABLED=true` — schaltet den Versand ein,
 - `FBCRM_MAIL_FROM` — die Absenderadresse der Mails,
@@ -545,8 +561,12 @@ nicht hoch, nennt `docker compose logs fbcrm-api` den Grund.
 - Beim Update auf die erste Version mit der Anmeldung per Code enden alle laufenden Sitzungen einmal;
   E-Mail-Adresse und Anzeigename jedes Kontos bleiben, wie sie waren. Die nächste Anmeldung läuft
   per Code an die Adresse des eigenen Kontos (Teil „Bedienung", „Erste Schritte"). Ist der Mailversand
-  ausgeschaltet, steht der Code im Protokoll des Servers (Abschnitt „Konto einrichten", „Code aus
-  dem Protokoll").
+  ausgeschaltet, steht der Code nur im Entwicklungsbetrieb im Protokoll des Servers (Abschnitt
+  „Konto einrichten", „Code aus dem Protokoll").
+- Beim Update auf die erste Version, die den Code nur im Entwicklungsbetrieb ins Protokoll schreibt,
+  stellt fb.crm mit `FBCRM_DEV_MODE=false` und ausgeschaltetem Mailversand keinen Code mehr aus.
+  Wer so betreibt, richtet den Mailversand vor dem Update ein (Abschnitt „Mailversand
+  einrichten"); sonst kommt danach keine Anmeldung mehr zustande.
 - Beim Update auf die erste Version mit mehreren Konten und Rollen enden alle laufenden Sitzungen
   ebenfalls einmal, weil die Rollen neu sind. Das bisherige Konto ist danach ein C-Level-Konto mit
   unveränderter E-Mail-Adresse und unverändertem Anzeigenamen; die nächste Anmeldung läuft wie

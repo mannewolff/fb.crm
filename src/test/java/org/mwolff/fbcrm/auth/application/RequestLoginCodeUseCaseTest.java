@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -46,6 +47,7 @@ import org.mwolff.fbcrm.auth.domain.LoginCodeRepository;
 import org.mwolff.fbcrm.auth.domain.SecretHasher;
 import org.mwolff.fbcrm.auth.infrastructure.Argon2SecretHasher;
 import org.mwolff.fbcrm.common.NumericCodes;
+import org.mwolff.fbcrm.common.OperationsProperties;
 import org.mwolff.fbcrm.mail.MailProperties;
 import org.mwolff.fbcrm.mail.application.EnqueueMailUseCase;
 import org.slf4j.LoggerFactory;
@@ -61,7 +63,8 @@ import org.springframework.transaction.support.TransactionTemplate;
  *
  * <p>Der Kern sind die beiden Ausgabewege, die sich ausschliessen: Bei eingeschaltetem Versand
  * entsteht ein Zustellauftrag und keine Protokollzeile, bei ausgeschaltetem eine Protokollzeile und
- * kein Auftrag (Kriterium 7).
+ * kein Auftrag (Kriterium 7). Die Protokollzeile gibt es nur im ausdruecklich eingeschalteten
+ * Entwicklungsbetrieb; ausserhalb davon entsteht ohne Versand gar kein Code (Issue #617).
  *
  * <p><b>Die Transaktion wird nachgebildet, nicht gemockt.</b> {@link Transaktionen} fuehrt ueber
  * {@link TransactionTemplate} eine echte Spring-Transaktion samt Synchronisation — nur ohne
@@ -129,15 +132,30 @@ class RequestLoginCodeUseCaseTest {
         List.of());
   }
 
-  private RequestLoginCodeUseCase anwendungsfall(final boolean versand) {
+  private RequestLoginCodeUseCase anwendungsfall(
+      final boolean versand, final boolean entwicklung, final SecretHasher hasher) {
     return new RequestLoginCodeUseCase(
         bestand,
-        HASHER,
+        hasher,
         codes(Integer.parseInt(CODE), Integer.parseInt(ZWEITER_CODE)),
         postausgang,
         schalter(),
         new MailProperties(versand, "no-reply@fbcrm.local", INSTANZ),
+        new OperationsProperties(entwicklung),
         Clock.fixed(JETZT, ZoneOffset.UTC));
+  }
+
+  /**
+   * Ohne Versand im Entwicklungsbetrieb — dem einzigen Fall, in dem der Code ins Protokoll darf.
+   * Mit Versand spielt der Betrieb keine Rolle; die Tests dieses Wegs laufen ausserhalb davon.
+   */
+  private RequestLoginCodeUseCase anwendungsfall(final boolean versand) {
+    return anwendungsfall(versand, !versand, HASHER);
+  }
+
+  /** Stellt in einer Transaktion aus und schliesst sie mit dem Commit ab. */
+  private void stelleAus(final RequestLoginCodeUseCase anwendungsfall) {
+    transaktion.executeWithoutResult(status -> anwendungsfall.ausstellen(MAIL, NAME));
   }
 
   /** Stellt in einer Transaktion aus und schliesst sie mit dem Commit ab. */
@@ -148,6 +166,11 @@ class RequestLoginCodeUseCaseTest {
 
   private void stelleAus(final boolean versand) {
     stelleAus(versand, MAIL, NAME);
+  }
+
+  /** Ohne Versand und ausserhalb des Entwicklungsbetriebs — der Betrieb, den Issue #617 sperrt. */
+  private void stelleImBetriebOhneVersandAus() {
+    stelleAus(anwendungsfall(false, false, HASHER));
   }
 
   /** Der bisherige Code der Adresse, ausgestellt vor fuenf Minuten. */
@@ -203,7 +226,7 @@ class RequestLoginCodeUseCaseTest {
   }
 
   @Test
-  void ausstellen_withMailDisabled_thenWritesExactlyOneLogLineWithTheCode() {
+  void ausstellen_withMailDisabledInDevMode_thenWritesExactlyOneLogLineWithTheCode() {
     // When
     stelleAus(false);
 
@@ -212,7 +235,7 @@ class RequestLoginCodeUseCaseTest {
   }
 
   @Test
-  void ausstellen_withMailDisabled_thenTheLogLineNamesWhenTheCodeExpires() {
+  void ausstellen_withMailDisabledInDevMode_thenTheLogLineNamesWhenTheCodeExpires() {
     // When
     stelleAus(false);
 
@@ -224,7 +247,7 @@ class RequestLoginCodeUseCaseTest {
   }
 
   @Test
-  void ausstellen_withMailDisabled_thenEnqueuesNothing() {
+  void ausstellen_withMailDisabledInDevMode_thenEnqueuesNothing() {
     // When — E10: ein unzustellbarer Auftrag liesse den Code im Klartext liegen.
     stelleAus(false);
 
@@ -233,7 +256,7 @@ class RequestLoginCodeUseCaseTest {
   }
 
   @Test
-  void ausstellen_withMailDisabled_thenWritesTheLogLineOnlyAfterTheCommit() {
+  void ausstellen_withMailDisabledInDevMode_thenWritesTheLogLineOnlyAfterTheCommit() {
     // Given
     final RequestLoginCodeUseCase anwendungsfall = anwendungsfall(false);
 
@@ -249,7 +272,7 @@ class RequestLoginCodeUseCaseTest {
   }
 
   @Test
-  void ausstellen_withMailDisabled_whenTheTransactionRollsBack_thenLeavesNoLogLine() {
+  void ausstellen_withMailDisabledInDevMode_whenTheTransactionRollsBack_thenLeavesNoLogLine() {
     // Given
     final RequestLoginCodeUseCase anwendungsfall = anwendungsfall(false);
 
@@ -262,6 +285,78 @@ class RequestLoginCodeUseCaseTest {
 
     // Then
     assertThat(protokollzeilen()).isEmpty();
+  }
+
+  @Test
+  void ausstellen_withMailEnabledInDevMode_thenStillEnqueuesAndWritesNoCodeIntoTheLog() {
+    // When — der Versand hat Vorrang: Auch im Entwicklungsbetrieb geht der Code nur in die Mail.
+    stelleAus(anwendungsfall(true, true, HASHER));
+
+    // Then
+    verify(postausgang, times(1)).enqueue(eq(MAIL), anyString(), anyString());
+    assertThat(protokollzeilen()).noneMatch(zeile -> zeile.contains(CODE));
+  }
+
+  @Test
+  void ausstellen_withMailDisabledOutsideDevMode_thenWritesNoCodeIntoTheLog() {
+    // When — Issue #617: wer nur das Protokoll lesen darf, liest dort keinen Code.
+    stelleImBetriebOhneVersandAus();
+
+    // Then
+    assertThat(protokollzeilen()).noneMatch(zeile -> zeile.matches("(?s).*\\b\\d{6}\\b.*"));
+  }
+
+  @Test
+  void ausstellen_withMailDisabledOutsideDevMode_thenIssuesNoCode() {
+    // When — ohne sicheren Zustellweg kein Code, auch keiner, der nur in der Tabelle laege.
+    stelleImBetriebOhneVersandAus();
+
+    // Then
+    assertThat(bestand.zeilen()).isEmpty();
+    verifyNoInteractions(postausgang);
+  }
+
+  @Test
+  void ausstellen_withMailDisabledOutsideDevMode_givenAPreviousCode_thenLeavesItUntouched() {
+    // Given
+    final LoginCode bisheriger = bisherigerCode();
+
+    // When — es wird nichts ausgestellt, also auch nichts entwertet.
+    stelleImBetriebOhneVersandAus();
+
+    // Then
+    assertThat(gespeicherteZeile()).isEqualTo(bisheriger);
+  }
+
+  @Test
+  void ausstellen_withMailDisabledOutsideDevMode_thenWarnsTheOperatorWithoutCodeAndAddress() {
+    // When — der Betreiber muss sehen, warum keine Anmeldung zustande kommt.
+    stelleImBetriebOhneVersandAus();
+
+    // Then
+    assertThat(mitgeschrieben.list)
+        .singleElement()
+        .satisfies(
+            zeile -> {
+              assertThat(zeile.getLevel()).isEqualTo(Level.WARN);
+              assertThat(zeile.getFormattedMessage())
+                  .contains("FBCRM_MAIL_ENABLED")
+                  .doesNotContain(CODE)
+                  .doesNotContain(MAIL);
+            });
+  }
+
+  @Test
+  void ausstellen_withMailDisabledOutsideDevMode_thenStillSpendsOneHashLikeAnIssuance() {
+    // Given — E13: Die Laufzeit der Antwort darf nicht verraten, ob es das Konto gibt. Die
+    // unbekannte Adresse rechnet einen Hash, also rechnet ihn auch die gesperrte Ausstellung.
+    final SecretHasher gezaehlt = spy(HASHER);
+
+    // When
+    stelleAus(anwendungsfall(false, false, gezaehlt));
+
+    // Then
+    verify(gezaehlt, times(1)).hash(anyString());
   }
 
   @Test

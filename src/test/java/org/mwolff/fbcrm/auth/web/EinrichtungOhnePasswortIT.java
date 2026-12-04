@@ -140,15 +140,16 @@ class EinrichtungOhnePasswortIT extends AbstractIntegrationTest {
   }
 
   /**
-   * Die Einrichtung mit ausgeschaltetem Mailversand: Der Code steht im Protokoll (Kriterium 6,
-   * letzter Satz).
+   * Die Einrichtung mit ausgeschaltetem Mailversand im Entwicklungsbetrieb: Der Code steht im
+   * Protokoll (Kriterium 6, letzter Satz). Ausserhalb des Entwicklungsbetriebs entsteht ohne
+   * Versand kein Code (Issue #617).
    *
    * <p>Eigene Schalter heissen eigener Anwendungskontext; die Schalter der umgebenden Klasse gelten
    * weiter, nur der Versand ist hier aus. Darum spricht die Klasse ueber ihren eigenen Client
    * {@link #ohneVersand}: Der Client der umgebenden Instanz gehoert zu deren Kontext, mit Versand.
    */
   @Nested
-  @TestPropertySource(properties = "fbcrm.mail.enabled=false")
+  @TestPropertySource(properties = {"fbcrm.mail.enabled=false", "fbcrm.dev-mode=true"})
   class OhneMailversand {
 
     private static final Pattern CODE_IM_PROTOKOLL = Pattern.compile("Einmalcode (\\d{6})");

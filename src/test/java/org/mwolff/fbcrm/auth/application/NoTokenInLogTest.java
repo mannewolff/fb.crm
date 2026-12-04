@@ -10,6 +10,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -25,6 +26,7 @@ import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.AfterEach;
@@ -46,6 +48,7 @@ import org.mwolff.fbcrm.auth.domain.SessionTokens;
 import org.mwolff.fbcrm.auth.infrastructure.FailedLoginDelay;
 import org.mwolff.fbcrm.auth.infrastructure.LoginAttemptLimiter;
 import org.mwolff.fbcrm.common.NumericCodes;
+import org.mwolff.fbcrm.common.OperationsProperties;
 import org.mwolff.fbcrm.mail.MailProperties;
 import org.mwolff.fbcrm.mail.OutboxProperties;
 import org.mwolff.fbcrm.mail.application.EnqueueMailUseCase;
@@ -66,7 +69,9 @@ import org.springframework.mail.MailSendException;
  * <p>Ein Log-Archiv ueberlebt die zehn Minuten, die ein Code gilt, bei weitem — und es wird von
  * mehr Menschen gelesen als die Datenbank. Mit eingeschaltetem Versand ist das Postfach der einzige
  * Weg zum Code; stuende er auch im Protokoll, waere es ein zweiter. Mit ausgeschaltetem Versand ist
- * das Protokoll dagegen der einzige Weg, und dort muss er stehen.
+ * das Protokoll dagegen der einzige Weg — aber nur im ausdruecklich eingeschalteten
+ * Entwicklungsbetrieb. Ausserhalb davon stellt die Anwendung ohne Versand keinen Code aus: Wer die
+ * Serverprotokolle lesen darf, ist dadurch noch nicht zu jedem Konto berechtigt (Issue #617).
  *
  * <p>Mitgeschrieben wird am <b>Wurzel-Logger</b>, nicht an der Klasse: So faellt auch eine Zeile
  * auf, die ein anderer Baustein unterwegs schreibt. Den eingeschalteten Versand prueft der Test an
@@ -157,7 +162,15 @@ class NoTokenInLogTest {
     mitgeschrieben.stop();
   }
 
+  /**
+   * Die Ausstellung; ohne Versand im Entwicklungsbetrieb — dem einzigen Fall, in dem der Code ins
+   * Protokoll darf.
+   */
   private RequestLoginCodeUseCase ausstellung(final boolean versand) {
+    return ausstellung(versand, !versand);
+  }
+
+  private RequestLoginCodeUseCase ausstellung(final boolean versand, final boolean entwicklung) {
     return new RequestLoginCodeUseCase(
         loginCodes,
         hasher,
@@ -165,6 +178,7 @@ class NoTokenInLogTest {
         new EnqueueMailUseCase(outbox, uhr),
         schalter(),
         mailSchalter(versand),
+        new OperationsProperties(entwicklung),
         uhr);
   }
 
@@ -173,6 +187,25 @@ class NoTokenInLogTest {
     when(hasher.hash(CODE)).thenReturn(HASH);
     when(loginCodes.save(any(LoginCode.class))).then(returnsFirstArg());
     ausstellung(versand).ausstellen(MAIL, NAME);
+  }
+
+  /**
+   * Die Anmeldung, wie sie die Angreiferin erlebt: ausserhalb des Entwicklungsbetriebs, ohne
+   * Versand, gegen einen Bestand, der genau das liefert, was die Ausstellung gespeichert hat.
+   */
+  private LoginUseCase anmeldungImBetriebOhneVersand() {
+    final LoginAttemptLimiter bremse = new LoginAttemptLimiter(schalter(), uhr);
+    return new LoginUseCase(
+        accounts,
+        hasher,
+        tokens,
+        bremse,
+        delay,
+        ausstellung(false, false),
+        new CodeEinloesung(loginCodes, hasher, bremse, schalter(), uhr),
+        festerCode(),
+        schalter(),
+        uhr);
   }
 
   /** Die Anmeldung mit echter Einloesung; der Bestand liefert die zuletzt gespeicherte Zeile. */
@@ -294,7 +327,8 @@ class NoTokenInLogTest {
   @Test
   @DisplayName("Szenario: Ohne Mailversand")
   void szenarioOhneMailversand_thenTheCodeIsInTheLog() {
-    // Given — der Mailversand ist ausgeschaltet.
+    // Given — der Mailversand ist ausgeschaltet, der Entwicklungsbetrieb eingeschaltet (Issue
+    // #617).
     fordereAn(false);
     kontoVorhanden();
 
@@ -305,6 +339,53 @@ class NoTokenInLogTest {
     // Then
     assertThat(code).isEqualTo(CODE);
     assertThat(ergebnis.account().email()).isEqualTo(MAIL);
+  }
+
+  /**
+   * Der Angriff aus Issue #617: Eine Person liest die Serverprotokolle, hat aber kein Recht auf das
+   * Konto. Sie kennt dessen Adresse, fordert bei ausgeschaltetem Versand einen Code an, liest das
+   * Protokoll und meldet sich mit dem an, was sie dort findet — hier mit dem Code, den die
+   * Zufallsquelle gezogen haette. Ausserhalb des Entwicklungsbetriebs muss das scheitern.
+   */
+  @Test
+  void angriff_withMailDisabledOutsideDevMode_thenTheLogYieldsNoCodeToTakeOverTheAccount() {
+    // Given — Versand aus, Entwicklungsbetrieb aus; die Adresse des Kontos ist bekannt. Der
+    // Bestand haelt fest, was gespeichert wird, und liefert es der Einloesung zurueck.
+    final AtomicReference<LoginCode> bestand = new AtomicReference<>();
+    lenient()
+        .when(loginCodes.save(any(LoginCode.class)))
+        .thenAnswer(
+            aufruf -> {
+              bestand.set(aufruf.getArgument(0));
+              return aufruf.getArgument(0);
+            });
+    lenient()
+        .when(loginCodes.findByEmail(MAIL))
+        .thenAnswer(aufruf -> Optional.ofNullable(bestand.get()));
+    lenient().when(hasher.hash(anyString())).thenReturn(HASH);
+    lenient().when(hasher.matches(CODE, HASH)).thenReturn(true);
+    lenient()
+        .when(accounts.findByEmail(MAIL))
+        .thenReturn(Optional.of(Konten.gespeichert(KONTO_ID, MAIL, 0, JETZT)));
+    lenient()
+        .when(tokens.encode(KONTO_ID, 0L, JETZT, Duration.ofDays(30)))
+        .thenReturn("token.signatur");
+    final LoginUseCase anmeldung = anmeldungImBetriebOhneVersand();
+
+    // When — sie fordert den Code an und liest ab, was im Protokoll steht; findet sie nichts,
+    // versucht sie es mit dem Code, den die Zufallsquelle gezogen haette.
+    anmeldung.codeAnfordern(MAIL, IP);
+    final Matcher fund = Pattern.compile("\\b\\d{6}\\b").matcher(protokoll());
+    final String abgelesen = fund.find() ? fund.group() : CODE;
+
+    // Then — das Konto bleibt zu ...
+    assertThatExceptionOfType(LoginFailed.class)
+        .isThrownBy(() -> anmeldung.login(MAIL, abgelesen, IP));
+
+    // ... weil kein Code im Protokoll steht, keiner gespeichert und keiner verschickt wurde.
+    assertThat(protokoll()).doesNotContain(CODE).doesNotContainPattern("\\b\\d{6}\\b");
+    verify(loginCodes, never()).save(any(LoginCode.class));
+    verify(outbox, never()).save(any(OutboxMessage.class));
   }
 
   @Test

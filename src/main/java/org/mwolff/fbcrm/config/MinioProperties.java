@@ -14,8 +14,7 @@ import org.springframework.validation.annotation.Validated;
  * den lokalen Stack.
  *
  * <p>Die Klasse liegt in {@code config} und nicht im Modul {@code angebot}: Schalter, die kein
- * Fachmodul besitzt, stehen hier ({@link OperationsProperties}). Der Adapter im Modul {@code
- * angebot} liest sie nur.
+ * Fachmodul besitzt, stehen hier. Der Adapter im Modul {@code angebot} liest sie nur.
  *
  * @param endpoint Adresse des S3-Dienstes, etwa {@code http://minio:9000}
  * @param accessKey Kennung des Zugangs

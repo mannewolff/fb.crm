@@ -3,6 +3,7 @@ package org.mwolff.fbcrm.config;
 import jakarta.annotation.PostConstruct;
 import java.nio.charset.StandardCharsets;
 import org.mwolff.fbcrm.auth.AuthProperties;
+import org.mwolff.fbcrm.common.OperationsProperties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;

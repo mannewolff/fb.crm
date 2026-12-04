@@ -7,6 +7,7 @@ import org.mwolff.fbcrm.auth.domain.LoginCodeRepository;
 import org.mwolff.fbcrm.auth.domain.SecretHasher;
 import org.mwolff.fbcrm.common.NachDemCommit;
 import org.mwolff.fbcrm.common.NumericCodes;
+import org.mwolff.fbcrm.common.OperationsProperties;
 import org.mwolff.fbcrm.mail.MailProperties;
 import org.mwolff.fbcrm.mail.application.EnqueueMailUseCase;
 import org.slf4j.Logger;
@@ -30,6 +31,16 @@ import org.springframework.transaction.annotation.Transactional;
  * — er liesse den Code im Klartext in einer Tabelle liegen, die niemand leert —, und der Code steht
  * im Protokoll, aber erst nach dem Commit (E11): Ein Rollback liesse sonst einen Code dort stehen,
  * den es nie gab.
+ *
+ * <p><b>Das Protokoll nur im Entwicklungsbetrieb</b> (Issue #617): Wer die Serverprotokolle lesen
+ * darf, ist damit noch nicht zu jedem Konto berechtigt. Stuende der Code ausserhalb des
+ * ausdruecklich eingeschalteten Entwicklungsbetriebs ({@code fbcrm.dev-mode}) im Protokoll,
+ * genuegten Protokollzugang und eine bekannte Adresse, um das Konto zu uebernehmen. Ohne Versand
+ * und ohne Entwicklungsbetrieb gibt es darum keinen sicheren Zustellweg — und keinen Code: Es
+ * entsteht keine Zeile, der bisherige Code bleibt unberuehrt, und eine Warnung ohne Code und
+ * Adresse sagt dem Betreiber, warum keine Anmeldung zustande kommt. Den Argon2-Durchlauf rechnet
+ * die gesperrte Ausstellung trotzdem, gegen einen sofort verworfenen Code: Die unbekannte Adresse
+ * rechnet ihn auch (E13), und ohne ihn waere die Laufzeit der Antwort ein Orakel auf das Konto.
  *
  * <p>Gespeichert wird nur der Argon2id-Hash des Codes (E2).
  */
@@ -71,6 +82,7 @@ public class RequestLoginCodeUseCase {
   private final EnqueueMailUseCase postausgang;
   private final AuthProperties auth;
   private final MailProperties mail;
+  private final OperationsProperties betrieb;
   private final Clock clock;
 
   public RequestLoginCodeUseCase(
@@ -80,6 +92,7 @@ public class RequestLoginCodeUseCase {
       final EnqueueMailUseCase postausgang,
       final AuthProperties auth,
       final MailProperties mail,
+      final OperationsProperties betrieb,
       final Clock clock) {
     this.loginCodes = loginCodes;
     this.hasher = hasher;
@@ -87,6 +100,7 @@ public class RequestLoginCodeUseCase {
     this.postausgang = postausgang;
     this.auth = auth;
     this.mail = mail;
+    this.betrieb = betrieb;
     this.clock = clock;
   }
 
@@ -99,10 +113,17 @@ public class RequestLoginCodeUseCase {
   @Transactional
   public void ausstellen(final String email, final String empfaenger) {
     final String code = codes.newCode();
+    final String hash = hasher.hash(code);
+    if (!mail.enabled() && !betrieb.devMode()) {
+      LOG.warn(
+          "Mailversand ausgeschaltet und kein Entwicklungsbetrieb — es wurde kein Einmalcode"
+              + " ausgestellt. Fuer die Anmeldung den Mailversand einrichten"
+              + " (FBCRM_MAIL_ENABLED=true).");
+      return;
+    }
     loginCodes.deleteByEmail(email);
     final LoginCode zeile =
-        loginCodes.save(
-            LoginCode.ausgestellt(email, hasher.hash(code), clock.instant(), auth.loginCodeTtl()));
+        loginCodes.save(LoginCode.ausgestellt(email, hash, clock.instant(), auth.loginCodeTtl()));
     final LoginCodeAusgabe ausgabe = new LoginCodeAusgabe(code, zeile.expiresAt());
     if (mail.enabled()) {
       postausgang.enqueue(email, BETREFF, text(ausgabe, empfaenger));
@@ -112,8 +133,9 @@ public class RequestLoginCodeUseCase {
   }
 
   /*
-   * Die Zeile nennt die Adresse nicht (CLAUDE-security.md: keine Klartext-PII im Protokoll). Wer
-   * den Code aus dem Protokoll holt, hat ihn eben selbst angefordert.
+   * Die Zeile nennt die Adresse nicht (CLAUDE-security.md: keine Klartext-PII im Protokoll). Sie
+   * entsteht nur im Entwicklungsbetrieb: Dass die Adresse fehlt, haelt niemanden ab, der sie kennt
+   * und den Code selbst angefordert hat (Issue #617).
    */
   private static void protokolliere(final LoginCodeAusgabe ausgabe) {
     LOG.info(

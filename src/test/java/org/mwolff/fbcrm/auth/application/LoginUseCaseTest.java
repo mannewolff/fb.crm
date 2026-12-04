@@ -45,6 +45,7 @@ import org.mwolff.fbcrm.auth.domain.SessionTokens;
 import org.mwolff.fbcrm.auth.infrastructure.FailedLoginDelay;
 import org.mwolff.fbcrm.auth.infrastructure.LoginAttemptLimiter;
 import org.mwolff.fbcrm.common.NumericCodes;
+import org.mwolff.fbcrm.common.OperationsProperties;
 import org.mwolff.fbcrm.mail.MailProperties;
 import org.mwolff.fbcrm.mail.application.EnqueueMailUseCase;
 import org.springframework.core.annotation.AnnotatedElementUtils;
@@ -118,6 +119,7 @@ class LoginUseCaseTest {
         postausgang,
         schalter(),
         new MailProperties(true, "no-reply@fbcrm.local", "https://crm.example.org"),
+        new OperationsProperties(false),
         uhr);
   }
 

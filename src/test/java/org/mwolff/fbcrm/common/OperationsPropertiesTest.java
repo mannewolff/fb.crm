@@ -1,4 +1,4 @@
-package org.mwolff.fbcrm.config;
+package org.mwolff.fbcrm.common;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
