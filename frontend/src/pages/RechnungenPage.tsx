@@ -5,11 +5,13 @@ import Dialog from '@mui/material/Dialog';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import DialogTitle from '@mui/material/DialogTitle';
+import ToggleButton from '@mui/material/ToggleButton';
+import ToggleButtonGroup from '@mui/material/ToggleButtonGroup';
 import Typography from '@mui/material/Typography';
 import { IconDownload, IconFileImport, IconFilePlus } from '@tabler/icons-react';
 import { useEffect, useId, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
+import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-dom';
 
 import { ALLGEMEINE_MELDUNG, ApiError } from '../api/client';
 import { nachtragDokumentPfad } from '../api/nachtraege';
@@ -38,7 +40,7 @@ import TastenSymbol from '../components/TastenSymbol';
 import WeicheTaste, { weichSx } from '../components/WeicheTaste';
 import { euro } from '../lib/geld';
 import { tagWort } from '../lib/tag';
-import { ABSTAND_BUEHNE, RADIUS_KLEIN, ZAHLEN_KLASSE } from '../theme';
+import { ABSTAND_BUEHNE, RADIUS_KLEIN, RADIUS_RUND, ZAHLEN_KLASSE } from '../theme';
 
 /**
  * Die Liste aller Rechnungen mit „Neue Rechnung" (#160, Kriterien 1, 2, 24; Plan E15).
@@ -77,6 +79,14 @@ import { ABSTAND_BUEHNE, RADIUS_KLEIN, ZAHLEN_KLASSE } from '../theme';
  *
  * Ohne Schreibrecht fehlen „Neue Rechnung" und „Rechnung nachtragen" (Kriterium 10 von #409,
  * Plan #414, A10); die Liste und das Herunterladen bleiben (E4).
+ *
+ * <b>Faelligkeit und Zahlungsdatum</b> (#507, Kriterien 4, 5, 6, 10, 13, 15; Plan #587): „Fällig am"
+ * steht hinter „Rechnungsdatum", „Bezahlt am" hinter „Fällig am"; ohne Wert bleibt die Zelle leer.
+ * Eine ueberfaellige Rechnung traegt statt „Gestellt" das Kennzeichen „Überfällig" (E11). Die Wahl
+ * „Alle"/„Überfällig" steht im Kartenkopf und in der Adresse (`?zeigen=ueberfaellig`; fehlender
+ * oder unbekannter Wert gilt als „Alle", E10). Gefiltert wird hier ueber das gelieferte Feld
+ * `ueberfaellig` — ob eine Rechnung ueberfaellig ist, sagt der Server, die Ansicht rechnet nichts
+ * (E3). Die Wahl steht auch ohne Schreibrecht da: Lesen darf jede Rolle (Kriterium 17).
  */
 
 /** Die Liste ist die erste Stufe des Pfades — ueber ihr steht nichts (E6). */
@@ -89,6 +99,21 @@ const LEER =
   'frühere über „Rechnung nachtragen" nach.';
 /** Die Leere ohne Schreibrecht — ohne Verweis auf Tasten, die dann fehlen. */
 const LEER_LESEND = 'Noch keine Rechnung.';
+/** Die Leere unter „Überfällig" (Kriterium 6). */
+const LEER_UEBERFAELLIG = 'Keine Rechnung ist überfällig.';
+
+/** Der Parameter der Adresse, der die Wahl traegt, und sein einziger Wert neben „Alle" (E10). */
+const PARAM_ZEIGEN = 'zeigen';
+const UEBERFAELLIG = 'ueberfaellig';
+const ALLE = 'alle';
+
+/** Was die Wahl zeigt: alle Rechnungen oder nur die ueberfaelligen. */
+type Zeigen = typeof ALLE | typeof UEBERFAELLIG;
+
+/** Liest die Wahl aus der Adresse; ein fehlender oder unbekannter Wert gilt als „Alle" (E10). */
+function alsZeigen(wert: string | null): Zeigen {
+  return wert === UEBERFAELLIG ? UEBERFAELLIG : ALLE;
+}
 
 const WAHL_LAEDT = 'Die abrechenbaren Angebote werden geladen …';
 const WAHL_AUSFALL =
@@ -103,6 +128,8 @@ const SPALTEN: readonly TafelSpalte[] = [
   'Nummer',
   'Firma',
   'Rechnungsdatum',
+  'Fällig am',
+  'Bezahlt am',
   { beschriftung: 'Betrag', zahl: true },
   'Zustand',
   'Dokument',
@@ -181,6 +208,12 @@ function Zeile({ rechnung }: { readonly rechnung: RechnungZeile }) {
       <Box component="td" className={ZAHLEN_KLASSE} sx={{ whiteSpace: 'nowrap' }}>
         {tagWort(rechnung.rechnungDatum)}
       </Box>
+      <Box component="td" className={ZAHLEN_KLASSE} sx={{ whiteSpace: 'nowrap' }}>
+        {rechnung.faelligAm === null ? null : tagWort(rechnung.faelligAm)}
+      </Box>
+      <Box component="td" className={ZAHLEN_KLASSE} sx={{ whiteSpace: 'nowrap' }}>
+        {rechnung.bezahltAm === null ? null : tagWort(rechnung.bezahltAm)}
+      </Box>
       <Box
         component="td"
         className={ZAHLEN_KLASSE}
@@ -190,7 +223,7 @@ function Zeile({ rechnung }: { readonly rechnung: RechnungZeile }) {
       </Box>
       <Box component="td">
         <Box sx={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <RechnungszustandChip zustand={rechnung.zustand} />
+          <RechnungszustandChip zustand={rechnung.zustand} ueberfaellig={rechnung.ueberfaellig} />
           {rechnung.nachgetragen ? <NachgetragenChip /> : null}
         </Box>
       </Box>
@@ -274,8 +307,69 @@ function Wahlzeile({
   );
 }
 
+/**
+ * Die Wahl „Alle"/„Überfällig" im Kartenkopf (E10): zwei sichtbare Moeglichkeiten, genau eine
+ * gewaehlt. Gestaltet wie der Schalter der Firmenuebersicht — gewaehlt liegt auf Pfirsich, Form und
+ * Farbe sagen dasselbe (CLAUDE-design.md, „Zustandsformen").
+ */
+function Zeigenwahl({
+  zeigen,
+  waehlen,
+}: {
+  readonly zeigen: Zeigen;
+  readonly waehlen: (neu: Zeigen) => void;
+}) {
+  return (
+    <ToggleButtonGroup
+      exclusive
+      size="small"
+      value={zeigen}
+      aria-label="Rechnungen zeigen"
+      onChange={(_ereignis, neu: Zeigen | null) => {
+        // Ein Klick auf die schon gewaehlte Taste liefert `null`; die Wahl bleibt dann stehen.
+        if (neu !== null) {
+          waehlen(neu);
+        }
+      }}
+      sx={(theme) => ({
+        borderRadius: `${RADIUS_RUND}px`,
+        background: theme.vars.palette.kupferwolke.flaecheWeich,
+        boxShadow: `inset 0 0 0 1px ${theme.vars.palette.kupferwolke.linie}`,
+        '& .MuiToggleButton-root': {
+          fontSize: 11.5,
+          fontWeight: 500,
+          textTransform: 'none',
+          padding: '4px 12px',
+          border: 0,
+          borderRadius: `${RADIUS_RUND}px`,
+          color: theme.vars.palette.kupferwolke.textMatt,
+        },
+        '& .MuiToggleButton-root.Mui-selected': {
+          color: theme.vars.palette.kupferwolke.toenung.pfirsich.schrift,
+          background: theme.vars.palette.kupferwolke.toenung.pfirsich.flaeche,
+        },
+      })}
+    >
+      <ToggleButton value={ALLE}>Alle</ToggleButton>
+      <ToggleButton value={UEBERFAELLIG}>Überfällig</ToggleButton>
+    </ToggleButtonGroup>
+  );
+}
+
+/** Der Satz zur Leere in kleiner, matter Schrift — als Status, damit er vorgelesen wird. */
+function Leersatz({ children }: { readonly children: ReactNode }) {
+  return (
+    <Typography
+      role="status"
+      sx={(theme) => ({ fontSize: 12.5, color: theme.vars.palette.kupferwolke.textMatt })}
+    >
+      {children}
+    </Typography>
+  );
+}
+
 /** Was in der Karte steht: Ladehinweis, Meldung, Satz zur Leere oder die Tafel. */
-function inhaltZu(stand: Stand, darfSchreiben: boolean): ReactNode {
+function inhaltZu(stand: Stand, darfSchreiben: boolean, zeigen: Zeigen): ReactNode {
   if (stand.art === 'laedt') {
     return (
       <Typography
@@ -288,19 +382,19 @@ function inhaltZu(stand: Stand, darfSchreiben: boolean): ReactNode {
   if (stand.art === 'fehler') {
     return <Alert severity="error">{AUSFALL}</Alert>;
   }
-  if (stand.uebersicht.rechnungen.length === 0) {
-    return (
-      <Typography
-        role="status"
-        sx={(theme) => ({ fontSize: 12.5, color: theme.vars.palette.kupferwolke.textMatt })}
-      >
-        {darfSchreiben ? LEER : LEER_LESEND}
-      </Typography>
-    );
+  const rechnungen =
+    zeigen === UEBERFAELLIG
+      ? stand.uebersicht.rechnungen.filter((rechnung) => rechnung.ueberfaellig)
+      : stand.uebersicht.rechnungen;
+  if (rechnungen.length === 0) {
+    if (zeigen === UEBERFAELLIG) {
+      return <Leersatz>{LEER_UEBERFAELLIG}</Leersatz>;
+    }
+    return <Leersatz>{darfSchreiben ? LEER : LEER_LESEND}</Leersatz>;
   }
   return (
     <Tafel beschriftung="Rechnungen" spalten={SPALTEN}>
-      {stand.uebersicht.rechnungen.map((rechnung) => (
+      {rechnungen.map((rechnung) => (
         <Zeile key={schluessel(rechnung)} rechnung={rechnung} />
       ))}
     </Tafel>
@@ -311,6 +405,8 @@ export default function RechnungenPage() {
   const { darfFachlichSchreiben } = useRechte();
   useKopfPfad(KEIN_WEG, 'Rechnungen');
   const navigate = useNavigate();
+  const [parameter, setzeParameter] = useSearchParams();
+  const zeigen = alsZeigen(parameter.get(PARAM_ZEIGEN));
   const titelId = useId();
   const [stand, setzeStand] = useState<Stand>({ art: 'laedt' });
   const [wahlOffen, setzeWahlOffen] = useState(false);
@@ -410,9 +506,18 @@ export default function RechnungenPage() {
         titel="Rechnungen"
         titelEbene={1}
         werkzeug={
-          darfFachlichSchreiben ? (
-            <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <WeicheTaste
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <Zeigenwahl
+              zeigen={zeigen}
+              waehlen={(neu) => {
+                // Geschoben statt ersetzt: Die Wahl ist eine Handlung, die „zurueck"
+                // zuruecknehmen koennen soll — wie der Filter der Angebote.
+                setzeParameter(neu === UEBERFAELLIG ? { [PARAM_ZEIGEN]: UEBERFAELLIG } : {});
+              }}
+            />
+            {darfFachlichSchreiben ? (
+              <>
+                <WeicheTaste
                 to="/rechnungen/nachtragen"
                 symbol={<IconFileImport size={SYMBOL_TASTE} stroke={1.8} />}
               >
@@ -426,12 +531,13 @@ export default function RechnungenPage() {
                 symbol={<IconFilePlus size={SYMBOL_TASTE} stroke={1.8} />}
               >
                 Neue Rechnung
-              </KupferTaste>
-            </Box>
-          ) : undefined
+                </KupferTaste>
+              </>
+            ) : null}
+          </Box>
         }
       >
-        {inhaltZu(stand, darfFachlichSchreiben)}
+        {inhaltZu(stand, darfFachlichSchreiben, zeigen)}
       </Karte>
       {wahlOffen ? (
         <Dialog open onClose={schliessen} fullWidth maxWidth="sm" aria-labelledby={titelId}>

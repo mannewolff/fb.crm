@@ -550,4 +550,24 @@ describe('Szenarien des Fachplans (E16)', () => {
     const rollen = abschnitt('bedienung', 'Mitarbeitende und Rollen');
     expect(rollen).toMatch(/„Eigene Angaben" und „Administration"\s+stehen einem Employee nicht offen/u);
   });
+
+  it('Szenario: Überfällige Rechnungen in der Übersicht (#507, Kriterien 4 bis 6, 13 und 19)', () => {
+    const rechnungen = abschnitt('bedienung', 'Rechnungen');
+    const einstieg = rechnungen.slice(rechnungen.indexOf('**Einstieg:**'), rechnungen.indexOf('\n### '));
+
+    // Unter „Einstieg": die Spalten in ihrer Reihenfolge und die Wahl.
+    expect(einstieg).toMatch(/„Rechnungsdatum", „Fällig am", „Bezahlt am",\s+„Betrag"/u);
+    expect(einstieg).toMatch(/„Alle"[^„]*\s+oder\s+„Überfällig"/u);
+
+    const faelligkeit = unterabschnitt(
+      rechnungen,
+      'Fälligkeit, überfällige Rechnungen und Zahlungsdatum',
+    );
+    expect(faelligkeit).toMatch(/Rechnungsdatum\s+plus\s+(?:das\s+)?(?:beim Stellen\s+)?festgeschriebene[sn]?\s+Zahlungsziel/u);
+    expect(faelligkeit).toMatch(/deutscher\s+Zeit/u);
+    expect(faelligkeit).toMatch(/Am\s+Fälligkeitstag\s+selbst\s+ist\s+sie\s+noch\s+nicht\s+überfällig/u);
+    expect(faelligkeit).toMatch(/Kennzeichen\s+„Überfällig"/u);
+    expect(faelligkeit).toMatch(/„Keine Rechnung ist überfällig\."/u);
+    expect(faelligkeit).toMatch(/nachgetragene\s+Rechnung[\s\S]*keine\s+Fälligkeit/u);
+  });
 });

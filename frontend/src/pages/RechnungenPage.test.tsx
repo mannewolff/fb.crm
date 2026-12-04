@@ -148,15 +148,21 @@ const NEUER_ENTWURF = {
   bezahltAm: null,
 };
 
+/** Die Lage der Zellen einer Zeile, in der Reihenfolge der Spalten. */
+const ZELLE_FAELLIG = 3;
+const ZELLE_BEZAHLT = 4;
+const ZELLE_ZUSTAND = 6;
+const ZELLE_DOKUMENT = 7;
+
 /** Die Adresse — daran haengt, ob die Wahl auf die neue Rechnung gefuehrt hat. */
 function Adresse() {
   const ort = useLocation();
-  return <p data-testid="adresse">{ort.pathname}</p>;
+  return <p data-testid="adresse">{`${ort.pathname}${ort.search}`}</p>;
 }
 
-function renderSeite() {
+function renderSeite(adresse = '/rechnungen') {
   return renderMitTheme(
-    <MemoryRouter initialEntries={['/rechnungen']}>
+    <MemoryRouter initialEntries={[adresse]}>
       <KopfPfadProvider>
         <Routes>
           <Route path="/rechnungen" element={<RechnungenPage />} />
@@ -221,6 +227,8 @@ describe('RechnungenPage — die Liste (#160, Kriterien 1, 2, 24)', () => {
       'Nummer',
       'Firma',
       'Rechnungsdatum',
+      'Fällig am',
+      'Bezahlt am',
       'Betrag',
       'Zustand',
       'Dokument',
@@ -240,7 +248,7 @@ describe('RechnungenPage — die Liste (#160, Kriterien 1, 2, 24)', () => {
     const tafel = within(await screen.findByRole('table', { name: 'Rechnungen' }));
     expect(tafel.getByRole('columnheader', { name: 'Betrag' })).toHaveStyle({ textAlign: 'right' });
     // Nummer und Datum stehen links wie ihre Zellen; „Dokument" ist eine Tastenspalte, keine Zahl.
-    for (const name of ['Nummer', 'Rechnungsdatum', 'Dokument']) {
+    for (const name of ['Nummer', 'Rechnungsdatum', 'Fällig am', 'Bezahlt am', 'Dokument']) {
       expect(tafel.getByRole('columnheader', { name })).toHaveStyle({ textAlign: 'left' });
     }
   });
@@ -454,7 +462,7 @@ describe('RechnungenPage — nachgetragene Rechnungen (#254, Kriterien 1, 6, 7; 
       '/rechnungen/nachgetragen/4',
     );
     // Neben dem Zustand, nicht an seiner Stelle (Kriterium 6).
-    const zustand = nachgetragen.getAllByRole('cell')[4];
+    const zustand = nachgetragen.getAllByRole('cell')[ZELLE_ZUSTAND];
     expect(within(zustand).getByText('Gestellt')).toBeInTheDocument();
     expect(within(zustand).getByText('nachgetragen')).toBeInTheDocument();
   });
@@ -485,7 +493,7 @@ describe('RechnungenPage — nachgetragene Rechnungen (#254, Kriterien 1, 6, 7; 
 
       const zeile = within((await screen.findAllByRole('row'))[1]);
       expect(zeile.getByText('Gestellt')).toBeInTheDocument();
-      expect(zeile.getAllByRole('cell')[5]).toBeEmptyDOMElement();
+      expect(zeile.getAllByRole('cell')[ZELLE_DOKUMENT]).toBeEmptyDOMElement();
     },
   );
 });
@@ -792,5 +800,205 @@ describe('RechnungenPage — die Wahl „Neue Rechnung" (#160, Kriterium 2)', ()
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByTestId('adresse')).toHaveTextContent('/rechnungen');
+  });
+});
+
+/** Eine gestellte Rechnung, deren Faelligkeit vor heute liegt — der Server sagt `ueberfaellig`. */
+const UEBERFAELLIG = {
+  ...GESTELLT,
+  id: 11,
+  nummer: '0003-2026',
+  firmaName: 'Dachs KG',
+  rechnungDatum: '2026-09-01',
+  faelligAm: '2026-09-15',
+  ueberfaellig: true,
+};
+
+/** Eine gestellte Rechnung, die noch nicht faellig ist. */
+const NOCH_OFFEN = {
+  ...GESTELLT,
+  faelligAm: '2026-11-20',
+};
+
+/** Eine bezahlte Rechnung mit Zahlungsdatum (Plan #587, E7). */
+const BEZAHLT_MIT_DATUM = {
+  ...GESTELLT,
+  id: 12,
+  nummer: '0004-2026',
+  zustand: 'BEZAHLT',
+  faelligAm: '2026-10-15',
+  bezahltAm: '2026-10-20',
+};
+
+/** Die Zeilen der Tafel ohne den Kopf. */
+async function tafelzeilen(): Promise<HTMLElement[]> {
+  const tafel = within(await screen.findByRole('table', { name: 'Rechnungen' }));
+  return tafel.getAllByRole('row').slice(1);
+}
+
+/** Die Nummern der gezeigten Zeilen. */
+function nummern(zeilen: readonly HTMLElement[]): (string | null)[] {
+  return zeilen.map((zeile) => within(zeile).getAllByRole('cell')[0].textContent);
+}
+
+/** Die Wahl „Alle"/„Überfällig" — eine Gruppe mit zwei Tasten (Plan #587, E10). */
+function wahl() {
+  return within(screen.getByRole('group', { name: 'Rechnungen zeigen' }));
+}
+
+describe('RechnungenPage — Fälligkeit und Zahlungsdatum (#507, Kriterien 4, 5, 6, 10, 13, 15; Plan #587)', () => {
+  it('zeigt „Fällig am" und „Bezahlt am" mit Datum und laesst sie ohne Wert leer', async () => {
+    fetchNachPfad({
+      [WEG_LISTE]: json(200, {
+        rechnungen: [BEZAHLT_MIT_DATUM, NOCH_OFFEN, ENTWURF, NACHGETRAGEN, STORNORECHNUNG],
+      }),
+    });
+
+    renderSeite();
+
+    const [bezahlt, offen, entwurf, nachgetragen, storno] = await tafelzeilen();
+    const zellen = (zeile: HTMLElement) => within(zeile).getAllByRole('cell');
+    expect(zellen(bezahlt)[ZELLE_FAELLIG]).toHaveTextContent('15.10.2026');
+    expect(zellen(bezahlt)[ZELLE_BEZAHLT]).toHaveTextContent('20.10.2026');
+    expect(zellen(offen)[ZELLE_FAELLIG]).toHaveTextContent('20.11.2026');
+    // Gestellt, aber nicht bezahlt — und Altbestand ohne Datum (Kriterium 15): leer.
+    expect(zellen(offen)[ZELLE_BEZAHLT]).toBeEmptyDOMElement();
+    for (const zeile of [entwurf, nachgetragen, storno]) {
+      expect(zellen(zeile)[ZELLE_FAELLIG]).toBeEmptyDOMElement();
+      expect(zellen(zeile)[ZELLE_BEZAHLT]).toBeEmptyDOMElement();
+    }
+  });
+
+  it('zeigt eine bezahlte Rechnung aus dem Altbestand ohne Zahlungsdatum (Kriterium 15)', async () => {
+    fetchNachPfad({
+      [WEG_LISTE]: json(200, {
+        rechnungen: [{ ...BEZAHLT_MIT_DATUM, bezahltAm: null }],
+      }),
+    });
+
+    renderSeite();
+
+    const [zeile] = await tafelzeilen();
+    expect(within(zeile).getAllByRole('cell')[ZELLE_BEZAHLT]).toBeEmptyDOMElement();
+    expect(within(zeile).getByText('Bezahlt')).toBeInTheDocument();
+  });
+
+  it('kennzeichnet die ueberfaellige Rechnung mit Wort und Symbol statt „Gestellt" (Kriterium 5)', async () => {
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [UEBERFAELLIG, NOCH_OFFEN] }) });
+
+    renderSeite();
+
+    const [ueberfaellig, offen] = await tafelzeilen();
+    const zustand = within(within(ueberfaellig).getAllByRole('cell')[ZELLE_ZUSTAND]);
+    expect(zustand.getByText('Überfällig')).toBeInTheDocument();
+    expect(zustand.queryByText('Gestellt')).not.toBeInTheDocument();
+    const zelle = within(ueberfaellig).getAllByRole('cell')[ZELLE_ZUSTAND];
+    // eslint-disable-next-line testing-library/no-node-access -- Nachweis des eigenen Symbols (Kriterium 5); es ist Schmuck ohne zugaenglichen Namen
+    expect(zelle.querySelector('svg.tabler-icon-clock-exclamation')).not.toBeNull();
+    expect(within(offen).getByText('Gestellt')).toBeInTheDocument();
+    expect(within(offen).queryByText('Überfällig')).not.toBeInTheDocument();
+  });
+
+  it('waehlt „Alle" vor und zeigt alle Zeilen (Kriterium 6)', async () => {
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [UEBERFAELLIG, NOCH_OFFEN] }) });
+
+    renderSeite();
+
+    expect(nummern(await tafelzeilen())).toEqual(['0003-2026', '0001-2026']);
+    expect(wahl().getByRole('button', { name: 'Alle' })).toHaveAttribute('aria-pressed', 'true');
+    expect(wahl().getByRole('button', { name: 'Überfällig' })).toHaveAttribute(
+      'aria-pressed',
+      'false',
+    );
+  });
+
+  it('zeigt bei „Überfällig" nur die ueberfaelligen und traegt die Wahl in die Adresse', async () => {
+    const nutzer = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    fetchNachPfad({
+      [WEG_LISTE]: json(200, { rechnungen: [UEBERFAELLIG, NOCH_OFFEN, BEZAHLT_MIT_DATUM] }),
+    });
+
+    renderSeite();
+    await tafelzeilen();
+
+    await nutzer.click(wahl().getByRole('button', { name: 'Überfällig' }));
+
+    expect(nummern(await tafelzeilen())).toEqual(['0003-2026']);
+    expect(screen.getByTestId('adresse')).toHaveTextContent('/rechnungen?zeigen=ueberfaellig');
+    expect(wahl().getByRole('button', { name: 'Überfällig' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+
+    await nutzer.click(wahl().getByRole('button', { name: 'Alle' }));
+
+    expect(nummern(await tafelzeilen())).toEqual(['0003-2026', '0001-2026', '0004-2026']);
+    expect(screen.getByTestId('adresse').textContent).toBe('/rechnungen');
+  });
+
+  it('bleibt bei einem zweiten Klick auf die gewaehlte Taste bei ihr', async () => {
+    const nutzer = userEvent.setup({ advanceTimers: vi.advanceTimersByTime.bind(vi) });
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [UEBERFAELLIG, NOCH_OFFEN] }) });
+
+    renderSeite('/rechnungen?zeigen=ueberfaellig');
+    await tafelzeilen();
+
+    await nutzer.click(wahl().getByRole('button', { name: 'Überfällig' }));
+
+    expect(nummern(await tafelzeilen())).toEqual(['0003-2026']);
+    expect(screen.getByTestId('adresse')).toHaveTextContent('/rechnungen?zeigen=ueberfaellig');
+  });
+
+  it('zeigt beim Aufruf mit „?zeigen=ueberfaellig" die gefilterte Liste', async () => {
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [UEBERFAELLIG, NOCH_OFFEN] }) });
+
+    renderSeite('/rechnungen?zeigen=ueberfaellig');
+
+    expect(nummern(await tafelzeilen())).toEqual(['0003-2026']);
+    expect(wahl().getByRole('button', { name: 'Überfällig' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+  });
+
+  it('nimmt einen unbekannten Wert in der Adresse als „Alle"', async () => {
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [UEBERFAELLIG, NOCH_OFFEN] }) });
+
+    renderSeite('/rechnungen?zeigen=quatsch');
+
+    expect(nummern(await tafelzeilen())).toEqual(['0003-2026', '0001-2026']);
+    expect(wahl().getByRole('button', { name: 'Alle' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('sagt bei „Überfällig" ohne Treffer „Keine Rechnung ist überfällig."', async () => {
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [NOCH_OFFEN, BEZAHLT_MIT_DATUM] }) });
+
+    renderSeite('/rechnungen?zeigen=ueberfaellig');
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Keine Rechnung ist überfällig.');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('zeigt eine nachgetragene Rechnung nie unter „Überfällig" (Kriterium 10)', async () => {
+    // Eine Rechnung vom Jahresanfang ohne Faelligkeit: Der Server sagt nie `ueberfaellig`.
+    const alt = { ...NACHGETRAGEN, rechnungDatum: '2026-01-05' };
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [UEBERFAELLIG, alt] }) });
+
+    renderSeite('/rechnungen?zeigen=ueberfaellig');
+
+    expect(nummern(await tafelzeilen())).toEqual(['0003-2026']);
+  });
+
+  it('zeigt ReadOnly die Wahl und die Spalten, ohne Schreibtasten (Kriterium 17)', async () => {
+    alsRolle('READ_ONLY');
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [UEBERFAELLIG] }) });
+
+    renderSeite();
+
+    const [zeile] = await tafelzeilen();
+    expect(wahl().getByRole('button', { name: 'Überfällig' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Neue Rechnung' })).not.toBeInTheDocument();
+    expect(within(zeile).getAllByRole('cell')[ZELLE_FAELLIG]).toHaveTextContent('15.09.2026');
+    expect(within(zeile).getByText('Überfällig')).toBeInTheDocument();
   });
 });
