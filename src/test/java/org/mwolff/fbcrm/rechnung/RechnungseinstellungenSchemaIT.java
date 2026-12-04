@@ -70,6 +70,18 @@ class RechnungseinstellungenSchemaIT extends AbstractIntegrationTest {
   }
 
   @Test
+  void migration_thenKleinunternehmerIsAMandatoryFlagThatStartsSwitchedOff() {
+    // When — V46 (Plan #608, E1, E13): der Schalter steht an der einen Zeile.
+    final String spalte = Schutzspalten.spalte(jdbc, "rechnung_einstellungen", "kleinunternehmer");
+    final Boolean wert =
+        jdbc.queryForObject("SELECT kleinunternehmer FROM rechnung_einstellungen", Boolean.class);
+
+    // Then — ausgeschaltet, bis ihn jemand einschaltet (#556, Kriterium 1).
+    assertThat(spalte).isEqualTo("boolean NO false");
+    assertThat(wert).isFalse();
+  }
+
+  @Test
   void migration_thenTheRowCarriesTheFixedKeyOne() {
     // When
     final Short id = jdbc.queryForObject("SELECT id FROM rechnung_einstellungen", Short.class);

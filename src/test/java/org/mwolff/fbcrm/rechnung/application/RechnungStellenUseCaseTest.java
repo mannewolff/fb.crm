@@ -242,13 +242,13 @@ class RechnungStellenUseCaseTest {
         .when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster(MUSTER_MIT_JAHR), STEUERSATZ, ZAHLUNGSZIEL));
+                new Nummernmuster(MUSTER_MIT_JAHR), STEUERSATZ, ZAHLUNGSZIEL, false));
   }
 
   private void nummerWirdGezogen(final String muster, final int laufend) {
     when(einstellungen.lies())
         .thenReturn(
-            new Rechnungseinstellungen(new Nummernmuster(muster), STEUERSATZ, ZAHLUNGSZIEL));
+            new Rechnungseinstellungen(new Nummernmuster(muster), STEUERSATZ, ZAHLUNGSZIEL, false));
     when(nummernkreis.ziehe(anyInt())).thenReturn(laufend);
   }
 
@@ -460,7 +460,7 @@ class RechnungStellenUseCaseTest {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster(MUSTER_MIT_JAHR), new BigDecimal("0.00"), ZAHLUNGSZIEL));
+                new Nummernmuster(MUSTER_MIT_JAHR), new BigDecimal("0.00"), ZAHLUNGSZIEL, false));
 
     // When / Then
     assertThatThrownBy(() -> useCase.stelle(ENTWURF, GELESEN, MANFRED))
@@ -528,7 +528,10 @@ class RechnungStellenUseCaseTest {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster(MUSTER_MIT_JAHR), new BigDecimal(steuersatz), ZAHLUNGSZIEL));
+                new Nummernmuster(MUSTER_MIT_JAHR),
+                new BigDecimal(steuersatz),
+                ZAHLUNGSZIEL,
+                false));
   }
 
   /** Grund und Land, die nicht zueinander passen (#542, Kriterien 5 und 16). */

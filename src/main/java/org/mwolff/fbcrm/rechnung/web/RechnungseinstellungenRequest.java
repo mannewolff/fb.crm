@@ -12,7 +12,7 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 /**
  * Die Eingaben des Bereichs „Rechnung" unter Administration (#159, Kriterien 7 bis 9).
  *
- * <p>Jeder der vier Werte ist Pflicht: Die Maske zeigt sie alle auf einmal und schickt sie alle
+ * <p>Jeder der fuenf Werte ist Pflicht: Die Maske zeigt sie alle auf einmal und schickt sie alle
  * zurueck, und jeder hat eine Vorbelegung — „nicht angegeben" gibt es hier nicht.
  *
  * <p>Die Grenzen sind dieselben wie in {@code V14__rechnung_einstellungen.sql}; ohne sie antwortete
@@ -25,13 +25,16 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
  * @param naechsteNummer die naechste laufende Nummer, ab 1
  * @param steuersatz Mehrwertsteuersatz in Prozent, 0 bis 100, hoechstens zwei Nachkommastellen
  * @param zahlungszielTage Zahlungsziel in Tagen, ab 0
+ * @param kleinunternehmer ob die Betriebsart Kleinunternehmer eingeschaltet ist (Plan #608, E1);
+ *     Pflicht wie die uebrigen Werte, ein fehlender Schalter ist nicht „aus"
  */
 public record RechnungseinstellungenRequest(
     @NummernmusterConstraint String nummerMuster,
     @NotNull @Min(1) Integer naechsteNummer,
     @NotNull @DecimalMin("0") @DecimalMax("100") @Digits(integer = 3, fraction = 2)
         BigDecimal steuersatz,
-    @NotNull @Min(0) Integer zahlungszielTage) {
+    @NotNull @Min(0) Integer zahlungszielTage,
+    @NotNull Boolean kleinunternehmer) {
 
   /**
    * Dieselben Einstellungen in der Sprache der Fachschicht — <b>ohne</b> die Nummer.
@@ -41,6 +44,6 @@ public record RechnungseinstellungenRequest(
    */
   Rechnungseinstellungen einstellungen() {
     return new Rechnungseinstellungen(
-        new Nummernmuster(nummerMuster), steuersatz, zahlungszielTage);
+        new Nummernmuster(nummerMuster), steuersatz, zahlungszielTage, kleinunternehmer);
   }
 }

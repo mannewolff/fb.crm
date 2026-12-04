@@ -38,7 +38,7 @@ class JpaRechnungseinstellungenRepositoryTest {
 
   private static Rechnungseinstellungen einstellungen() {
     return new Rechnungseinstellungen(
-        new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.50"), 14);
+        new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.50"), 14, false);
   }
 
   @Test
@@ -48,7 +48,7 @@ class JpaRechnungseinstellungenRepositoryTest {
         .thenReturn(
             Optional.of(
                 new RechnungseinstellungenEntity(
-                    "R{JJ}-{NNNN}", new BigDecimal("19.50"), 14, GEAENDERT, 4L, 30L)));
+                    "R{JJ}-{NNNN}", new BigDecimal("19.50"), 14, false, GEAENDERT, 4L, 30L)));
 
     // When
     final Rechnungseinstellungen gelesen = repository.lies();
@@ -64,7 +64,7 @@ class JpaRechnungseinstellungenRepositoryTest {
         .thenReturn(
             Optional.of(
                 new RechnungseinstellungenEntity(
-                    "{NNNN}-{JJJJ}", new BigDecimal("19.00"), 10, GEAENDERT, 0L, null)));
+                    "{NNNN}-{JJJJ}", new BigDecimal("19.00"), 10, false, GEAENDERT, 0L, null)));
 
     // When
     final Rechnungseinstellungen gelesen = repository.lies();
@@ -73,7 +73,41 @@ class JpaRechnungseinstellungenRepositoryTest {
     assertThat(gelesen)
         .isEqualTo(
             new Rechnungseinstellungen(
-                new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal("19.00"), 10));
+                new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal("19.00"), 10, false));
+  }
+
+  @Test
+  void lies_givenTheKleinunternehmerSwitchOn_thenTranslatesIt() {
+    // Given — Plan #608, E1.
+    when(jpa.findById(RechnungseinstellungenEntity.ZEILE))
+        .thenReturn(
+            Optional.of(
+                new RechnungseinstellungenEntity(
+                    "R{JJ}-{NNNN}", new BigDecimal("19.50"), 14, true, GEAENDERT, 4L, 30L)));
+
+    // When / Then
+    assertThat(repository.lies().kleinunternehmer()).isTrue();
+  }
+
+  @Test
+  void speichere_givenTheKleinunternehmerSwitchOn_thenWritesItIntoTheRow() {
+    // Given
+    when(jpa.saveAndFlush(any()))
+        .thenReturn(
+            new RechnungseinstellungenEntity(
+                "R{JJ}-{NNNN}", new BigDecimal("19.50"), 14, true, GEAENDERT, 5L, 31L));
+
+    // When
+    repository.speichere(
+        new Rechnungseinstellungen(
+            new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.50"), 14, true),
+        GEAENDERT,
+        4L,
+        31L);
+
+    // Then
+    verify(jpa).saveAndFlush(gespeicherte.capture());
+    assertThat(gespeicherte.getValue().isKleinunternehmer()).isTrue();
   }
 
   @Test
@@ -83,7 +117,7 @@ class JpaRechnungseinstellungenRepositoryTest {
         .thenReturn(
             Optional.of(
                 new RechnungseinstellungenEntity(
-                    "R{JJ}-{NNNN}", new BigDecimal("19.50"), 14, GEAENDERT, 4L, 30L)));
+                    "R{JJ}-{NNNN}", new BigDecimal("19.50"), 14, false, GEAENDERT, 4L, 30L)));
 
     // When / Then — Plan #415, E1, E14.
     assertThat(repository.stand()).isEqualTo(new Zeilenstand(4L, 30L, GEAENDERT));
@@ -95,7 +129,7 @@ class JpaRechnungseinstellungenRepositoryTest {
     when(jpa.saveAndFlush(any()))
         .thenReturn(
             new RechnungseinstellungenEntity(
-                "R{JJ}-{NNNN}", new BigDecimal("19.50"), 14, GEAENDERT, 5L, 31L));
+                "R{JJ}-{NNNN}", new BigDecimal("19.50"), 14, false, GEAENDERT, 5L, 31L));
 
     // When
     final Zeilenstand neu = repository.speichere(einstellungen(), GEAENDERT, 4L, 31L);
@@ -109,6 +143,7 @@ class JpaRechnungseinstellungenRepositoryTest {
             zeile -> assertThat(zeile.getNummerMuster()).isEqualTo("R{JJ}-{NNNN}"),
             zeile -> assertThat(zeile.getSteuersatz()).isEqualByComparingTo("19.50"),
             zeile -> assertThat(zeile.getZahlungszielTage()).isEqualTo(14),
+            zeile -> assertThat(zeile.isKleinunternehmer()).isFalse(),
             zeile -> assertThat(zeile.getUpdatedAt()).isEqualTo(GEAENDERT),
             zeile -> assertThat(zeile.getVersion()).isEqualTo(4L),
             zeile -> assertThat(zeile.getGeaendertVon()).isEqualTo(31L));

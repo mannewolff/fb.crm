@@ -570,10 +570,32 @@ class RechnungSchemaIT extends AbstractIntegrationTest {
 
   @Test
   void steuerbefreiung_givenAnUnknownReason_thenRejectedByTheDatabase() {
-    // When / Then — nur die drei Namen des Aufzaehlungstyps (E16).
-    assertThatThrownBy(() -> mitSteuerbefreiung("ENTWURF", null, "0.00", "KLEINUNTERNEHMER", null))
+    // When / Then — nur die Namen des Aufzaehlungstyps (Plan #544, E16; seit V46 mit der
+    // Betriebsart, Plan #608, E13).
+    assertThatThrownBy(() -> mitSteuerbefreiung("ENTWURF", null, "0.00", "UNBEKANNT", null))
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("rechnung_steuerbefreiung_wert");
+  }
+
+  @Test
+  void steuerbefreiung_givenKleinunternehmerOnADraft_thenRejectedByTheDatabase() {
+    // When / Then — V46 (Plan #608, E13): Die Betriebsart ist kein Grund, den man am Entwurf
+    // waehlt; sie steht erst mit dem Stellen an der Rechnung.
+    assertThatThrownBy(() -> mitSteuerbefreiung("ENTWURF", null, "19.00", "KLEINUNTERNEHMER", null))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_kleinunternehmer_gestellt");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"GESTELLT", "BEZAHLT", "ABGESCHRIEBEN"})
+  void steuerbefreiung_givenKleinunternehmerOnAnIssuedRechnung_thenAccepted(final String zustand) {
+    // When — ausserhalb des Entwurfs nimmt der CHECK den Wert an, mit Satz 0 und Hinweis wie
+    // jeder Grund (E16 aus Plan #544 gilt weiter).
+    final int betroffen =
+        mitSteuerbefreiung(zustand, "R26-0001", "0.00", "KLEINUNTERNEHMER", "Hinweis");
+
+    // Then
+    assertThat(betroffen).isEqualTo(1);
   }
 
   @Test

@@ -288,6 +288,7 @@ class RechnungStellenIT extends AbstractIntegrationTest {
     rumpf.put("naechsteNummer", Integer.valueOf(naechsteNummer));
     rumpf.put("steuersatz", steuersatz);
     rumpf.put("zahlungszielTage", Integer.valueOf(zahlungszielTage));
+    rumpf.put("kleinunternehmer", false);
     // Auf dem aktuellen Stand der Einstellungen, wie die Maske (Plan #415, E2).
     rest.exchange(
         "/api/rechnung/einstellungen",

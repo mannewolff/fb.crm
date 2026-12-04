@@ -55,7 +55,8 @@ class RechnungseinstellungenLesenUseCaseTest {
   }
 
   private static Rechnungseinstellungen einstellungen(final String muster) {
-    return new Rechnungseinstellungen(new Nummernmuster(muster), new BigDecimal("19.50"), 14);
+    return new Rechnungseinstellungen(
+        new Nummernmuster(muster), new BigDecimal("19.50"), 14, false);
   }
 
   @Test
@@ -72,6 +73,24 @@ class RechnungseinstellungenLesenUseCaseTest {
     // Then — der Anwendungsfall reicht die Einstellungen durch und rechnet nichts um; die Version
     // ist die der Zeile.
     assertThat(gelesen).isEqualTo(new RechnungseinstellungenMitNummer(gespeichert, 4, 5L));
+  }
+
+  @Test
+  void lese_givenTheKleinunternehmerSwitchOn_thenAnswersWithItAndTheStoredRate() {
+    // Given — Plan #608, E1: der Schalter steht in derselben Zeile wie der Satz.
+    final Rechnungseinstellungen gespeichert =
+        new Rechnungseinstellungen(
+            new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 14, true);
+    when(bestand.lies()).thenReturn(gespeichert);
+    when(nummernkreis.lies(2026)).thenReturn(4);
+
+    // When
+    final RechnungseinstellungenMitNummer gelesen =
+        useCase(Instant.parse("2026-09-30T09:30:00Z")).lese();
+
+    // Then
+    assertThat(gelesen.einstellungen().kleinunternehmer()).isTrue();
+    assertThat(gelesen.einstellungen().steuersatz()).isEqualByComparingTo("19.00");
   }
 
   @Test

@@ -123,7 +123,9 @@ class RechnungseinstellungenIT extends AbstractIntegrationTest {
             "steuersatz",
             steuersatz,
             "zahlungszielTage",
-            ziel),
+            ziel,
+            "kleinunternehmer",
+            false),
         String.class,
         kopf);
   }
@@ -230,7 +232,9 @@ class RechnungseinstellungenIT extends AbstractIntegrationTest {
                 "steuersatz",
                 "19.50",
                 "zahlungszielTage",
-                14),
+                14,
+                "kleinunternehmer",
+                false),
             RechnungseinstellungenResponse.class,
             aufStand(vorher));
 
@@ -290,7 +294,9 @@ class RechnungseinstellungenIT extends AbstractIntegrationTest {
                         "steuersatz",
                         "19.00",
                         "zahlungszielTage",
-                        10),
+                        10,
+                        "kleinunternehmer",
+                        false),
                     String.class,
                     new HttpHeaders())
                 .getStatusCode())

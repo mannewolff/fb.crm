@@ -11,7 +11,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Die eine Zeile der Tabelle {@code rechnung_einstellungen} aus {@code
- * V14__rechnung_einstellungen.sql} und {@code V33__version.sql}.
+ * V14__rechnung_einstellungen.sql}, {@code V33__version.sql} und {@code V46__kleinunternehmer.sql}.
  *
  * <p>Die Kennung wird nicht erzeugt, sondern gesetzt: Es gibt genau die Zeile {@link #ZEILE}, und
  * die Datenbank laesst ueber ihren CHECK keine zweite zu. Dass die Kennung von Anfang an steht,
@@ -36,6 +36,10 @@ class RechnungseinstellungenEntity {
 
   @Column(name = "zahlungsziel_tage", nullable = false)
   private int zahlungszielTage;
+
+  /* Der Schalter der Betriebsart aus V46 (Plan #608, E1, E13). */
+  @Column(name = "kleinunternehmer", nullable = false)
+  private boolean kleinunternehmer;
 
   @Column(name = "updated_at", nullable = false)
   private Instant updatedAt;
@@ -65,6 +69,7 @@ class RechnungseinstellungenEntity {
       final String nummerMuster,
       final BigDecimal steuersatz,
       final int zahlungszielTage,
+      final boolean kleinunternehmer,
       final Instant updatedAt,
       final long version,
       final @Nullable Long geaendertVon) {
@@ -72,6 +77,7 @@ class RechnungseinstellungenEntity {
     this.nummerMuster = nummerMuster;
     this.steuersatz = steuersatz;
     this.zahlungszielTage = zahlungszielTage;
+    this.kleinunternehmer = kleinunternehmer;
     this.updatedAt = updatedAt;
     this.version = version;
     this.geaendertVon = geaendertVon;
@@ -91,6 +97,10 @@ class RechnungseinstellungenEntity {
 
   int getZahlungszielTage() {
     return zahlungszielTage;
+  }
+
+  boolean isKleinunternehmer() {
+    return kleinunternehmer;
   }
 
   Instant getUpdatedAt() {

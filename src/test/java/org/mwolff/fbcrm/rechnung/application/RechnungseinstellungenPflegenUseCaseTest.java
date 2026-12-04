@@ -83,7 +83,8 @@ class RechnungseinstellungenPflegenUseCaseTest {
   }
 
   private static Rechnungseinstellungen einstellungen(final String muster) {
-    return new Rechnungseinstellungen(new Nummernmuster(muster), new BigDecimal("19.50"), 14);
+    return new Rechnungseinstellungen(
+        new Nummernmuster(muster), new BigDecimal("19.50"), 14, false);
   }
 
   @Test
@@ -97,6 +98,23 @@ class RechnungseinstellungenPflegenUseCaseTest {
     // Then — unveraendert weitergereicht; zu normalisieren gibt es hier nichts, die drei Werte
     // sind Zahlen und ein bereits geprueftes Muster.
     verify(bestand).speichere(eingereicht, JETZT, STAND, KONTO);
+  }
+
+  @Test
+  void pflege_givenTheKleinunternehmerSwitchOn_thenStoresAndAnswersItWithTheUnchangedRate() {
+    // Given — Plan #608, E1: der Schalter geht mit demselben Satz wie Steuersatz und
+    // Zahlungsziel; der Satz bleibt gespeichert (#556, Kriterium 2).
+    final Rechnungseinstellungen eingereicht =
+        new Rechnungseinstellungen(
+            new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 14, true);
+
+    // When
+    final RechnungseinstellungenMitNummer neu = useCase(JETZT).pflege(eingereicht, 4, STAND, KONTO);
+
+    // Then
+    verify(bestand).speichere(eingereicht, JETZT, STAND, KONTO);
+    assertThat(neu.einstellungen().kleinunternehmer()).isTrue();
+    assertThat(neu.einstellungen().steuersatz()).isEqualByComparingTo("19.00");
   }
 
   @Test

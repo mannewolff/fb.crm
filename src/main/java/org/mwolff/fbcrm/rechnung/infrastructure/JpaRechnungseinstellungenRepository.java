@@ -55,7 +55,8 @@ class JpaRechnungseinstellungenRepository implements RechnungseinstellungenRepos
     return new Rechnungseinstellungen(
         new Nummernmuster(zeile.getNummerMuster()),
         zeile.getSteuersatz(),
-        zeile.getZahlungszielTage());
+        zeile.getZahlungszielTage(),
+        zeile.isKleinunternehmer());
   }
 
   private static RechnungseinstellungenEntity toEntity(
@@ -67,6 +68,7 @@ class JpaRechnungseinstellungenRepository implements RechnungseinstellungenRepos
         einstellungen.nummerMuster().text(),
         einstellungen.steuersatz(),
         einstellungen.zahlungszielTage(),
+        einstellungen.kleinunternehmer(),
         geaendertAm,
         version,
         konto);

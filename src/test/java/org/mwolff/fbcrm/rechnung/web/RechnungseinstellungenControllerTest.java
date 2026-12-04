@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -12,21 +13,39 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.Filter;
+import jakarta.servlet.http.Cookie;
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.mwolff.fbcrm.auth.AuthProperties;
+import org.mwolff.fbcrm.auth.Konten;
+import org.mwolff.fbcrm.auth.domain.AccountRepository;
+import org.mwolff.fbcrm.auth.domain.Role;
+import org.mwolff.fbcrm.auth.domain.SessionTokens;
+import org.mwolff.fbcrm.auth.infrastructure.SessionTokenCodec;
+import org.mwolff.fbcrm.auth.web.SecurityConfig;
+import org.mwolff.fbcrm.auth.web.SessionCookieFactory;
+import org.mwolff.fbcrm.auth.web.VerbotenAntwort;
 import org.mwolff.fbcrm.common.Urheber;
 import org.mwolff.fbcrm.common.web.Bedingungskopf;
+import org.mwolff.fbcrm.common.web.BedingungskopfKonfiguration;
 import org.mwolff.fbcrm.common.web.GlobalExceptionHandler;
 import org.mwolff.fbcrm.rechnung.application.RechnungseinstellungenGeaendert;
 import org.mwolff.fbcrm.rechnung.application.RechnungseinstellungenLesenUseCase;
@@ -34,13 +53,18 @@ import org.mwolff.fbcrm.rechnung.application.RechnungseinstellungenMitNummer;
 import org.mwolff.fbcrm.rechnung.application.RechnungseinstellungenPflegenUseCase;
 import org.mwolff.fbcrm.rechnung.domain.Nummernmuster;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
+import org.springframework.context.annotation.AnnotationConfigUtils;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.context.support.GenericWebApplicationContext;
+import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
 /**
  * Die Uebersetzung zwischen Anwendungsfall und HTTP fuer die beiden Wege der Rechnungseinstellungen
@@ -75,8 +99,16 @@ class RechnungseinstellungenControllerTest {
 
   private static final Instant ANNAS_AENDERUNG = Instant.parse("2026-10-06T08:42:00Z");
 
+  /** Das Geheimnis, mit dem die Sitzungen hinter der echten Zugangsregel signiert sind. */
+  private static final String GEHEIMNIS = "geheimnis-mit-mindestens-32-zeichen-laenge";
+
+  private static final String SITZUNGSCOOKIE = "fbcrm_session";
+  private static final Instant JETZT = Instant.parse("2026-10-06T09:00:00Z");
+  private static final Duration LAUFZEIT = Duration.ofDays(30);
+
   private static final Rechnungseinstellungen EINGEREICHT =
-      new Rechnungseinstellungen(new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.50"), 14);
+      new Rechnungseinstellungen(
+          new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.50"), 14, false);
 
   @Mock private RechnungseinstellungenLesenUseCase lesen;
   @Mock private RechnungseinstellungenPflegenUseCase pflegen;
@@ -110,7 +142,8 @@ class RechnungseinstellungenControllerTest {
 
   private static RechnungseinstellungenMitNummer vorbelegt() {
     return new RechnungseinstellungenMitNummer(
-        new Rechnungseinstellungen(new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal("19.00"), 10),
+        new Rechnungseinstellungen(
+            new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal("19.00"), 10, false),
         1,
         STAND);
   }
@@ -127,6 +160,19 @@ class RechnungseinstellungenControllerTest {
    */
   private static String rumpf(
       final String muster, final String nummer, final String steuersatz, final String ziel) {
+    return rumpf(muster, nummer, steuersatz, ziel, "false");
+  }
+
+  /**
+   * Derselbe Rumpf mit dem Schalter der Betriebsart (Plan #608, E1); {@code null} laesst das Feld
+   * ganz weg.
+   */
+  private static String rumpf(
+      final String muster,
+      final String nummer,
+      final String steuersatz,
+      final String ziel,
+      final @Nullable String kleinunternehmer) {
     return "{\"nummerMuster\":"
         + muster
         + ",\"naechsteNummer\":"
@@ -135,6 +181,7 @@ class RechnungseinstellungenControllerTest {
         + steuersatz
         + ",\"zahlungszielTage\":"
         + ziel
+        + (kleinunternehmer == null ? "" : ",\"kleinunternehmer\":" + kleinunternehmer)
         + "}";
   }
 
@@ -168,7 +215,7 @@ class RechnungseinstellungenControllerTest {
     assertThat(antwort)
         .isEqualTo(
             new RechnungseinstellungenResponse(
-                "{NNNN}-{JJJJ}", 1, new BigDecimal("19.00"), 10, STAND));
+                "{NNNN}-{JJJJ}", 1, new BigDecimal("19.00"), 10, false, STAND));
   }
 
   @Test
@@ -186,6 +233,7 @@ class RechnungseinstellungenControllerTest {
             .andExpect(jsonPath("$.nummerMuster").value("{NNNN}-{JJJJ}"))
             .andExpect(jsonPath("$.naechsteNummer").value(1))
             .andExpect(jsonPath("$.zahlungszielTage").value(10))
+            .andExpect(jsonPath("$.kleinunternehmer").value(false))
             .andExpect(jsonPath("$.version").value(STAND))
             .andReturn()
             .getResponse()
@@ -205,14 +253,15 @@ class RechnungseinstellungenControllerTest {
         controller.pflegen(
             new Bedingungskopf(STAND),
             ANGEMELDET,
-            new RechnungseinstellungenRequest("R{JJ}-{NNNN}", 4, new BigDecimal("19.50"), 14));
+            new RechnungseinstellungenRequest(
+                "R{JJ}-{NNNN}", 4, new BigDecimal("19.50"), 14, Boolean.FALSE));
 
     // Then — die Nummer geht getrennt mit; sie gehoert dem Nummernkreis (#175).
     verify(pflegen).pflege(EINGEREICHT, 4, STAND, ANGEMELDET);
     assertThat(antwort)
         .isEqualTo(
             new RechnungseinstellungenResponse(
-                "R{JJ}-{NNNN}", 4, new BigDecimal("19.50"), 14, STAND + 1));
+                "R{JJ}-{NNNN}", 4, new BigDecimal("19.50"), 14, false, STAND + 1));
   }
 
   @Test
@@ -333,9 +382,168 @@ class RechnungseinstellungenControllerTest {
   }
 
   @Test
+  void lesen_givenTheKleinunternehmerSwitchOn_thenCarriesItAndStillTheTaxRate() throws Exception {
+    // Given — Plan #608, E1: der Satz bleibt gespeichert und sichtbar (#556, Kriterium 2).
+    when(lesen.lese())
+        .thenReturn(
+            new RechnungseinstellungenMitNummer(
+                new Rechnungseinstellungen(
+                    new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal("19.00"), 10, true),
+                1,
+                STAND));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.kleinunternehmer").value(true))
+        .andExpect(jsonPath("$.steuersatz").value(19.00));
+  }
+
+  @Test
+  void pflegen_withKleinunternehmerAsCLevel_thenAnswers200WithTheSwitchInTheAnswer()
+      throws Exception {
+    // Given — Plan #608, E16: hinter der echten Zugangsregel speichert ein C-Level den Schalter.
+    final Rechnungseinstellungen eingeschaltet =
+        new Rechnungseinstellungen(
+            new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 14, true);
+    when(pflegen.pflege(eingeschaltet, 4, STAND, ANGEMELDET))
+        .thenReturn(new RechnungseinstellungenMitNummer(eingeschaltet, 4, STAND + 1));
+
+    // When / Then
+    mitZugangsregel(Role.C_LEVEL)
+        .perform(
+            put(PFAD)
+                .cookie(sitzung())
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(rumpf("\"R{JJ}-{NNNN}\"", "4", "\"19.00\"", "14", "true")))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.kleinunternehmer").value(true))
+        .andExpect(jsonPath("$.steuersatz").value(19.00))
+        .andExpect(jsonPath("$.version").value(STAND + 1));
+    verify(pflegen).pflege(eingeschaltet, 4, STAND, ANGEMELDET);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Role.class,
+      names = {"EMPLOYEE", "READ_ONLY"})
+  void pflegen_withKleinunternehmerAsAnotherRole_thenForbiddenAndNothingIsStored(final Role rolle)
+      throws Exception {
+    // When / Then — Plan #608, E16: keine neue Regel; der PUT steht nur C-Level offen.
+    mitZugangsregel(rolle)
+        .perform(
+            put(PFAD)
+                .cookie(sitzung())
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(rumpf("\"R{JJ}-{NNNN}\"", "4", "\"19.00\"", "14", "true")))
+        .andExpect(status().isForbidden());
+    verifyNoInteractions(pflegen);
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Role.class,
+      names = {"C_LEVEL", "READ_ONLY"})
+  void lesen_asARoleThatSeesTheSettings_thenAnswersWithTheSwitch(final Role rolle)
+      throws Exception {
+    // Given — Plan #608, E16: wer nur lesen darf, sieht den Stand des Schalters. Die Zugangsregel
+    // bleibt, wie sie ist: Employee erreicht die Einstellungen weiterhin gar nicht (Plan #414).
+    when(lesen.lese()).thenReturn(vorbelegt());
+
+    // When / Then
+    mitZugangsregel(rolle)
+        .perform(get(PFAD).cookie(sitzung()))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.kleinunternehmer").value(false))
+        .andExpect(jsonPath("$.steuersatz").value(19.00));
+  }
+
+  @Test
+  void pflegen_givenNoKleinunternehmer_thenAnswersWithTheFieldErrorOnTheSwitch() throws Exception {
+    // When / Then — Plan #608, E1: das Feld ist Pflicht wie die uebrigen vier.
+    weiseAb(rumpf(GUELTIGES_MUSTER, "1", "\"19.00\"", "10", null), "kleinunternehmer");
+  }
+
+  @Test
+  void pflegen_givenKleinunternehmerNull_thenAnswersWithTheFieldErrorOnTheSwitch()
+      throws Exception {
+    // When / Then — ausdruecklich leer ist so wenig ein Wert wie gar keiner.
+    weiseAb(rumpf(GUELTIGES_MUSTER, "1", "\"19.00\"", "10", "null"), "kleinunternehmer");
+  }
+
+  @Test
   void message_thenNamesThePlaceholders() {
     // When / Then — die Meldung soll sagen, woran es lag; ohne die Platzhalter muesste der
     // Benutzer raten.
     assertThat(NummernmusterConstraint.MELDUNG).contains("{NNNN}");
   }
+
+  private static AuthProperties schalter() {
+    return new AuthProperties(
+        GEHEIMNIS,
+        LAUFZEIT,
+        SITZUNGSCOOKIE,
+        true,
+        10,
+        Duration.ofMinutes(15),
+        5,
+        Duration.ofHours(1),
+        10,
+        Duration.ofHours(24),
+        Duration.ofMinutes(10),
+        5,
+        List.of());
+  }
+
+  private static Clock uhr() {
+    return Clock.fixed(JETZT, ZoneOffset.UTC);
+  }
+
+  /** Das Sitzungscookie des angemeldeten Kontos, signiert wie im Betrieb. */
+  private static Cookie sitzung() {
+    return new Cookie(
+        SITZUNGSCOOKIE,
+        new SessionTokenCodec(schalter(), uhr()).encode(ANGEMELDET, 0, JETZT, LAUFZEIT));
+  }
+
+  /*
+   * Derselbe Controller hinter der echten Zugangsregel (SecurityConfig), wie in
+   * RechnungControllerTest: Die Rolle kommt wie im Betrieb aus dem Konto der Sitzung. Dass die
+   * Regel jeden schreibenden Weg erfasst, weist RollenZugangIT gegen den laufenden Server nach.
+   */
+  private MockMvc mitZugangsregel(final Role rolle) {
+    SecurityContextHolder.clearContext();
+    final AccountRepository konten = mock(AccountRepository.class);
+    when(konten.findById(ANGEMELDET))
+        .thenReturn(Optional.of(Konten.mit(ANGEMELDET, "anna@example.org", rolle, true, 0, JETZT)));
+    final GenericWebApplicationContext kontext =
+        new GenericWebApplicationContext(new MockServletContext());
+    AnnotationConfigUtils.registerAnnotationConfigProcessors(kontext);
+    kontext.registerBean(AuthProperties.class, RechnungseinstellungenControllerTest::schalter);
+    kontext.registerBean(Clock.class, RechnungseinstellungenControllerTest::uhr);
+    kontext.registerBean(SessionTokens.class, () -> new SessionTokenCodec(schalter(), uhr()));
+    kontext.registerBean(AccountRepository.class, () -> konten);
+    kontext.registerBean(SessionCookieFactory.class, SessionCookieFactory::new);
+    kontext.registerBean(VerbotenAntwort.class, () -> new VerbotenAntwort(new ObjectMapper()));
+    kontext.registerBean(
+        RechnungseinstellungenController.class,
+        () -> new RechnungseinstellungenController(lesen, pflegen));
+    kontext.registerBean(
+        GlobalExceptionHandler.class, () -> new GlobalExceptionHandler(konto -> Optional.empty()));
+    kontext.registerBean(BedingungskopfKonfiguration.class);
+    kontext.registerBean(Webschicht.class);
+    kontext.registerBean(SecurityConfig.class);
+    kontext.refresh();
+    return MockMvcBuilders.webAppContextSetup(kontext)
+        .addFilters(kontext.getBean("springSecurityFilterChain", Filter.class))
+        .build();
+  }
+
+  /** Spring MVC ohne Spring Boot — genug fuer Controller, Advice und Argumentaufloeser. */
+  @Configuration
+  @EnableWebMvc
+  static class Webschicht {}
 }

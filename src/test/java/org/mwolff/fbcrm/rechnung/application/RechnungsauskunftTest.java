@@ -116,7 +116,7 @@ class RechnungsauskunftTest {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal(steuersatz), 10));
+                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal(steuersatz), 10, false));
   }
 
   @Test

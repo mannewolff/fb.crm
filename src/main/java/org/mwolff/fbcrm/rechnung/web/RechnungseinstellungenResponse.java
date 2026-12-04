@@ -21,6 +21,8 @@ import org.mwolff.fbcrm.rechnung.application.RechnungseinstellungenMitNummer;
  * @param naechsteNummer die naechste laufende Nummer
  * @param steuersatz Mehrwertsteuersatz in Prozent
  * @param zahlungszielTage Zahlungsziel in Tagen
+ * @param kleinunternehmer ob die Betriebsart Kleinunternehmer eingeschaltet ist (Plan #608, E1);
+ *     der Steuersatz steht trotzdem daneben, er bleibt gespeichert
  * @param version der Stand der Einstellungen, den die Maske beim Speichern als {@code If-Match}
  *     vorlegt (Plan #415, E1, E2)
  */
@@ -29,6 +31,7 @@ public record RechnungseinstellungenResponse(
     int naechsteNummer,
     BigDecimal steuersatz,
     int zahlungszielTage,
+    boolean kleinunternehmer,
     long version) {
 
   /** Die Sicht der Oberflaeche auf die Einstellungen. */
@@ -38,6 +41,7 @@ public record RechnungseinstellungenResponse(
         stand.naechsteNummer(),
         stand.einstellungen().steuersatz(),
         stand.einstellungen().zahlungszielTage(),
+        stand.einstellungen().kleinunternehmer(),
         stand.version());
   }
 }

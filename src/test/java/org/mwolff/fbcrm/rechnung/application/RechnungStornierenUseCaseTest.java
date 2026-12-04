@@ -245,7 +245,8 @@ class RechnungStornierenUseCaseTest {
   private void nummerWirdGezogen() {
     when(einstellungen.lies())
         .thenReturn(
-            new Rechnungseinstellungen(new Nummernmuster(MUSTER), new BigDecimal("19.00"), 14));
+            new Rechnungseinstellungen(
+                new Nummernmuster(MUSTER), new BigDecimal("19.00"), 14, false));
     when(nummernkreis.ziehe(anyInt())).thenReturn(2);
   }
 

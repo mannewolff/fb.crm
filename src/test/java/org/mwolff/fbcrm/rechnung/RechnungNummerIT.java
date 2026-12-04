@@ -190,6 +190,7 @@ class RechnungNummerIT extends AbstractIntegrationTest {
     rumpf.put("naechsteNummer", Integer.valueOf(naechsteNummer));
     rumpf.put("steuersatz", "19.00");
     rumpf.put("zahlungszielTage", Integer.valueOf(10));
+    rumpf.put("kleinunternehmer", false);
     // Auf dem aktuellen Stand der Einstellungen, wie die Maske (Plan #415, E2).
     assertThat(
             rest.exchange(

@@ -16,7 +16,14 @@ import java.math.BigDecimal;
  *
  * @param nummerMuster Schreibweise der Rechnungsnummer
  * @param steuersatz Mehrwertsteuersatz in Prozent, 0 bis 100
+ *     <p>Der Schalter {@code kleinunternehmer} macht den Kleinunternehmer nach § 19 UStG zur
+ *     Betriebsart (Plan #608, E1). Ist er an, bleibt der Steuersatz gespeichert, wirkt aber nicht;
+ *     nach dem Ausschalten gilt er wieder (#556, Kriterium 2).
  * @param zahlungszielTage Zahlungsziel in Tagen, ab 0
+ * @param kleinunternehmer ob die Betriebsart Kleinunternehmer eingeschaltet ist
  */
 public record Rechnungseinstellungen(
-    Nummernmuster nummerMuster, BigDecimal steuersatz, int zahlungszielTage) {}
+    Nummernmuster nummerMuster,
+    BigDecimal steuersatz,
+    int zahlungszielTage,
+    boolean kleinunternehmer) {}

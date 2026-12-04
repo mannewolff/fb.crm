@@ -768,6 +768,7 @@ class AngebotsdokumentIT extends AbstractIntegrationTest {
     rumpf.put("naechsteNummer", Integer.valueOf(1));
     rumpf.put("steuersatz", steuersatz);
     rumpf.put("zahlungszielTage", Integer.valueOf(14));
+    rumpf.put("kleinunternehmer", false);
     assertThat(
             rest.exchange(
                     "/api/rechnung/einstellungen",

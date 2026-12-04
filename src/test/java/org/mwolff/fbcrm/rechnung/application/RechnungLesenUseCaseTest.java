@@ -412,7 +412,7 @@ class RechnungLesenUseCaseTest {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 10));
+                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 10, false));
     final List<Rechnung> alle = new ArrayList<>(weitere);
     alle.add(rechnung);
     when(rechnungen.findByAngebot(Rechnungsdoppel.ANGEBOT)).thenReturn(List.copyOf(alle));

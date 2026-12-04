@@ -526,6 +526,7 @@ class RechnungStornoGrenzfaelleIT extends AbstractIntegrationTest {
     rumpf.put("naechsteNummer", Integer.valueOf(1));
     rumpf.put("steuersatz", "19.00");
     rumpf.put("zahlungszielTage", Integer.valueOf(14));
+    rumpf.put("kleinunternehmer", false);
     assertThat(
             rest.exchange(
                     "/api/rechnung/einstellungen",

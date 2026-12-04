@@ -120,7 +120,7 @@ class EntwurfVorDemStornoTest {
     when(einstellungen.lies())
         .thenReturn(
             new Rechnungseinstellungen(
-                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 10));
+                new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 10, false));
     when(nummernkreis.ziehe(anyInt())).thenReturn(1);
     when(rechnungen.saveAndFlush(any())).thenAnswer(aufruf -> aufruf.getArgument(0));
     when(rechnungen.save(any())).thenAnswer(aufruf -> aufruf.getArgument(0));

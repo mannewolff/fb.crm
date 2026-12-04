@@ -204,7 +204,7 @@ class AngebotsdokumentUseCaseTest {
 
   private static Rechnungseinstellungen satz(final String steuersatz) {
     return new Rechnungseinstellungen(
-        new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal(steuersatz), 14);
+        new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal(steuersatz), 14, false);
   }
 
   private void liegtVor(final Angebot angebot) {

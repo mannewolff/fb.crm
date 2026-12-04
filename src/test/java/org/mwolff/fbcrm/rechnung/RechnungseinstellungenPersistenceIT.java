@@ -65,14 +65,29 @@ class RechnungseinstellungenPersistenceIT extends AbstractIntegrationTest {
     assertThat(gelesen)
         .isEqualTo(
             new Rechnungseinstellungen(
-                new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal("19.00"), 10));
+                new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal("19.00"), 10, false));
   }
 
   @Test
   void speichere_thenLiesAnswersWithTheStoredValues() {
     // Given
     final Rechnungseinstellungen neu =
-        new Rechnungseinstellungen(new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.50"), 14);
+        new Rechnungseinstellungen(
+            new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.50"), 14, false);
+
+    // When
+    repository.speichere(neu, GEAENDERT, 0L, konto);
+
+    // Then
+    assertThat(repository.lies()).isEqualTo(neu);
+  }
+
+  @Test
+  void speichere_givenTheKleinunternehmerSwitchOn_thenLiesAnswersWithItAndTheRateStays() {
+    // Given — Plan #608, E1: eingeschaltet bleibt der Satz gespeichert (#556, Kriterium 2).
+    final Rechnungseinstellungen neu =
+        new Rechnungseinstellungen(
+            new Nummernmuster("R{JJ}-{NNNN}"), new BigDecimal("19.00"), 14, true);
 
     // When
     repository.speichere(neu, GEAENDERT, 0L, konto);
@@ -85,7 +100,7 @@ class RechnungseinstellungenPersistenceIT extends AbstractIntegrationTest {
   void speichere_thenUpdatesTheOneRowAndAddsNoSecond() {
     // When — die Kennung steht von Anfang an, das save ist ein UPDATE.
     repository.speichere(
-        new Rechnungseinstellungen(new Nummernmuster("{N}"), new BigDecimal("7.00"), 0),
+        new Rechnungseinstellungen(new Nummernmuster("{N}"), new BigDecimal("7.00"), 0, false),
         GEAENDERT,
         0L,
         konto);
@@ -105,7 +120,7 @@ class RechnungseinstellungenPersistenceIT extends AbstractIntegrationTest {
     // When — Plan #415, E1, E14.
     final Zeilenstand neu =
         repository.speichere(
-            new Rechnungseinstellungen(new Nummernmuster("{N}"), new BigDecimal("7.00"), 0),
+            new Rechnungseinstellungen(new Nummernmuster("{N}"), new BigDecimal("7.00"), 0, false),
             GEAENDERT,
             0L,
             konto);
@@ -119,7 +134,8 @@ class RechnungseinstellungenPersistenceIT extends AbstractIntegrationTest {
   void speichere_givenAnOutdatedStand_thenTheLockRefusesAndTheRowStays() {
     // Given — ein anderer hat inzwischen gespeichert.
     final Rechnungseinstellungen erste =
-        new Rechnungseinstellungen(new Nummernmuster("A-{NNNN}"), new BigDecimal("19.00"), 10);
+        new Rechnungseinstellungen(
+            new Nummernmuster("A-{NNNN}"), new BigDecimal("19.00"), 10, false);
     repository.speichere(erste, GEAENDERT, 0L, konto);
 
     // When / Then — die Sperre greift auch ohne den Vergleich im Anwendungsfall (E1).
@@ -127,7 +143,7 @@ class RechnungseinstellungenPersistenceIT extends AbstractIntegrationTest {
             () ->
                 repository.speichere(
                     new Rechnungseinstellungen(
-                        new Nummernmuster("B-{NNNN}"), new BigDecimal("7.00"), 0),
+                        new Nummernmuster("B-{NNNN}"), new BigDecimal("7.00"), 0, false),
                     GEAENDERT,
                     0L,
                     konto))
