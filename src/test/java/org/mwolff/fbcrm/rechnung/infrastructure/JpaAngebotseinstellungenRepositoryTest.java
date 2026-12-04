@@ -54,6 +54,17 @@ class JpaAngebotseinstellungenRepositoryTest {
   }
 
   @Test
+  void sperre_thenLocksTheRowAndTranslatesItsStand() {
+    // Given
+    when(jpa.sperreUndLies(AngebotseinstellungenEntity.ZEILE))
+        .thenReturn(
+            Optional.of(new AngebotseinstellungenEntity("AN-{JJJJ}-{NNNN}", GEAENDERT, 6L, 30L)));
+
+    // When / Then
+    assertThat(repository.sperre()).isEqualTo(new Zeilenstand(6L, 30L, GEAENDERT));
+  }
+
+  @Test
   void speichere_thenWritesEveryFieldIntoTheRow() {
     // Given — das Schreiben erhoeht die Version; so liefert sie die Zeile danach.
     when(jpa.saveAndFlush(any()))

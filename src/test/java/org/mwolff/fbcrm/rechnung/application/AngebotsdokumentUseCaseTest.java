@@ -457,6 +457,22 @@ class AngebotsdokumentUseCaseTest {
   }
 
   @Test
+  void erzeuge_zumErstenMal_thenLocksTheSettingsBeforeReadingThePatternAndDrawing() {
+    // Given
+    bereit(offen());
+    ziehtSieben();
+
+    // When
+    useCase.erzeuge(ANGEBOT, STAND, KONTO);
+
+    // Then — Issue #621: erst die Sperre der Einstellungen, dann Muster und Zug.
+    final InOrder folge = inOrder(angebotseinstellungen, nummernkreis);
+    folge.verify(angebotseinstellungen).sperre();
+    folge.verify(angebotseinstellungen).lies();
+    folge.verify(nummernkreis).ziehe(2027);
+  }
+
+  @Test
   void erzeuge_withANummerThatIsAlreadyVergeben_thenNothingIsPrintedOrAbgelegt() {
     // Given — der Zaehler wurde von Hand auf eine vergebene Nummer zurueckgesetzt.
     geprueft(offen(), firma("Bremen", "DE"), "19.00");

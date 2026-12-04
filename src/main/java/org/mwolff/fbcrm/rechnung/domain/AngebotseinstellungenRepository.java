@@ -18,6 +18,19 @@ public interface AngebotseinstellungenRepository {
   Zeilenstand stand();
 
   /**
+   * Sperrt die eine Zeile bis zum Ende der Transaktion des Aufrufers und nennt ihren Stand.
+   *
+   * <p>Die gemeinsame Sperre von Einstellungen und Nummernvergabe (Issue #621): Wer eine
+   * Angebotsnummer zieht, und wer den Zaehler von Hand setzt, nimmt zuerst diese Sperre und erst
+   * danach die der Jahreszeile im {@link Angebotsnummernkreis}. So prueft das Speichern der
+   * Einstellungen erst, wenn eine laufende Vergabe festgeschrieben ist, und sieht deren Nummer.
+   * Danach gelesene Werte ({@link #lies()}, {@link #stand()}) sind die der gesperrten Zeile.
+   *
+   * @return der Stand der gesperrten Zeile
+   */
+  Zeilenstand sperre();
+
+  /**
    * Schreibt die Einstellungen fort, nur wenn die Zeile noch den Stand {@code version} traegt.
    *
    * @param einstellungen die neuen Einstellungen, bereits geprueft

@@ -3,6 +3,7 @@ package org.mwolff.fbcrm.rechnung;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 
 import java.io.IOException;
@@ -470,6 +471,58 @@ class AngebotsdokumentIT extends AbstractIntegrationTest {
     assertThat(angebot(angebotId).angebotsnummer()).isEqualTo(SIEBEN);
   }
 
+  /*
+   * Issue #621: Die erste Erzeugung haelt an, nachdem sie die 7 gezogen hat — ihre Transaktion ist
+   * offen, die 7 noch nicht festgeschrieben. Waehrenddessen setzt die Chefin den Zaehler auf die 7.
+   * Ohne gemeinsame Sperre fand die Pruefung die 7 unvergeben, und nach dem Festschreiben der
+   * Erzeugung setzte das Speichern den Zaehler auf die 7 zurueck: Jede weitere erste Erzeugung
+   * scheiterte dann an der vergebenen 7, und ihr Ruecklauf hielt den Zaehler dort fest.
+   */
+  @Test
+  void speichernDerEinstellungenWaehrendEinerVergabe_thenAbgewiesenUndDerZaehlerBleibt()
+      throws Exception {
+    // Given — die Erzeugung haelt beim Ablegen an, nach dem Ziehen der Nummer.
+    final long erstes = angebotMitZweiPositionen("100.00");
+    final long zweites = angebotMitZweiPositionen("100.00");
+    final CountDownLatch gezogen = new CountDownLatch(1);
+    final CountDownLatch weiter = new CountDownLatch(1);
+    doAnswer(
+            aufruf -> {
+              gezogen.countDown();
+              warte(weiter);
+              return aufruf.callRealMethod();
+            })
+        .when(speicher)
+        .ablegen(anyLong(), any(InputStream.class), anyLong());
+
+    // When — die Chefin speichert die 7, waehrend die Vergabe der 7 offen ist.
+    final ResponseEntity<AngebotsdokumentResponse> erzeugung;
+    final ResponseEntity<String> gespeichert;
+    try (ExecutorService ausfuehrer = Executors.newFixedThreadPool(2)) {
+      final Future<ResponseEntity<AngebotsdokumentResponse>> erster =
+          ausfuehrer.submit(() -> erzeuge(erstes, ich, AngebotsdokumentResponse.class));
+      warte(gezogen);
+      final Future<ResponseEntity<String>> speichern =
+          ausfuehrer.submit(() -> angebotseinstellungenSpeichern(MUSTER, 7));
+      warteAufSperrende();
+      weiter.countDown();
+      erzeugung = erster.get(GEDULD.toSeconds(), TimeUnit.SECONDS);
+      gespeichert = speichern.get(GEDULD.toSeconds(), TimeUnit.SECONDS);
+    } finally {
+      weiter.countDown();
+    }
+
+    // Then — die Erzeugung hat die 7, das Speichern wird an der vergebenen 7 abgewiesen.
+    assertThat(erzeugung.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    assertThat(Objects.requireNonNull(erzeugung.getBody()).angebotsnummer()).isEqualTo(SIEBEN);
+    assertThat(gespeichert.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(gespeichert.getBody()).contains("\"naechsteNummer\"").contains(SIEBEN);
+    assertThat(naechsteNummer()).isEqualTo(8);
+
+    // Then — die naechste erste Erzeugung bekommt die 8, statt an der 7 zu scheitern.
+    assertThat(erzeugt(zweites).angebotsnummer()).isEqualTo("AN-2026-0008");
+  }
+
   @Test
   void scheiterndesAblegen_thenKeineNummerUndKeineAnlage() {
     // Given — der Anlagenspeicher faellt beim Schreiben aus.
@@ -768,16 +821,42 @@ class AngebotsdokumentIT extends AbstractIntegrationTest {
   }
 
   private void angebotseinstellungenSetzen(final String muster, final int naechste) {
-    assertThat(
-            rest.exchange(
-                    "/api/angebot/einstellungen",
-                    HttpMethod.PUT,
-                    new HttpEntity<>(
-                        Map.of("nummerMuster", muster, "naechsteNummer", naechste),
-                        Stand.aktuell(chefin, jdbc, "angebot_einstellungen", 1L)),
-                    String.class)
-                .getStatusCode())
+    assertThat(angebotseinstellungenSpeichern(muster, naechste).getStatusCode())
         .isEqualTo(HttpStatus.OK);
+  }
+
+  private ResponseEntity<String> angebotseinstellungenSpeichern(
+      final String muster, final int naechste) {
+    return rest.exchange(
+        "/api/angebot/einstellungen",
+        HttpMethod.PUT,
+        new HttpEntity<>(
+            Map.of("nummerMuster", muster, "naechsteNummer", naechste),
+            Stand.aktuell(chefin, jdbc, "angebot_einstellungen", 1L)),
+        String.class);
+  }
+
+  /** Wartet, bis eine Verbindung auf eine Sperre wartet. */
+  private void warteAufSperrende() throws InterruptedException {
+    final long ende = System.nanoTime() + GEDULD.toNanos();
+    while (Objects.requireNonNull(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM pg_stat_activity"
+                    + " WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                Long.class))
+        == 0L) {
+      assertThat(System.nanoTime()).as("Das Speichern wartet auf eine Sperre").isLessThan(ende);
+      TimeUnit.MILLISECONDS.sleep(20);
+    }
+  }
+
+  private static void warte(final CountDownLatch latch) {
+    try {
+      assertThat(latch.await(GEDULD.toSeconds(), TimeUnit.SECONDS)).isTrue();
+    } catch (final InterruptedException unterbrochen) {
+      Thread.currentThread().interrupt();
+      throw new IllegalStateException(unterbrochen);
+    }
   }
 
   private void rechnungseinstellungenSetzen(final String steuersatz) {

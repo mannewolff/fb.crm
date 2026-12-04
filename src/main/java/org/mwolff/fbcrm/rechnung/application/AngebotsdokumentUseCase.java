@@ -55,8 +55,9 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p><b>Zwei gleichzeitige erste Erzeugungen desselben Angebots</b> reiht die Sperre auf der
  * Angebotszeile: Die zweite liest das Angebot erst, wenn die erste festgeschrieben hat, und findet
- * dann deren Nummer (Kriterium 5). Die Sperrfolge ist Angebot → Angebotskreis; das Stellen einer
- * Rechnung sperrt Rechnung → Rechnungskreis → Angebot, ein Kreis entsteht nicht.
+ * dann deren Nummer (Kriterium 5). Die Sperrfolge ist Angebot → Einstellungen der Angebotsnummer →
+ * Angebotskreis; das Speichern dieser Einstellungen sperrt Einstellungen → Angebotskreis (Issue
+ * #621), das Stellen einer Rechnung Rechnung → Rechnungskreis → Angebot, ein Kreis entsteht nicht.
  *
  * <p><b>Der Stand des Angebots bleibt</b> (E14, Kriterium 19): Die Nummer schreibt allein {@link
  * AngebotRepository#vergibNummer}, ohne Version, Zeitpunkt und Urheber zu beruehren; eine offene
@@ -194,9 +195,12 @@ public class AngebotsdokumentUseCase {
   /*
    * Die naechste Nummer aus dem Kreis der Angebote. Das Jahr ist das des Tages der Vergabe in der
    * Geschaeftszone, nicht das Angebotsdatum (E5, Kriterium 16). Wurde der Zaehler von Hand auf
-   * eine schon vergebene Nummer gesetzt, weist die Vorabpruefung ab, bevor gedruckt wird.
+   * eine schon vergebene Nummer gesetzt, weist die Vorabpruefung ab, bevor gedruckt wird. Davor die
+   * Sperre der Einstellungszeile (Issue #621): Solange diese Vergabe offen ist, wartet ein
+   * Speichern der Einstellungen, statt den Zaehler auf die gerade gezogene Nummer zurueckzusetzen.
    */
   private String gezogeneNummer() {
+    angebotseinstellungen.sperre();
     final Nummernmuster muster = angebotseinstellungen.lies().nummerMuster();
     final int jahr = Nummernvorgabe.laufendesJahr(clock);
     final String nummer =

@@ -19,6 +19,14 @@ import org.springframework.transaction.annotation.Transactional;
  * NaechsteAngebotsnummerSchonVergeben}, geprueft in {@link Nummernvorgabe}), dann das Schreiben.
  * Der Zaehler wird unter dem Zaehlerjahr des <b>eingereichten</b> Musters gesetzt.
  *
+ * <p><b>Vor allem anderen die Sperre der Einstellungszeile</b> (Issue #621): Die Erzeugung eines
+ * Angebotsdokuments nimmt dieselbe Sperre, bevor sie eine Nummer zieht ({@link
+ * AngebotseinstellungenRepository#sperre()}), die Sperrfolge ist in beiden Faellen Einstellungen →
+ * Angebotskreis. Ohne sie fand die Pruefung eine gerade gezogene, noch nicht festgeschriebene
+ * Nummer unvergeben, und das Setzen des Zaehlers wartete nur auf die Jahreszeile, um ihn danach auf
+ * die vergebene Nummer zurueckzusetzen — jede weitere erste Erzeugung scheiterte dann an ihr. Mit
+ * der Sperre wartet das Speichern, bis die Vergabe festgeschrieben ist, und weist ihre Nummer ab.
+ *
  * <p>Beruehrt werden nur {@code angebot_einstellungen} und {@code angebot_nummernkreis}; die
  * Einstellungen und der Kreis der Rechnung bleiben, wie sie sind (Kriterium 17). Wer speichern
  * darf, entscheidet die Zugangsregel und nicht dieser Anwendungsfall (E15).
@@ -60,7 +68,7 @@ public class AngebotseinstellungenPflegenUseCase {
       final int naechsteNummer,
       final long version,
       final long konto) {
-    AngebotseinstellungenGeaendert.pruefe(bestand.stand(), version, konto);
+    AngebotseinstellungenGeaendert.pruefe(bestand.sperre(), version, konto);
     final int zaehlerjahr =
         Nummernvorgabe.pruefe(
             einstellungen.nummerMuster(),

@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.assertj.core.api.Assertions.entry;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -19,6 +20,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mwolff.fbcrm.angebot.domain.AngebotRepository;
@@ -57,7 +59,7 @@ class AngebotseinstellungenPflegenUseCaseTest {
   @BeforeEach
   void richteDenBestandEin() {
     // Nachsichtig: Die abweisenden Faelle kommen nie zum Schreiben.
-    lenient().when(bestand.stand()).thenReturn(new Zeilenstand(STAND, ANNA, ANNAS_AENDERUNG));
+    lenient().when(bestand.sperre()).thenReturn(new Zeilenstand(STAND, ANNA, ANNAS_AENDERUNG));
     lenient()
         .when(bestand.speichere(any(), any(), anyLong(), anyLong()))
         .thenReturn(new Zeilenstand(STAND + 1, KONTO, JETZT));
@@ -94,6 +96,19 @@ class AngebotseinstellungenPflegenUseCaseTest {
 
     // Then
     assertThat(neu).isEqualTo(new AngebotseinstellungenMitNummer(eingereicht, 4, STAND + 1));
+  }
+
+  @Test
+  void pflege_thenLocksTheSettingsBeforeTheCheckAndTheCounter() {
+    // When
+    useCase(JETZT).pflege(einstellungen("AN-{JJJJ}-{NNNN}"), 4, STAND, KONTO);
+
+    // Then — Issue #621: die Sperre vor der Frage nach der Nummer und vor dem Zaehler.
+    final InOrder folge = inOrder(bestand, angebote, nummernkreis);
+    folge.verify(bestand).sperre();
+    folge.verify(angebote).nummerVergeben("AN-2026-0004");
+    folge.verify(bestand).speichere(any(), any(), anyLong(), anyLong());
+    folge.verify(nummernkreis).setze(2026, 4);
   }
 
   @Test
