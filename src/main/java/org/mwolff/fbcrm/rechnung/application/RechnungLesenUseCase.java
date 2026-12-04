@@ -1,6 +1,7 @@
 package org.mwolff.fbcrm.rechnung.application;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Function;
@@ -53,6 +54,10 @@ import org.springframework.transaction.annotation.Transactional;
  * Griff, mit dem die Oberflaeche zu ihr springt, und eine Kopie hat keinen. Die Firma wird deshalb
  * auch bei einer gestellten Rechnung gelesen, aus demselben Grund wie der Steuersatz.
  *
+ * <p><b>Die Faelligkeit rechnet der Server</b> (Plan #587, E1, E3, E9): Rechnungsdatum plus
+ * festgeschriebenes Zahlungsziel, „heute" an der Uhr der Anwendung nach deutscher Zeit ({@link
+ * Faelligkeitsangaben}). Die Tage stehen nur da, solange die Rechnung ueberfaellig ist.
+ *
  * <p><b>Zum Storno nennt die Ansicht die andere Seite und den Grund</b> (Plan #514, E10, E11): An
  * der Stornorechnung den Ursprung ueber ihren Verweis, an der stornierten Rechnung die
  * Stornorechnung ueber {@link RechnungRepository#findStornorechnungZu(long)}. Der Grund kommt an
@@ -66,16 +71,19 @@ public class RechnungLesenUseCase {
   private final AngebotRepository angebote;
   private final FirmaRepository firmen;
   private final RechnungseinstellungenRepository einstellungen;
+  private final Clock clock;
 
   RechnungLesenUseCase(
       final RechnungRepository rechnungen,
       final AngebotRepository angebote,
       final FirmaRepository firmen,
-      final RechnungseinstellungenRepository einstellungen) {
+      final RechnungseinstellungenRepository einstellungen,
+      final Clock clock) {
     this.rechnungen = rechnungen;
     this.angebote = angebote;
     this.firmen = firmen;
     this.einstellungen = einstellungen;
+    this.clock = clock;
   }
 
   /**
@@ -107,6 +115,7 @@ public class RechnungLesenUseCase {
         stand.positionen().stream().map(positionsstand -> zeile(positionsstand, eigene)).toList();
     final @Nullable Belegempfaenger kopie = rechnung.empfaenger();
     final Rechnungseinstellungen aktuelle = einstellungen.lies();
+    final Faelligkeitsangaben faelligkeit = Faelligkeitsangaben.fuer(rechnung, clock);
     return new Rechnungsansicht(
         rechnung,
         angebot.firmaId(),
@@ -116,7 +125,10 @@ public class RechnungLesenUseCase {
         aktuelle.steuersatz(),
         aktuelle.kleinunternehmer(),
         zeilen,
-        Stornoangaben.fuer(rechnung, gegenstueck(rechnung)));
+        Stornoangaben.fuer(rechnung, gegenstueck(rechnung)),
+        faelligkeit.faelligAm(),
+        faelligkeit.ueberfaellig(),
+        faelligkeit.tageUeberfaellig());
   }
 
   /*

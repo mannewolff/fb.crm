@@ -32,6 +32,11 @@ import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
  * kleinunternehmer} ist der Schalter der Betriebsart (Plan #608, E5): Ist er an, rechnet der
  * Entwurf mit 0, gleich welche Wahl er traegt.
  *
+ * <p><b>Faelligkeit und Zahlungsdatum</b> (Plan #587, E1, E3): {@code faelligAm}, {@code
+ * ueberfaellig} und {@code tageUeberfaellig} rechnet der Server an seiner Uhr nach deutscher Zeit;
+ * die Oberflaeche rechnet nichts. {@code tageUeberfaellig} ist {@code null}, solange die Rechnung
+ * nicht ueberfaellig ist. Beide Daten gehen in der Form {@code JJJJ-MM-TT} hinaus.
+ *
  * <p>Die Zustaende {@code STORNIERT} und {@code STORNORECHNUNG} gehen wie jeder andere als Text
  * hinaus; die Betraege der Stornorechnung tragen ein fuehrendes Minus (Plan #514, E11).
  *
@@ -73,6 +78,12 @@ import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
  * @param kleinunternehmer ob in den Rechnungseinstellungen jetzt die Betriebsart Kleinunternehmer
  *     eingeschaltet ist; immer gesetzt, von Belang nur am Entwurf — die gestellte Rechnung nennt
  *     ihren Stand in {@code steuerbefreiung} (Plan #608, E5)
+ * @param faelligAm der Tag der Faelligkeit, oder {@code null} bei Entwurf und Stornorechnung (Plan
+ *     #587, E1, E9)
+ * @param ueberfaellig ob die Rechnung heute nach deutscher Zeit ueberfaellig ist (E3)
+ * @param tageUeberfaellig seit wie vielen Tagen sie ueberfaellig ist, oder {@code null}, solange
+ *     sie es nicht ist
+ * @param bezahltAm der Tag, an dem das Geld kam, oder {@code null} (Plan #587, E7)
  */
 public record RechnungResponse(
     long id,
@@ -99,7 +110,11 @@ public record RechnungResponse(
     @Nullable Steuerbefreiung steuerbefreiung,
     @Nullable String steuerhinweis,
     int einstellungssatzInHundertsteln,
-    boolean kleinunternehmer) {
+    boolean kleinunternehmer,
+    @Nullable LocalDate faelligAm,
+    boolean ueberfaellig,
+    @Nullable Long tageUeberfaellig,
+    @Nullable LocalDate bezahltAm) {
 
   /** Prozent zu Hundertstel-Prozent: zwei Stellen nach rechts. */
   private static final int HUNDERTSTEL = 2;
@@ -137,7 +152,11 @@ public record RechnungResponse(
             .setScale(HUNDERTSTEL, RoundingMode.UNNECESSARY)
             .movePointRight(HUNDERTSTEL)
             .intValueExact(),
-        ansicht.kleinunternehmer());
+        ansicht.kleinunternehmer(),
+        ansicht.faelligAm(),
+        ansicht.ueberfaellig(),
+        ansicht.tageUeberfaellig(),
+        rechnung.bezahltAm());
   }
 
   /*

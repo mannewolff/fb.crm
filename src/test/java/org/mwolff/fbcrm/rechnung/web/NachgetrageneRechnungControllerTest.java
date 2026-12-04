@@ -1,6 +1,8 @@
 package org.mwolff.fbcrm.rechnung.web;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
@@ -143,6 +145,7 @@ class NachgetrageneRechnungControllerTest {
                         konto == ANNA ? Optional.of(new Urheber(ANNA, "Anna")) : Optional.empty()))
             .setCustomArgumentResolvers(
                 new Bedingungskopf.Leser(), new AuthenticationPrincipalArgumentResolver())
+            .setMessageConverters(Webdoppel.wandlerWieImBetrieb())
             .build();
   }
 
@@ -369,6 +372,38 @@ class NachgetrageneRechnungControllerTest {
         .andExpect(jsonPath("$.zustand").value("BEZAHLT"))
         .andExpect(jsonPath("$.dokument").value(true))
         .andExpect(jsonPath("$.pdfSchluessel").doesNotExist());
+  }
+
+  @Test
+  void lesen_aBezahlteRechnung_thenBezahltAmAsDateAndNoFaelligkeit() throws Exception {
+    // Given — Plan #587; #507, Kriterien 10 und 13: das Zahlungsdatum ja, eine Faelligkeit nie.
+    when(lesen.lese(ID))
+        .thenReturn(
+            new NachgetrageneRechnungMitFirma(
+                rechnung(Rechnungszustand.GESTELLT, null)
+                    .mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 3, 20), ZEIT),
+                FIRMA,
+                FIRMENNAME));
+
+    // When / Then
+    mockMvc
+        .perform(get(EINZELN))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.bezahltAm").value("2026-03-20"))
+        .andExpect(content().string(not(containsString("faelligAm"))))
+        .andExpect(content().string(not(containsString("ueberfaellig"))));
+  }
+
+  @Test
+  void lesen_aRechnungWithoutZahlungsdatum_thenBezahltAmIsNull() throws Exception {
+    // Given — #507, Kriterium 15: vorher bezahlt markiert, ohne Datum.
+    when(lesen.lese(ID)).thenReturn(mitFirma(Rechnungszustand.BEZAHLT, null));
+
+    // When / Then
+    mockMvc
+        .perform(get(EINZELN))
+        .andExpect(status().isOk())
+        .andExpect(content().string(containsString("\"bezahltAm\":null")));
   }
 
   @Test

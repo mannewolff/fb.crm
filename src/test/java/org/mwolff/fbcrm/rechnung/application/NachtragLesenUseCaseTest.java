@@ -75,6 +75,22 @@ class NachtragLesenUseCaseTest {
   }
 
   @Test
+  void lese_aBezahlteRechnung_thenItsZahlungsdatumComesAlong() {
+    // Given — Plan #587; #507, Kriterium 13: die Seite der nachgetragenen nennt das Zahlungsdatum.
+    final LocalDate bezahltAm = LocalDate.of(2026, 3, 20);
+    final NachgetrageneRechnung bezahlt =
+        rechnung().mitZustand(Rechnungszustand.BEZAHLT, bezahltAm, ANGELEGT);
+    when(nachgetragene.findById(ID)).thenReturn(Optional.of(bezahlt));
+    when(firmen.findById(FIRMA)).thenReturn(Optional.of(Rechnungsdoppel.firma(FIRMA, "Adler AG")));
+
+    // When
+    final NachgetrageneRechnungMitFirma gelesen = useCase.lese(ID);
+
+    // Then
+    assertThat(gelesen.rechnung().bezahltAm()).isEqualTo(bezahltAm);
+  }
+
+  @Test
   void lese_withAnUnknownRechnung_thenNachtragNichtGefunden() {
     // Given
     when(nachgetragene.findById(ID)).thenReturn(Optional.empty());

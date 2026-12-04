@@ -1,5 +1,7 @@
 package org.mwolff.fbcrm.rechnung.application;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -12,6 +14,7 @@ import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.angebot.application.AngebotNichtGefunden;
 import org.mwolff.fbcrm.angebot.domain.Angebot;
 import org.mwolff.fbcrm.angebot.domain.AngebotRepository;
+import org.mwolff.fbcrm.common.Geschaeftszone;
 import org.mwolff.fbcrm.firma.application.FirmaNichtGefunden;
 import org.mwolff.fbcrm.firma.domain.Firma;
 import org.mwolff.fbcrm.firma.domain.FirmaRepository;
@@ -39,6 +42,9 @@ import org.springframework.transaction.annotation.Transactional;
  * noch keinen und rechnet mit dem der aktuellen Einstellungen; eine gestellte Rechnung traegt ihren
  * eigenen und behaelt ihn, auch wenn die Einstellungen sich danach aendern (Kriterium 14).
  *
+ * <p><b>„Heute" ist der Kalendertag nach deutscher Zeit</b> an der Uhr der Anwendung (Plan #587,
+ * E3): Er entscheidet je Zeile, ob sie ueberfaellig ist, fuer alle Personen gleich.
+ *
  * <p>Die Stornorechnung ist eine eigene Zeile mit negativem Betrag; sie und die stornierte Rechnung
  * nennen einander, und beide tragen den Grund der Ursprungsrechnung (Plan #514, E10, E11).
  */
@@ -51,18 +57,21 @@ public class RechnungenUebersichtUseCase {
   private final AngebotRepository angebote;
   private final FirmaRepository firmen;
   private final RechnungseinstellungenRepository einstellungen;
+  private final Clock clock;
 
   RechnungenUebersichtUseCase(
       final RechnungRepository rechnungen,
       final NachgetrageneRechnungRepository nachtraege,
       final AngebotRepository angebote,
       final FirmaRepository firmen,
-      final RechnungseinstellungenRepository einstellungen) {
+      final RechnungseinstellungenRepository einstellungen,
+      final Clock clock) {
     this.bestand = rechnungen;
     this.nachtraege = nachtraege;
     this.angebote = angebote;
     this.firmen = firmen;
     this.einstellungen = einstellungen;
+    this.clock = clock;
   }
 
   /**
@@ -93,6 +102,7 @@ public class RechnungenUebersichtUseCase {
             .collect(Collectors.toMap(Firma::requireId, Firma::name));
     final Rechnungseinstellungen aktuelle = einstellungen.lies();
     final Map<Long, Rechnung> gegenstuecke = gegenstuecke(alle);
+    final LocalDate heute = Geschaeftszone.heute(clock);
     return Stream.concat(
             alle.stream()
                 .map(
@@ -102,7 +112,8 @@ public class RechnungenUebersichtUseCase {
                             angebotVon(jeAngebot, rechnung),
                             namen,
                             aktuelle,
-                            gegenstuecke.get(rechnung.requireId()))),
+                            gegenstuecke.get(rechnung.requireId()),
+                            heute)),
             nachgetragene.stream()
                 .map(
                     rechnung ->
@@ -117,13 +128,15 @@ public class RechnungenUebersichtUseCase {
       final Angebot angebot,
       final Map<Long, String> namen,
       final Rechnungseinstellungen aktuelle,
-      final @Nullable Rechnung gegenstueck) {
+      final @Nullable Rechnung gegenstueck,
+      final LocalDate heute) {
     return Rechnungslistenzeile.vonRechnung(
         rechnung,
         angebot.firmaId(),
         nameVon(namen, angebot.firmaId()),
         rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuelle)),
-        gegenstueck);
+        gegenstueck,
+        heute);
   }
 
   /*

@@ -9,9 +9,11 @@ import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.Year;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -35,6 +37,7 @@ import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
+import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
@@ -56,6 +59,15 @@ class RechnungLesenUseCaseTest {
   /** Die Ursprungsrechnung, wenn {@link #ENTWURF} selbst die Stornorechnung ist. */
   private static final long URSPRUNG = 1L;
 
+  /*
+   * Die gestellte Rechnung aus Rechnungsdoppel ist vom 30. September mit 10 Tagen Zahlungsziel: Sie
+   * ist am 10. Oktober faellig. Die Uhr steht davor, damit die uebrigen Faelle nichts davon sehen.
+   */
+  private static final Clock VOR_DER_FAELLIGKEIT =
+      Clock.fixed(Instant.parse("2026-10-05T08:00:00Z"), ZoneOffset.UTC);
+
+  private static final LocalDate FAELLIG_AM = LocalDate.of(2026, 10, 10);
+
   @Mock private RechnungRepository rechnungen;
   @Mock private AngebotRepository angebote;
   @Mock private FirmaRepository firmen;
@@ -65,7 +77,8 @@ class RechnungLesenUseCaseTest {
 
   @BeforeEach
   void baueDenAnwendungsfall() {
-    useCase = new RechnungLesenUseCase(rechnungen, angebote, firmen, einstellungen);
+    useCase =
+        new RechnungLesenUseCase(rechnungen, angebote, firmen, einstellungen, VOR_DER_FAELLIGKEIT);
   }
 
   @Test
@@ -436,6 +449,101 @@ class RechnungLesenUseCaseTest {
                 null,
                 new Rechnungsverweis(URSPRUNG, "R26-0001", LocalDate.of(2026, 9, 30))));
     verify(rechnungen, never()).findStornorechnungZu(anyLong());
+  }
+
+  @Test
+  void lese_forAGestellteRechnungBeforeItsDueDay_thenItCarriesTheFaelligkeitButIsNotOverdue() {
+    // Given — Plan #587, E1, E3: 30. September plus 10 Tage, heute ist der 5. Oktober.
+    gegebeneGestellte();
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.faelligAm()).isEqualTo(FAELLIG_AM);
+    assertThat(ansicht.ueberfaellig()).isFalse();
+    assertThat(ansicht.tageUeberfaellig()).isNull();
+  }
+
+  @Test
+  void lese_onTheDueDayLateInTheEveningGermanTime_thenNotYetOverdue() {
+    // Given — 21:30 UTC am 10. Oktober ist 23:30 deutscher Zeit, noch der Faelligkeitstag.
+    gegebeneGestellte();
+    final RechnungLesenUseCase spaetAbends =
+        new RechnungLesenUseCase(
+            rechnungen, angebote, firmen, einstellungen, uhr("2026-10-10T21:30:00Z"));
+
+    // When
+    final Rechnungsansicht ansicht = spaetAbends.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.ueberfaellig()).isFalse();
+    assertThat(ansicht.tageUeberfaellig()).isNull();
+  }
+
+  @Test
+  void lese_afterMidnightGermanTimeAlthoughUtcIsStillOnTheDueDay_thenOverdueSinceOneDay() {
+    // Given — #507, Kriterium 2: 22:30 UTC am 10. Oktober ist schon der 11. nach deutscher Zeit.
+    gegebeneGestellte();
+    final RechnungLesenUseCase nachMitternacht =
+        new RechnungLesenUseCase(
+            rechnungen, angebote, firmen, einstellungen, uhr("2026-10-10T22:30:00Z"));
+
+    // When
+    final Rechnungsansicht ansicht = nachMitternacht.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.faelligAm()).isEqualTo(FAELLIG_AM);
+    assertThat(ansicht.ueberfaellig()).isTrue();
+    assertThat(ansicht.tageUeberfaellig()).isEqualTo(1L);
+  }
+
+  @Test
+  void lese_forABezahlteRechnungLongAfterItsDueDay_thenNotOverdueAndItsBezahltAmComesAlong() {
+    // Given — #507, Kriterien 3, 7 und 13: die Faelligkeit bleibt, ueberfaellig ist sie nie.
+    final LocalDate bezahltAm = LocalDate.of(2026, 10, 20);
+    gegebeneRechnung(
+        Rechnungsdoppel.gestellt(ENTWURF, "R26-0001", List.of(Rechnungsdoppel.beratung("40.00")))
+            .mitZustand(Rechnungszustand.BEZAHLT, bezahltAm, Rechnungsdoppel.ANGELEGT),
+        List.of(),
+        Rechnungsdoppel.angebot());
+    final RechnungLesenUseCase spaeter =
+        new RechnungLesenUseCase(
+            rechnungen, angebote, firmen, einstellungen, uhr("2027-01-01T12:00:00Z"));
+
+    // When
+    final Rechnungsansicht ansicht = spaeter.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.faelligAm()).isEqualTo(FAELLIG_AM);
+    assertThat(ansicht.ueberfaellig()).isFalse();
+    assertThat(ansicht.tageUeberfaellig()).isNull();
+    assertThat(ansicht.rechnung().bezahltAm()).isEqualTo(bezahltAm);
+  }
+
+  @Test
+  void lese_forAnEntwurf_thenNoFaelligkeit() {
+    // Given — E9: ein Entwurf ist noch nicht draussen.
+    gegebenerEntwurf(List.of(Rechnungsdoppel.beratung("40.00")), List.of());
+
+    // When
+    final Rechnungsansicht ansicht = useCase.lese(ENTWURF);
+
+    // Then
+    assertThat(ansicht.faelligAm()).isNull();
+    assertThat(ansicht.ueberfaellig()).isFalse();
+    assertThat(ansicht.tageUeberfaellig()).isNull();
+  }
+
+  private void gegebeneGestellte() {
+    gegebeneRechnung(
+        Rechnungsdoppel.gestellt(ENTWURF, "R26-0001", List.of(Rechnungsdoppel.beratung("40.00"))),
+        List.of(),
+        Rechnungsdoppel.angebot());
+  }
+
+  private static Clock uhr(final String zeitpunkt) {
+    return Clock.fixed(Instant.parse(zeitpunkt), ZoneOffset.UTC);
   }
 
   private void gegebenerEntwurf(

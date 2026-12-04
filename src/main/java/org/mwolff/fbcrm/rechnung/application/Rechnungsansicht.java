@@ -1,6 +1,7 @@
 package org.mwolff.fbcrm.rechnung.application;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.util.List;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
@@ -12,6 +13,10 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
  * und ihre Positionen mit Text, Menge und dem festgehaltenen Einzelpreis. Die Zeilen tragen den
  * Stand am Angebot, den die Maske daneben zeigt: angeboten, abgerechnet, offen. Dazu die Firma, an
  * die die Rechnung geht, und der Steuersatz, mit dem sie rechnet.
+ *
+ * <p><b>Die Faelligkeit kommt gerechnet</b> (Plan #587, E1, E3): Tag, ob ueberfaellig und seit wie
+ * vielen Tagen entscheidet der Server an seiner Uhr nach deutscher Zeit, die Oberflaeche rechnet
+ * nichts. Das Zahlungsdatum steht an der {@code rechnung} selbst ({@link Rechnung#bezahltAm()}).
  *
  * <p>Die Firma steht nicht an der Rechnung, sondern an ihrem Angebot; der {@code steuersatz} kommt
  * aus zwei Quellen ({@link GeltenderSteuersatz}). Beides gehoert in die Ansicht und nicht in die
@@ -31,6 +36,11 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
  * @param zeilen je Position des Angebots eine Zeile, in der Reihenfolge des Angebots
  * @param storno Grund und Verweis des Stornos, {@link Stornoangaben#KEINE} ohne Storno (Plan #514,
  *     E10, E11)
+ * @param faelligAm der Tag der Faelligkeit, oder {@code null} bei Entwurf und Stornorechnung (Plan
+ *     #587, E1, E9)
+ * @param ueberfaellig ob die Rechnung heute nach deutscher Zeit ueberfaellig ist (E3)
+ * @param tageUeberfaellig seit wie vielen Tagen sie ueberfaellig ist, oder {@code null}, solange
+ *     sie es nicht ist (#507, Kriterium 7)
  */
 public record Rechnungsansicht(
     Rechnung rechnung,
@@ -41,7 +51,10 @@ public record Rechnungsansicht(
     BigDecimal einstellungssatz,
     boolean kleinunternehmer,
     List<Abrechnungszeile> zeilen,
-    Stornoangaben storno) {
+    Stornoangaben storno,
+    @Nullable LocalDate faelligAm,
+    boolean ueberfaellig,
+    @Nullable Long tageUeberfaellig) {
 
   /** Nimmt die Zeilen als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public Rechnungsansicht {

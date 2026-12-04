@@ -1,5 +1,6 @@
 package org.mwolff.fbcrm.rechnung.web;
 
+import com.fasterxml.jackson.databind.SerializationFeature;
 import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -20,10 +21,17 @@ import org.mwolff.fbcrm.rechnung.application.Rechnungsdokument;
 import org.mwolff.fbcrm.rechnung.application.Stornoangaben;
 import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
+import org.mwolff.fbcrm.rechnung.domain.Faelligkeit;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungsposition;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
+import org.springframework.http.converter.ByteArrayHttpMessageConverter;
+import org.springframework.http.converter.HttpMessageConverter;
+import org.springframework.http.converter.ResourceHttpMessageConverter;
+import org.springframework.http.converter.StringHttpMessageConverter;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
+import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
 
 /**
  * Die Angebote, Rechnungen und Ansichten, gegen die die Controller dieses Pakets laufen.
@@ -324,6 +332,24 @@ final class Webdoppel {
   }
 
   /**
+   * Die Wandler eines Controllers im Betrieb, fuer {@code MockMvcBuilders.standaloneSetup}: Wie
+   * Spring Boot geht ein Datum als {@code JJJJ-MM-TT} hinaus und nicht als Zahlenliste (Plan #587,
+   * E3). Bytes, Text und Ressource stehen davor, damit ein PDF und eine Fehlermeldung ihren Weg
+   * behalten.
+   */
+  static HttpMessageConverter<?>[] wandlerWieImBetrieb() {
+    return new HttpMessageConverter<?>[] {
+      new ByteArrayHttpMessageConverter(),
+      new StringHttpMessageConverter(),
+      new ResourceHttpMessageConverter(),
+      new MappingJackson2HttpMessageConverter(
+          Jackson2ObjectMapperBuilder.json()
+              .featuresToDisable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
+              .build())
+    };
+  }
+
+  /**
    * Die Ansicht zu einer Rechnung: eine Zeile zur Beratung, abgerechnet ohne diese Rechnung.
    *
    * @param rechnung die Rechnung
@@ -364,6 +390,30 @@ final class Webdoppel {
     return ansicht(rechnung, "0", TITEL, Stornoangaben.KEINE, true);
   }
 
+  /**
+   * Dieselbe Ansicht einer gestellten Rechnung, ueberfaellig seit einer Zahl von Tagen (Plan #587,
+   * E3).
+   *
+   * @param rechnung die gestellte Rechnung
+   * @param tage seit wie vielen Tagen sie ueberfaellig ist
+   */
+  static Rechnungsansicht ansichtUeberfaellig(final Rechnung rechnung, final long tage) {
+    final Rechnungsansicht ansicht = ansicht(rechnung, "0");
+    return new Rechnungsansicht(
+        ansicht.rechnung(),
+        ansicht.firmaId(),
+        ansicht.firmaName(),
+        ansicht.angebotTitel(),
+        ansicht.steuersatz(),
+        ansicht.einstellungssatz(),
+        ansicht.kleinunternehmer(),
+        ansicht.zeilen(),
+        ansicht.storno(),
+        ansicht.faelligAm(),
+        true,
+        Long.valueOf(tage));
+  }
+
   private static Rechnungsansicht ansicht(
       final Rechnung rechnung,
       final String abgerechnet,
@@ -398,6 +448,15 @@ final class Webdoppel {
                 offen,
                 BigDecimal.ZERO.max(fremd.add(jetzt).subtract(BERATUNG.menge())),
                 jetzt)),
-        storno);
+        storno,
+        faelligAm(rechnung),
+        false,
+        null);
+  }
+
+  /* Wie der Anwendungsfall: die Faelligkeit der Rechnung, heute nicht ueberfaellig. */
+  private static @Nullable LocalDate faelligAm(final Rechnung rechnung) {
+    final @Nullable Faelligkeit faelligkeit = Faelligkeit.von(rechnung);
+    return faelligkeit == null ? null : faelligkeit.am();
   }
 }

@@ -12,7 +12,10 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -56,6 +59,10 @@ class RechnungenUebersichtUseCaseTest {
   private static final long ZWEITES_ANGEBOT = 12L;
   private static final long ZWEITE_FIRMA = 6L;
 
+  /* Vor jeder Faelligkeit der Faelle: Die gestellte vom 30. September ist am 10. Oktober faellig. */
+  private static final Clock VOR_DER_FAELLIGKEIT =
+      Clock.fixed(Instant.parse("2026-10-05T08:00:00Z"), ZoneOffset.UTC);
+
   @Mock private RechnungRepository rechnungen;
   @Mock private NachgetrageneRechnungRepository nachtraege;
   @Mock private AngebotRepository angebote;
@@ -69,7 +76,8 @@ class RechnungenUebersichtUseCaseTest {
   @BeforeEach
   void baueDenAnwendungsfall() {
     useCase =
-        new RechnungenUebersichtUseCase(rechnungen, nachtraege, angebote, firmen, einstellungen);
+        new RechnungenUebersichtUseCase(
+            rechnungen, nachtraege, angebote, firmen, einstellungen, VOR_DER_FAELLIGKEIT);
   }
 
   private void gegebeneEinstellungen(final String steuersatz) {
@@ -360,6 +368,71 @@ class RechnungenUebersichtUseCaseTest {
     verify(firmen, times(1)).findAllById(gefragteFirmen.capture());
     assertThat(gefragteFirmen.getValue())
         .containsExactlyInAnyOrder(Rechnungsdoppel.FIRMA, ZWEITE_FIRMA);
+  }
+
+  @Test
+  void rechnungen_afterMidnightGermanTime_thenTheGestellteIsOverdueAndTheNachgetragenNever() {
+    // Given — Plan #587, E3: 22:30 UTC am 10. Oktober ist der 11. nach deutscher Zeit; die
+    // gestellte vom 30. September mit 10 Tagen ist am 10. faellig. Die nachgetragene ist alt und
+    // offen, hat aber nie eine Faelligkeit (#507, Kriterium 10).
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                Rechnungsdoppel.gestellt(
+                    3L, "R26-0003", List.of(Rechnungsdoppel.beratung("10.00")))));
+    when(nachtraege.findAlle())
+        .thenReturn(
+            List.of(
+                Rechnungsdoppel.nachgetragen(
+                    1L, "AR-1", LocalDate.of(2025, 1, 2), "100.00", "119.00", null)));
+    when(angebote.findAlle(Optional.empty())).thenReturn(List.of(Rechnungsdoppel.angebot()));
+    when(firmen.findAllById(any()))
+        .thenReturn(List.of(Rechnungsdoppel.firma(Rechnungsdoppel.FIRMA, "Adler AG")));
+    gegebeneEinstellungen("19.00");
+    final RechnungenUebersichtUseCase nachMitternacht =
+        new RechnungenUebersichtUseCase(
+            rechnungen,
+            nachtraege,
+            angebote,
+            firmen,
+            einstellungen,
+            Clock.fixed(Instant.parse("2026-10-10T22:30:00Z"), ZoneOffset.UTC));
+
+    // When
+    final List<Rechnungslistenzeile> zeilen = nachMitternacht.rechnungen();
+
+    // Then
+    assertThat(zeilen)
+        .extracting(
+            Rechnungslistenzeile::nachgetragen,
+            Rechnungslistenzeile::faelligAm,
+            Rechnungslistenzeile::ueberfaellig)
+        .containsExactly(tuple(false, LocalDate.of(2026, 10, 10), true), tuple(true, null, false));
+  }
+
+  @Test
+  void rechnungen_onTheDueDayLateInTheEveningGermanTime_thenNotYetOverdue() {
+    // Given — 21:30 UTC am 10. Oktober ist 23:30 deutscher Zeit, noch der Faelligkeitstag.
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                Rechnungsdoppel.gestellt(
+                    3L, "R26-0003", List.of(Rechnungsdoppel.beratung("10.00")))));
+    when(angebote.findAlle(Optional.empty())).thenReturn(List.of(Rechnungsdoppel.angebot()));
+    when(firmen.findAllById(any()))
+        .thenReturn(List.of(Rechnungsdoppel.firma(Rechnungsdoppel.FIRMA, "Adler AG")));
+    gegebeneEinstellungen("19.00");
+    final RechnungenUebersichtUseCase spaetAbends =
+        new RechnungenUebersichtUseCase(
+            rechnungen,
+            nachtraege,
+            angebote,
+            firmen,
+            einstellungen,
+            Clock.fixed(Instant.parse("2026-10-10T21:30:00Z"), ZoneOffset.UTC));
+
+    // When / Then
+    assertThat(spaetAbends.rechnungen().getFirst().ueberfaellig()).isFalse();
   }
 
   @Test
