@@ -51,6 +51,7 @@ const STAND = {
   offeneRechnungen: {
     netto: 500,
     anzahl: 2,
+    ueberfaelligNetto: 360,
     rechnungen: [
       {
         nachgetragen: false,
@@ -59,6 +60,8 @@ const STAND = {
         firmaName: 'IT Bildungshaus',
         rechnungDatum: '2026-09-30',
         netto: 360,
+        faelligAm: '2026-10-14',
+        ueberfaellig: true,
       },
       {
         nachgetragen: true,
@@ -67,6 +70,8 @@ const STAND = {
         firmaName: 'Werkstatt Nord',
         rechnungDatum: '2026-10-01',
         netto: 140,
+        faelligAm: null,
+        ueberfaellig: false,
       },
     ],
   },
@@ -349,6 +354,7 @@ describe('parseStartseitenstand', () => {
     expect(gelesen.offeneRechnungen).toEqual({
       nettoInCent: 50000,
       anzahl: 2,
+      ueberfaelligNettoInCent: 36000,
       rechnungen: [
         {
           nachgetragen: false,
@@ -357,6 +363,8 @@ describe('parseStartseitenstand', () => {
           firmaName: 'IT Bildungshaus',
           rechnungDatum: '2026-09-30',
           nettoInCent: 36000,
+          faelligAm: '2026-10-14',
+          ueberfaellig: true,
         },
         {
           nachgetragen: true,
@@ -365,17 +373,23 @@ describe('parseStartseitenstand', () => {
           firmaName: 'Werkstatt Nord',
           rechnungDatum: '2026-10-01',
           nettoInCent: 14000,
+          faelligAm: null,
+          ueberfaellig: false,
         },
       ],
     });
   });
 
   it('liest „nichts offen" als 0 und leere Liste, nicht als fehlendes Feld (#285)', () => {
-    const leer = { ...STAND, offeneRechnungen: { netto: 0, anzahl: 0, rechnungen: [] } };
+    const leer = {
+      ...STAND,
+      offeneRechnungen: { netto: 0, anzahl: 0, ueberfaelligNetto: 0, rechnungen: [] },
+    };
 
     const gelesen = parseStartseitenstand(leer);
 
     expect(gelesen.offeneRechnungen.nettoInCent).toBe(0);
+    expect(gelesen.offeneRechnungen.ueberfaelligNettoInCent).toBe(0);
     expect(gelesen.offeneRechnungen.anzahl).toBe(0);
     expect(gelesen.offeneRechnungen.rechnungen).toEqual([]);
   });
@@ -422,6 +436,33 @@ describe('parseStartseitenstand', () => {
       offeneRechnungen: {
         ...STAND.offeneRechnungen,
         rechnungen: [{ ...STAND.offeneRechnungen.rechnungen[0], netto: 1.005 }],
+      },
+    };
+
+    expect(() => parseStartseitenstand(kaputt)).toThrow(TypeError);
+  });
+
+  it.each([
+    ['ohne „davon überfällig"', { ueberfaelligNetto: undefined }],
+    ['„davon überfällig" als Text', { ueberfaelligNetto: '360' }],
+    ['„davon überfällig" mit drei Nachkommastellen', { ueberfaelligNetto: 1.005 }],
+  ])('scheitert an der Kennzahl „Offene Rechnungen" %s (Plan #587, E12)', (_fall, aenderung) => {
+    const kaputt = { ...STAND, offeneRechnungen: { ...STAND.offeneRechnungen, ...aenderung } };
+
+    expect(() => parseStartseitenstand(kaputt)).toThrow(TypeError);
+  });
+
+  it.each([
+    ['ohne faelligAm', { faelligAm: undefined }],
+    ['faelligAm als Zahl', { faelligAm: 20261014 }],
+    ['ohne ueberfaellig', { ueberfaellig: undefined }],
+    ['ueberfaellig als Text', { ueberfaellig: 'ja' }],
+  ])('scheitert an einer offenen Rechnung %s (Plan #587, E12)', (_fall, aenderung) => {
+    const kaputt = {
+      ...STAND,
+      offeneRechnungen: {
+        ...STAND.offeneRechnungen,
+        rechnungen: [{ ...STAND.offeneRechnungen.rechnungen[0], ...aenderung }],
       },
     };
 

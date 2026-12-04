@@ -35,6 +35,7 @@ const GESTELLT = {
   zustand: 'GESTELLT',
   dokument: true,
   version: 3,
+  bezahltAm: null,
 };
 
 const OHNE_DOKUMENT = { ...GESTELLT, dokument: false };

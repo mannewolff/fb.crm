@@ -26,6 +26,9 @@ const GESTELLT = {
   zustand: 'GESTELLT',
   nachgetragen: false,
   dokument: true,
+  faelligAm: null,
+  ueberfaellig: false,
+  bezahltAm: null,
 };
 
 /** Ein Entwurf — ohne Nummer, denn sie entsteht erst mit dem Stellen. */
@@ -39,6 +42,9 @@ const ENTWURF = {
   zustand: 'ENTWURF',
   nachgetragen: false,
   dokument: false,
+  faelligAm: null,
+  ueberfaellig: false,
+  bezahltAm: null,
 };
 
 /**
@@ -56,6 +62,9 @@ const NACHGETRAGEN = {
   zustand: 'GESTELLT',
   nachgetragen: true,
   dokument: true,
+  faelligAm: null,
+  ueberfaellig: false,
+  bezahltAm: null,
 };
 
 /** Die stornierte Rechnung: Sie bleibt mit Nummer, Betrag und Dokument stehen (Plan #514, E2). */
@@ -133,6 +142,10 @@ const NEUER_ENTWURF = {
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
   kleinunternehmer: false,
+  faelligAm: null,
+  ueberfaellig: false,
+  tageUeberfaellig: null,
+  bezahltAm: null,
 };
 
 /** Die Adresse — daran haengt, ob die Wahl auf die neue Rechnung gefuehrt hat. */

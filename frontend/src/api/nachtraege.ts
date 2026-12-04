@@ -1,5 +1,6 @@
 import { apiJson, apiOhneInhalt } from './client';
-import { FORMFEHLER, inHundertsteln, jaNein, objekt, text, zahl } from './verengen';
+import { zustandsrumpf } from './rechnungen';
+import { FORMFEHLER, inHundertsteln, jaNein, objekt, text, textOderNull, zahl } from './verengen';
 import { alsRechnungszustand } from '../lib/rechnungszustand';
 import type { Rechnungszustand } from '../lib/rechnungszustand';
 
@@ -48,6 +49,8 @@ export interface Nachtrag {
    * `If-Match` vor, und jede Antwort darauf traegt den neuen.
    */
   readonly version: number;
+  /** Der Tag, an dem das Geld kam (`YYYY-MM-DD`), oder `null` (Plan #587, E7). */
+  readonly bezahltAm: string | null;
 }
 
 /** Die Eckdaten, wie die Maske sie schickt — die Felder von `NachtragRequest`. */
@@ -84,6 +87,7 @@ export function parseNachtrag(wert: unknown): Nachtrag {
     zustand: rechnungszustand(nachtrag.zustand),
     dokument: jaNein(nachtrag.dokument),
     version: zahl(nachtrag.version),
+    bezahltAm: textOderNull(nachtrag.bezahltAm),
   };
 }
 
@@ -141,15 +145,18 @@ export function nachtragLoeschen(id: number, version: number): Promise<void> {
  * Welcher Uebergang zulaessig ist, entscheidet der Server; ein unzulaessiger kommt als 409 zurueck.
  *
  * @param version der Stand, auf dem der Wechsel beruht
+ * @param bezahltAm das Zahlungsdatum (`YYYY-MM-DD`) beim Ziel „bezahlt" (Plan #587, E4); sonst
+ *     weggelassen
  */
 export function setzeNachtragszustand(
   id: number,
   version: number,
   zustand: Rechnungszustand,
+  bezahltAm?: string,
 ): Promise<Nachtrag> {
   return apiJson(
     `${pfad(id)}/zustand`,
-    { methode: 'PUT', rumpf: { zustand }, version },
+    { methode: 'PUT', rumpf: zustandsrumpf(zustand, bezahltAm), version },
     parseNachtrag,
   );
 }

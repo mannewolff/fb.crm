@@ -43,6 +43,8 @@ export interface KennzahlkachelProps {
   readonly zahl: string;
   /** Eine zweite Zeile unter der Zahl, etwa der Bruttobetrag oder der Wert des Monats. */
   readonly zweitzeile?: string;
+  /** Eine dritte Zeile unter der Zweitzeile, etwa „davon überfällig: 360,00 €" (Plan #587, E13). */
+  readonly drittzeile?: string;
 }
 
 export default function Kennzahlkachel({
@@ -51,6 +53,7 @@ export default function Kennzahlkachel({
   beschriftung,
   zahl,
   zweitzeile,
+  drittzeile,
 }: KennzahlkachelProps) {
   return (
     <Box
@@ -98,6 +101,15 @@ export default function Kennzahlkachel({
             sx={{ fontSize: 13, fontWeight: 500 }}
           >
             {zweitzeile}
+          </Typography>
+        )}
+        {drittzeile === undefined ? null : (
+          <Typography
+            data-testid="kennzahlkachel-drittzeile"
+            component="div"
+            sx={{ fontSize: 13, fontWeight: 500 }}
+          >
+            {drittzeile}
           </Typography>
         )}
       </Box>

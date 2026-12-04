@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { KEIN_ZEITRAUM, heute, tagWort, zeitraumWort } from './tag';
+import { KEIN_ZEITRAUM, heute, heuteInDeutschland, seitTagenWort, tagWort, zeitraumWort } from './tag';
 
 describe('tagWort', () => {
   it('setzt einen Tag aus dem Backend in deutscher Schreibweise', () => {
@@ -51,5 +51,50 @@ describe('heute (A16: der Tag ist mit heute vorbelegt)', () => {
     vi.setSystemTime(new Date('2026-01-05T12:00:00Z'));
 
     expect(heute()).toBe('2026-01-05');
+  });
+});
+
+describe('heuteInDeutschland (Plan #587, E14; #507, Kriterium 2)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('setzt den Kalendertag nach deutscher Zeit, nicht nach UTC', () => {
+    vi.useFakeTimers();
+    // 23:30 UTC am 15. März ist in Berlin schon 00:30 am 16. — es gilt der deutsche Tag.
+    vi.setSystemTime(new Date('2026-03-15T23:30:00Z'));
+
+    expect(heuteInDeutschland()).toBe('2026-03-16');
+  });
+
+  it('rechnet in der Sommerzeit mit zwei Stunden Abstand', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-07-15T22:30:00Z'));
+
+    expect(heuteInDeutschland()).toBe('2026-07-16');
+  });
+
+  it('bleibt am Abend vor Mitternacht beim selben Tag', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-03-15T22:30:00Z'));
+
+    expect(heuteInDeutschland()).toBe('2026-03-15');
+  });
+
+  it('fuellt Monat und Tag auf zwei Stellen auf', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-05T12:00:00Z'));
+
+    expect(heuteInDeutschland()).toBe('2026-01-05');
+  });
+});
+
+describe('seitTagenWort (#507, Kriterium 7)', () => {
+  it('sagt bei einem Tag die Einzahl', () => {
+    expect(seitTagenWort(1)).toBe('seit 1 Tag');
+  });
+
+  it('sagt bei mehreren Tagen die Mehrzahl', () => {
+    expect(seitTagenWort(3)).toBe('seit 3 Tagen');
   });
 });

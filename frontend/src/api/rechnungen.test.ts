@@ -71,6 +71,10 @@ const ENTWURF = {
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
   kleinunternehmer: false,
+  faelligAm: null,
+  ueberfaellig: false,
+  tageUeberfaellig: null,
+  bezahltAm: null,
 };
 
 const ENTWURF_VERENGT = {
@@ -99,6 +103,10 @@ const ENTWURF_VERENGT = {
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
   kleinunternehmer: false,
+  faelligAm: null,
+  ueberfaellig: false,
+  tageUeberfaellig: null,
+  bezahltAm: null,
 };
 
 /** Der Empfaenger, wie das Stellen ihn festschreibt. */
@@ -134,6 +142,7 @@ const GESTELLT = {
   zahlungszielTage: 14,
   empfaenger: EMPFAENGER,
   absender: ABSENDER,
+  faelligAm: '2026-10-15',
 };
 
 const GESTELLT_VERENGT = {
@@ -143,6 +152,7 @@ const GESTELLT_VERENGT = {
   zahlungszielTage: 14,
   empfaenger: EMPFAENGER,
   absender: ABSENDER,
+  faelligAm: '2026-10-15',
 };
 
 /** Der Verweis auf die andere Seite eines Stornos (Plan #514, E11) — er kommt unveraendert an. */
@@ -185,6 +195,9 @@ const UEBERSICHT_ZEILE = {
   zustand: 'GESTELLT',
   nachgetragen: false,
   dokument: true,
+  faelligAm: '2026-10-15',
+  ueberfaellig: false,
+  bezahltAm: null,
 };
 
 const UEBERSICHT_ZEILE_VERENGT = {
@@ -197,6 +210,9 @@ const UEBERSICHT_ZEILE_VERENGT = {
   zustand: 'GESTELLT',
   nachgetragen: false,
   dokument: true,
+  faelligAm: '2026-10-15',
+  ueberfaellig: false,
+  bezahltAm: null,
 };
 
 /** Eine Zeile der Wahl „Neue Rechnung". */
@@ -289,6 +305,27 @@ describe('parseRechnung', () => {
 
   it('verengt eine gestellte Rechnung samt Nummer, Zahlungsziel und beiden Kopien', () => {
     expect(parseRechnung(GESTELLT)).toEqual(GESTELLT_VERENGT);
+  });
+
+  it('liest Faelligkeit und Tage einer ueberfaelligen Rechnung (Plan #587, E3)', () => {
+    expect(
+      parseRechnung({ ...GESTELLT, ueberfaellig: true, tageUeberfaellig: 3 }),
+    ).toEqual({ ...GESTELLT_VERENGT, faelligAm: '2026-10-15', ueberfaellig: true, tageUeberfaellig: 3 });
+  });
+
+  it('liest das Zahlungsdatum einer bezahlten Rechnung (Plan #587, E7)', () => {
+    expect(
+      parseRechnung({ ...GESTELLT, zustand: 'BEZAHLT', bezahltAm: '2026-10-20' }),
+    ).toEqual({ ...GESTELLT_VERENGT, zustand: 'BEZAHLT', bezahltAm: '2026-10-20' });
+  });
+
+  it('laesst Faelligkeit, Tage und Zahlungsdatum `null`, wo der Server `null` schickt', () => {
+    const verengt = parseRechnung(ENTWURF);
+
+    expect(verengt.faelligAm).toBeNull();
+    expect(verengt.ueberfaellig).toBe(false);
+    expect(verengt.tageUeberfaellig).toBeNull();
+    expect(verengt.bezahltAm).toBeNull();
   });
 
   it('liest die stornierte Rechnung samt Grund und Verweis auf die Stornorechnung (Plan #514, E11)', () => {
@@ -435,6 +472,14 @@ describe('parseRechnung', () => {
     ['Zeile ohne offen', { ...ENTWURF, zeilen: [{ ...ZEILE, offen: null }] }],
     ['Zeile mit Menge als Text', { ...ENTWURF, zeilen: [{ ...ZEILE, menge: '80' }] }],
     ['Zeile ohne Ueberschreitung', { ...ENTWURF, zeilen: [{ ...ZEILE, ueberschreitung: undefined }] }],
+    ['ohne faelligAm', { ...GESTELLT, faelligAm: undefined }],
+    ['faelligAm als Zahl', { ...GESTELLT, faelligAm: 20261015 }],
+    ['ohne ueberfaellig', { ...GESTELLT, ueberfaellig: undefined }],
+    ['ueberfaellig als Text', { ...GESTELLT, ueberfaellig: 'ja' }],
+    ['ohne tageUeberfaellig', { ...GESTELLT, tageUeberfaellig: undefined }],
+    ['tageUeberfaellig als Text', { ...GESTELLT, tageUeberfaellig: '3' }],
+    ['ohne bezahltAm', { ...GESTELLT, bezahltAm: undefined }],
+    ['bezahltAm als Zahl', { ...GESTELLT, bezahltAm: 1 }],
   ])('weist eine Antwort ab: %s', (_fall, rumpf) => {
     expect(() => parseRechnung(rumpf)).toThrow(TypeError);
   });
@@ -505,6 +550,29 @@ describe('parseRechnungenUebersicht', () => {
     ).toEqual({ ...UEBERSICHT_ZEILE_VERENGT, nachgetragen: true, dokument: false });
   });
 
+  it('liest Faelligkeit, Ueberfaelligkeit und Zahlungsdatum einer Zeile (Plan #587, E3)', () => {
+    expect(
+      parseRechnungenUebersicht({
+        rechnungen: [
+          { ...UEBERSICHT_ZEILE, ueberfaellig: true },
+          { ...UEBERSICHT_ZEILE, zustand: 'BEZAHLT', bezahltAm: '2026-10-20' },
+        ],
+      }).rechnungen,
+    ).toEqual([
+      { ...UEBERSICHT_ZEILE_VERENGT, ueberfaellig: true },
+      { ...UEBERSICHT_ZEILE_VERENGT, zustand: 'BEZAHLT', bezahltAm: '2026-10-20' },
+    ]);
+  });
+
+  it('laesst Faelligkeit und Zahlungsdatum einer nachgetragenen Zeile `null`', () => {
+    const zeile = parseRechnungenUebersicht({
+      rechnungen: [{ ...UEBERSICHT_ZEILE, nachgetragen: true, faelligAm: null, bezahltAm: null }],
+    }).rechnungen[0];
+
+    expect(zeile.faelligAm).toBeNull();
+    expect(zeile.bezahltAm).toBeNull();
+  });
+
   it('verengt die leere Liste', () => {
     expect(parseRechnungenUebersicht({ rechnungen: [] })).toEqual({ rechnungen: [] });
   });
@@ -524,6 +592,10 @@ describe('parseRechnungenUebersicht', () => {
     ['Zeile mit nachgetragen als Text', { rechnungen: [{ ...UEBERSICHT_ZEILE, nachgetragen: 'ja' }] }],
     ['Zeile ohne dokument', { rechnungen: [{ ...UEBERSICHT_ZEILE, dokument: undefined }] }],
     ['Zeile mit dokument als Zahl', { rechnungen: [{ ...UEBERSICHT_ZEILE, dokument: 1 }] }],
+    ['Zeile ohne faelligAm', { rechnungen: [{ ...UEBERSICHT_ZEILE, faelligAm: undefined }] }],
+    ['Zeile ohne ueberfaellig', { rechnungen: [{ ...UEBERSICHT_ZEILE, ueberfaellig: undefined }] }],
+    ['Zeile mit ueberfaellig als Zahl', { rechnungen: [{ ...UEBERSICHT_ZEILE, ueberfaellig: 1 }] }],
+    ['Zeile ohne bezahltAm', { rechnungen: [{ ...UEBERSICHT_ZEILE, bezahltAm: undefined }] }],
   ])('weist eine Antwort ab: %s', (_fall, rumpf) => {
     expect(() => parseRechnungenUebersicht(rumpf)).toThrow(TypeError);
   });
@@ -763,18 +835,23 @@ describe('die Wege', () => {
 
   it('stellt die Rechnung auf bezahlt und nimmt den neuen Zustand aus der Antwort', async () => {
     const fetchMock = fetchNachPfad({
-      'PUT /api/rechnungen/4/zustand': json(200, { ...GESTELLT, zustand: 'BEZAHLT' }),
+      'PUT /api/rechnungen/4/zustand': json(200, {
+        ...GESTELLT,
+        zustand: 'BEZAHLT',
+        bezahltAm: '2026-10-20',
+      }),
     });
 
-    expect(await setzeRechnungszustand(4, 5, 'BEZAHLT')).toEqual({
+    expect(await setzeRechnungszustand(4, 5, 'BEZAHLT', '2026-10-20')).toEqual({
       ...GESTELLT_VERENGT,
       zustand: 'BEZAHLT',
+      bezahltAm: '2026-10-20',
     });
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/rechnungen/4/zustand',
       expect.objectContaining({
         method: 'PUT',
-        body: JSON.stringify({ zustand: 'BEZAHLT' }),
+        body: JSON.stringify({ zustand: 'BEZAHLT', bezahltAm: '2026-10-20' }),
         headers: expect.objectContaining({ 'If-Match': '"5"' }) as unknown,
       }),
     );

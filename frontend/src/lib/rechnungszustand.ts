@@ -2,6 +2,7 @@ import {
   IconBan,
   IconCircleCheck,
   IconCircleX,
+  IconClockExclamation,
   IconFileInvoice,
   IconPencil,
 } from '@tabler/icons-react';
@@ -66,6 +67,25 @@ const BILDER: Readonly<Record<Rechnungszustand, Rechnungszustandsbild>> = {
   STORNIERT: { wort: 'Storniert', toenung: 'rose', symbol: IconBan },
   STORNORECHNUNG: { wort: 'Stornorechnung', toenung: 'rose', symbol: IconBan },
 };
+
+/**
+ * Das Bild „Überfällig" (Plan #587, E11; #507, Kriterium 5).
+ *
+ * Ueberfaellig ist kein Zustand des Servers, sondern „Gestellt" plus Datum — darum ein eigenes Bild
+ * und kein siebter Wert in {@link Rechnungszustand}. Rosé wie die schlechten Ausgaenge, aber mit
+ * eigenem Symbol: Neben „Abgeschrieben" (`IconCircleX`) unterscheidet es sich nicht nur in der
+ * Farbe, und das Wort traegt den Zustand.
+ */
+const UEBERFAELLIG: Rechnungszustandsbild = {
+  wort: 'Überfällig',
+  toenung: 'rose',
+  symbol: IconClockExclamation,
+};
+
+/** Wort, Toenung und Symbol einer ueberfaelligen Rechnung — an der Stelle von „Gestellt". */
+export function ueberfaelligBild(): Rechnungszustandsbild {
+  return UEBERFAELLIG;
+}
 
 /** Wort, Toenung und Symbol zum Zustand. */
 export function rechnungszustandBild(zustand: Rechnungszustand): Rechnungszustandsbild {

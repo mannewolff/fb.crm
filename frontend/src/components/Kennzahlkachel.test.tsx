@@ -62,4 +62,39 @@ describe('Kennzahlkachel', () => {
 
     expect(screen.queryByTestId('kennzahlkachel-zweitzeile')).not.toBeInTheDocument();
   });
+
+  it('zeigt die dritte Zeile unter der Zweitzeile, wo sie uebergeben ist (Plan #587, E13)', () => {
+    renderMitTheme(
+      <Kennzahlkachel
+        toenung="rose"
+        symbol={<span>€</span>}
+        beschriftung="Offene Rechnungen"
+        zahl="500,00 €"
+        zweitzeile="2 Rechnungen"
+        drittzeile="davon überfällig: 360,00 €"
+      />,
+    );
+
+    const drittzeile = screen.getByTestId('kennzahlkachel-drittzeile');
+    expect(drittzeile).toHaveTextContent('davon überfällig: 360,00 €');
+    expect(
+      screen
+        .getByTestId('kennzahlkachel-zweitzeile')
+        .compareDocumentPosition(drittzeile) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+  });
+
+  it('laesst die dritte Zeile weg, wo keine uebergeben ist', () => {
+    renderMitTheme(
+      <Kennzahlkachel
+        toenung="rose"
+        symbol={<span>€</span>}
+        beschriftung="Offene Rechnungen"
+        zahl="500,00 €"
+        zweitzeile="2 Rechnungen"
+      />,
+    );
+
+    expect(screen.queryByTestId('kennzahlkachel-drittzeile')).not.toBeInTheDocument();
+  });
 });

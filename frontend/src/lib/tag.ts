@@ -33,6 +33,41 @@ export function heute(): string {
   return `${jahr}-${zweistellig(jetzt.getMonth() + 1)}-${zweistellig(jetzt.getDate())}`;
 }
 
+/** Die Zone, in der „heute" fuer alle Personen gleich gilt (#507, Kriterium 2). */
+const ZONE_DEUTSCHLAND = 'Europe/Berlin';
+
+/**
+ * Der heutige Kalendertag nach deutscher Zeit in der Form `YYYY-MM-DD` — die Vorbelegung des
+ * Zahlungsdatums (Plan #587, E14).
+ *
+ * Anders als {@link heute} nicht in der Zone des Betrachters: „Heute" ist beim Zahlungsdatum der
+ * Tag nach deutscher Zeit, fuer alle gleich, wie der Server ihn an seiner Uhr in der Geschaeftszone
+ * prueft (#507, Kriterium 2). Eine Vorbelegung nach Ortszeit stuende westlich von Berlin am Abend
+ * auf dem Vortag und oestlich am Morgen auf einem Tag, den der Server als Zukunft abweist.
+ *
+ * Gelesen ueber `Intl.DateTimeFormat` mit fester Zone und aus den Teilen gesetzt, nicht aus einer
+ * formatierten Zeichenkette: Die Reihenfolge der Teile haengt am Gebietsschema, ihre Namen nicht.
+ */
+export function heuteInDeutschland(): string {
+  const teile = new Intl.DateTimeFormat('en-CA', {
+    timeZone: ZONE_DEUTSCHLAND,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(new Date());
+  // Mit diesen Optionen traegt die Ausgabe immer Jahr, Monat und Tag.
+  const werte = new Map(teile.map((eintrag) => [eintrag.type, eintrag.value]));
+  return `${String(werte.get('year')).padStart(4, '0')}-${String(werte.get('month'))}-${String(werte.get('day'))}`;
+}
+
+/**
+ * Seit wie vielen Tagen eine Rechnung ueberfaellig ist, als Wort — „seit 1 Tag", „seit 3 Tagen"
+ * (#507, Kriterium 7). Die Zahl kommt vom Server; hier wird sie nur gesetzt.
+ */
+export function seitTagenWort(tage: number): string {
+  return tage === 1 ? 'seit 1 Tag' : `seit ${String(tage)} Tagen`;
+}
+
 /** Der Tag in deutscher Schreibweise, oder der rohe Wert, wenn er kein Tag ist. */
 export function tagWort(tag: string): string {
   const treffer = TAG.exec(tag);

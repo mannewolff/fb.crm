@@ -1,4 +1,4 @@
-import { rechnungszustandBild } from '../lib/rechnungszustand';
+import { rechnungszustandBild, ueberfaelligBild } from '../lib/rechnungszustand';
 import type { Rechnungszustand } from '../lib/rechnungszustand';
 import ZustandsChip from './ZustandsChip';
 
@@ -8,16 +8,25 @@ import ZustandsChip from './ZustandsChip';
  *
  * Dasselbe Muster wie {@link AngebotsstatusChip}: Die Zuordnung Zustand → Wort, Toenung und Symbol
  * liegt in `lib/rechnungszustand.ts`, die Groesse des Symbols hier.
+ *
+ * Mit `ueberfaellig` zeigt der Chip statt „Gestellt" das Bild „Überfällig" (Plan #587, E11). Ob
+ * die Rechnung ueberfaellig ist, sagt der Server; der Chip rechnet nichts.
  */
 
 const SYMBOL_CHIP = 13;
 
 export interface RechnungszustandChipProps {
   readonly zustand: Rechnungszustand;
+  /** Ob die Rechnung ueberfaellig ist — dann steht dort „Überfällig" statt „Gestellt". */
+  readonly ueberfaellig?: boolean;
 }
 
-export default function RechnungszustandChip({ zustand }: RechnungszustandChipProps) {
-  const bild = rechnungszustandBild(zustand);
+export default function RechnungszustandChip({
+  zustand,
+  ueberfaellig = false,
+}: RechnungszustandChipProps) {
+  const bild =
+    ueberfaellig && zustand === 'GESTELLT' ? ueberfaelligBild() : rechnungszustandBild(zustand);
   const Zeichen = bild.symbol;
   return (
     <ZustandsChip

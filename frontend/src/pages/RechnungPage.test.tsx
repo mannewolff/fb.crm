@@ -81,6 +81,10 @@ const ENTWURF = {
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
   kleinunternehmer: false,
+  faelligAm: null,
+  ueberfaellig: false,
+  tageUeberfaellig: null,
+  bezahltAm: null,
 };
 
 /** Derselbe Entwurf, nachdem 80 Stunden eingetragen und gespeichert wurden. */
@@ -1492,6 +1496,9 @@ describe('RechnungPage — stornieren (#509; Plan #514, E11, E12)', () => {
       zustand: rechnung.zustand,
       nachgetragen: false,
       dokument: true,
+      faelligAm: null,
+      ueberfaellig: false,
+      bezahltAm: null,
     };
   }
 
@@ -2068,6 +2075,10 @@ describe('RechnungPage — Kleinunternehmer (#556, Kriterien 3, 4, 10, 11; Plan 
     zeilen: [ZEILE_HUNDERT, ZEILE_PAUSCHAL],
     steuersatz: 0,
     kleinunternehmer: true,
+    faelligAm: null,
+    ueberfaellig: false,
+    tageUeberfaellig: null,
+    bezahltAm: null,
   };
 
   /** Derselbe Entwurf mit zehn Stunden, gespeichert. */

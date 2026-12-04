@@ -27,6 +27,7 @@ const NACHTRAG = {
   zustand: 'GESTELLT',
   dokument: true,
   version: 3,
+  bezahltAm: null,
 };
 
 /** Dieselbe Rechnung nach dem Verengen: Geld in ganzen Cent. */
@@ -41,6 +42,7 @@ const NACHTRAG_VERENGT = {
   zustand: 'GESTELLT',
   dokument: true,
   version: 3,
+  bezahltAm: null,
 };
 
 /** Der Bedingungskopf, mit dem ein geschuetzter Weg den Stand 3 vorlegt (Plan #415, E2). */
@@ -82,6 +84,23 @@ describe('parseNachtrag', () => {
 
   it('weist eine fehlende Version ab', () => {
     expect(() => parseNachtrag({ ...NACHTRAG, version: undefined })).toThrow(FORMFEHLER);
+  });
+
+  it('liest das Zahlungsdatum einer bezahlten Rechnung (Plan #587, E7)', () => {
+    expect(
+      parseNachtrag({ ...NACHTRAG, zustand: 'BEZAHLT', bezahltAm: '2026-03-20' }),
+    ).toEqual({ ...NACHTRAG_VERENGT, zustand: 'BEZAHLT', bezahltAm: '2026-03-20' });
+  });
+
+  it('laesst ein fehlendes Zahlungsdatum `null`', () => {
+    expect(parseNachtrag(NACHTRAG).bezahltAm).toBeNull();
+  });
+
+  it.each([
+    ['ohne bezahltAm', { ...NACHTRAG, bezahltAm: undefined }],
+    ['bezahltAm als Zahl', { ...NACHTRAG, bezahltAm: 20260320 }],
+  ])('weist eine Antwort ab: %s', (_fall, rumpf) => {
+    expect(() => parseNachtrag(rumpf)).toThrow(FORMFEHLER);
   });
 });
 
@@ -151,17 +170,34 @@ describe('die Wege', () => {
       'PUT /api/nachgetragene-rechnungen/7/zustand': json(200, {
         ...NACHTRAG,
         zustand: 'BEZAHLT',
+        bezahltAm: '2026-03-20',
       }),
     });
 
-    expect((await setzeNachtragszustand(7, 3, 'BEZAHLT')).zustand).toBe('BEZAHLT');
+    const neu = await setzeNachtragszustand(7, 3, 'BEZAHLT', '2026-03-20');
+
+    expect(neu.zustand).toBe('BEZAHLT');
+    expect(neu.bezahltAm).toBe('2026-03-20');
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/nachgetragene-rechnungen/7/zustand',
       expect.objectContaining({
         method: 'PUT',
-        body: JSON.stringify({ zustand: 'BEZAHLT' }),
+        body: JSON.stringify({ zustand: 'BEZAHLT', bezahltAm: '2026-03-20' }),
         headers: expect.objectContaining(VORGELEGT) as unknown,
       }),
+    );
+  });
+
+  it('schickt ohne Zahlungsdatum nur das Ziel', async () => {
+    const fetchMock = fetchNachPfad({
+      'PUT /api/nachgetragene-rechnungen/7/zustand': json(200, NACHTRAG),
+    });
+
+    await setzeNachtragszustand(7, 3, 'GESTELLT');
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/nachgetragene-rechnungen/7/zustand',
+      expect.objectContaining({ body: JSON.stringify({ zustand: 'GESTELLT' }) }),
     );
   });
 

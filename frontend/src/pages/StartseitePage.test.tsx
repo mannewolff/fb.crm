@@ -89,6 +89,7 @@ const STAND = {
   offeneRechnungen: {
     netto: 360,
     anzahl: 1,
+    ueberfaelligNetto: 0,
     rechnungen: [
       {
         nachgetragen: false,
@@ -97,6 +98,8 @@ const STAND = {
         firmaName: 'IT Bildungshaus',
         rechnungDatum: '2026-10-02',
         netto: 360,
+        faelligAm: null,
+        ueberfaellig: false,
       },
     ],
   },
@@ -142,7 +145,7 @@ const LEERER_STAND = {
   inArbeit: [],
   nichtAbgerechnet: { netto: 0, erfasstImZeitraum: 0, angebote: [] },
   abgerechnet: { netto: 0, brutto: 0, anzahl: 0, offenNetto: 0, offenAnzahl: 0, monate: [] },
-  offeneRechnungen: { netto: 0, anzahl: 0, rechnungen: [] },
+  offeneRechnungen: { netto: 0, anzahl: 0, ueberfaelligNetto: 0, rechnungen: [] },
   interneStundenImZeitraum: 0,
 };
 
@@ -254,6 +257,7 @@ const MIT_NACHGETRAGENER = {
   offeneRechnungen: {
     netto: 500,
     anzahl: 2,
+    ueberfaelligNetto: 0,
     rechnungen: [
       ...STAND.offeneRechnungen.rechnungen,
       {
@@ -263,6 +267,8 @@ const MIT_NACHGETRAGENER = {
         firmaName: 'Adler AG',
         rechnungDatum: '2026-10-05',
         netto: 140,
+        faelligAm: null,
+        ueberfaellig: false,
       },
     ],
   },
