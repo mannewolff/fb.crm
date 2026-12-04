@@ -210,6 +210,30 @@ async function stelle(nutzer: ReturnType<typeof userEvent.setup>) {
   await nutzer.click(within(frage).getByRole('button', { name: 'Rechnung stellen' }));
 }
 
+/** Oeffnet mit „Als bezahlt markieren" den Dialog zum Zahlungsdatum (#507, Kriterium 11). */
+async function zahlungsdialog(nutzer: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+  return screen.findByRole('dialog', { name: 'Rechnung 0001-2026 als bezahlt markieren' });
+}
+
+/**
+ * Markiert die Rechnung ueber den Dialog als bezahlt — mit dem genannten Zahlungsdatum, sonst mit
+ * der Vorbelegung — und gibt den Dialog heraus.
+ */
+async function markiereBezahlt(
+  nutzer: ReturnType<typeof userEvent.setup>,
+  bezahltAm?: string,
+): Promise<HTMLElement> {
+  const dialog = await zahlungsdialog(nutzer);
+  if (bezahltAm !== undefined) {
+    const feld = within(dialog).getByLabelText(/Zahlungsdatum/u);
+    await nutzer.clear(feld);
+    await nutzer.type(feld, bezahltAm);
+  }
+  await nutzer.click(within(dialog).getByRole('button', { name: 'Als bezahlt markieren' }));
+  return dialog;
+}
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -965,18 +989,22 @@ describe('RechnungPage — der Ausgang der Forderung (Issue #253)', () => {
     expect(screen.queryByRole('button', { name: 'Zurück auf gestellt' })).not.toBeInTheDocument();
   });
 
-  it('setzt sie ohne Rueckfrage auf bezahlt und zeigt danach den neuen Zustand', async () => {
+  it('setzt sie nach dem Zahlungsdatum auf bezahlt und zeigt danach den neuen Zustand', async () => {
     const fetchMock = fetchNachPfad({ [WEG]: json(200, GESTELLT), [WEG_ZUSTAND]: json(200, BEZAHLT) });
     const nutzer = userEvent.setup();
 
     renderSeite();
     await screen.findByRole('table', { name: 'Positionen' });
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    await markiereBezahlt(nutzer, '2026-10-20');
 
     expect(await screen.findByText('Bezahlt')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledWith(
       '/api/rechnungen/4/zustand',
-      expect.objectContaining({ method: 'PUT', body: JSON.stringify({ zustand: 'BEZAHLT' }) }),
+      expect.objectContaining({
+        method: 'PUT',
+        body: JSON.stringify({ zustand: 'BEZAHLT', bezahltAm: '2026-10-20' }),
+      }),
     );
   });
 
@@ -1072,15 +1100,28 @@ describe('RechnungPage — der Ausgang der Forderung (Issue #253)', () => {
   });
 
   it('meldet einen Ausfall beim Umstellen mit eigenem Satz', async () => {
+    fetchNachPfad({ [WEG]: json(200, BEZAHLT), [WEG_ZUSTAND]: () => Promise.reject(new Error('weg')) });
+    const nutzer = userEvent.setup();
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await nutzer.click(screen.getByRole('button', { name: 'Zurück auf gestellt' }));
+
+    expect(
+      await screen.findByText('Der Zustand wurde nicht geändert. Bitte später erneut versuchen.'),
+    ).toBeInTheDocument();
+  });
+
+  it('meldet einen Ausfall beim Markieren als bezahlt im Dialog', async () => {
     fetchNachPfad({ [WEG]: json(200, GESTELLT), [WEG_ZUSTAND]: () => Promise.reject(new Error('weg')) });
     const nutzer = userEvent.setup();
 
     renderSeite();
     await screen.findByRole('table', { name: 'Positionen' });
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    const dialog = await markiereBezahlt(nutzer);
 
     expect(
-      await screen.findByText('Der Zustand wurde nicht geändert. Bitte später erneut versuchen.'),
+      await within(dialog).findByText('Das Zahlungsdatum konnte nicht gespeichert werden.'),
     ).toBeInTheDocument();
   });
 });
@@ -1256,7 +1297,7 @@ describe('RechnungPage — gleichzeitig arbeiten (#411, Kriterien 1 bis 5; Plan 
 
     renderSeite();
     await screen.findByRole('table', { name: 'Positionen' });
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    await markiereBezahlt(nutzer);
     await screen.findByText('Bezahlt');
 
     expect(vorgelegteStaende(fetchMock, WEG_ZUSTAND)).toEqual(['"5"']);
@@ -1319,7 +1360,7 @@ describe('RechnungPage — gleichzeitig arbeiten (#411, Kriterien 1 bis 5; Plan 
     expect(screen.queryByRole('region', { name: 'Deine Eingaben' })).not.toBeInTheDocument();
   });
 
-  it('Szenario: abgewiesener Ausgang der Forderung — die Konfliktmeldung steht ueber dem Beleg', async () => {
+  it('Szenario: abgewiesenes Abschreiben — die Konfliktmeldung steht ueber dem Beleg', async () => {
     const nutzer = userEvent.setup();
     fetchNachPfad({
       [WEG]: nacheinander(json(200, GESTELLT), json(200, BEZAHLT)),
@@ -1328,7 +1369,9 @@ describe('RechnungPage — gleichzeitig arbeiten (#411, Kriterien 1 bis 5; Plan 
 
     renderSeite();
     await screen.findByRole('table', { name: 'Positionen' });
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    await nutzer.click(screen.getByRole('button', { name: 'Abschreiben' }));
+    const frage = await screen.findByRole('dialog');
+    await nutzer.click(within(frage).getByRole('button', { name: 'Abschreiben' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'Anna hat diesen Eintrag inzwischen geändert (10:42).',
@@ -1339,6 +1382,37 @@ describe('RechnungPage — gleichzeitig arbeiten (#411, Kriterien 1 bis 5; Plan 
     expect(await screen.findByText('Bezahlt')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Deine Eingaben' })).not.toBeInTheDocument();
+  });
+
+  it('Szenario: abgewiesenes Markieren als bezahlt — die Meldung steht im Dialog, das Datum bleibt', async () => {
+    // #507, Kriterium 18: Anna hat die Rechnung inzwischen selbst als bezahlt markiert.
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({
+      [WEG]: nacheinander(json(200, GESTELLT), json(200, { ...BEZAHLT, bezahltAm: '2026-10-18' })),
+      [WEG_ZUSTAND]: abweisung('Anna'),
+    });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    const dialog = await markiereBezahlt(nutzer, '2026-10-20');
+
+    // Die Meldung steht im Dialog, nicht ueber der Kopfkarte; das eingegebene Datum bleibt.
+    const meldung = await within(dialog).findByRole('alert');
+    expect(meldung).toHaveTextContent('Nicht ausgeführt');
+    expect(meldung).toHaveTextContent('Anna hat diesen Eintrag inzwischen geändert (10:42).');
+    expect(screen.getAllByRole('alert')).toEqual([meldung]);
+    expect(within(dialog).getByLabelText(/Zahlungsdatum/u)).toHaveValue('2026-10-20');
+    expect(vorgelegteStaende(fetchMock, WEG_ZUSTAND)).toEqual(['"5"']);
+
+    // „Neu laden" holt Annas Stand und schliesst den Dialog; die Taste passt nicht mehr.
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Neu laden' }));
+    expect(await screen.findByText('Bezahlt')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByTestId('rechnung-stammdaten')).toHaveTextContent('Bezahlt am18.10.2026');
+    expect(
+      screen.queryByRole('button', { name: 'Als bezahlt markieren' }),
+    ).not.toBeInTheDocument();
   });
 
   it('meldet einen Ausfall beim Neu laden und laesst die Konfliktmeldung stehen', async () => {
@@ -1435,12 +1509,15 @@ describe('RechnungPage — inzwischen geloescht (#411, Kriterium 6; Plan #415, E
 
     renderSeite();
     await screen.findByRole('table', { name: 'Positionen' });
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    const dialog = await markiereBezahlt(nutzer);
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
       'Anna hat diesen Eintrag inzwischen gelöscht (10:42).',
     );
-    expect(screen.getByRole('link', { name: 'Zur Übersicht' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Zur Übersicht' })).toHaveAttribute(
+      'href',
+      '/rechnungen',
+    );
     expect(screen.queryByRole('region', { name: 'Deine Eingaben' })).not.toBeInTheDocument();
   });
 });
@@ -2262,5 +2339,189 @@ describe('RechnungPage — Kleinunternehmer (#556, Kriterien 3, 4, 10, 11; Plan 
     expect(screen.getByTestId('rechnung-brutto')).toHaveTextContent('11.424,00 €');
     expect(screen.queryByTestId('rechnung-gesamtbetrag')).not.toBeInTheDocument();
     expect(screen.queryByText(SATZ_KLEINUNTERNEHMER)).not.toBeInTheDocument();
+  });
+});
+
+describe('RechnungPage — Fälligkeit und Zahlungsdatum (#507, Kriterien 7, 11 bis 15, 17, 18; Plan #587, E14, E15)', () => {
+  /** Eine gestellte Rechnung mit Fälligkeit, noch nicht fällig. */
+  const FAELLIG = { ...GESTELLT, faelligAm: '2026-10-15' };
+  /** Dieselbe, seit einem Tag überfällig — Kennzeichen und Zahl sagt der Server. */
+  const SEIT_EINEM_TAG = { ...FAELLIG, ueberfaellig: true, tageUeberfaellig: 1 };
+  /** Dieselbe, bezahlt am 10.10.2026. */
+  const BEZAHLT_MIT_DATUM = { ...FAELLIG, zustand: 'BEZAHLT', version: 6, bezahltAm: '2026-10-10' };
+
+  /** Die festgeschriebenen Angaben der gestellten Rechnung. */
+  function angaben(): HTMLElement {
+    return screen.getByTestId('rechnung-stammdaten');
+  }
+
+  it('nennt an der gestellten Rechnung „Fällig am" mit Datum, ohne Kennzeichen (Kriterium 7)', async () => {
+    fetchNachPfad({ [WEG]: json(200, FAELLIG) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(angaben()).toHaveTextContent('Fällig am15.10.2026');
+    expect(within(angaben()).queryByText('Überfällig')).not.toBeInTheDocument();
+    expect(angaben()).not.toHaveTextContent(/seit \d/u);
+    expect(angaben()).not.toHaveTextContent('Bezahlt am');
+  });
+
+  it.each([
+    ['BEZAHLT', { ...BEZAHLT_MIT_DATUM }],
+    ['ABGESCHRIEBEN', { ...FAELLIG, zustand: 'ABGESCHRIEBEN', version: 6 }],
+    ['STORNIERT', { ...FAELLIG, zustand: 'STORNIERT', version: 6 }],
+  ])('nennt die Fälligkeit auch im Zustand %s (Kriterium 7)', async (_zustand, rechnung) => {
+    fetchNachPfad({ [WEG]: json(200, rechnung) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(angaben()).toHaveTextContent('Fällig am15.10.2026');
+  });
+
+  it('nennt an einer Stornorechnung keine Fälligkeit', async () => {
+    fetchNachPfad({ [WEG]: json(200, { ...GESTELLT, zustand: 'STORNORECHNUNG', faelligAm: null }) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(angaben()).not.toHaveTextContent('Fällig am');
+  });
+
+  it('nennt am Entwurf keine Fälligkeit', async () => {
+    fetchNachPfad({ [WEG]: json(200, ENTWURF) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(screen.queryByText('Fällig am')).not.toBeInTheDocument();
+  });
+
+  it('kennzeichnet eine überfällige Rechnung und nennt „seit 1 Tag" (Kriterium 7, E15)', async () => {
+    fetchNachPfad({ [WEG]: json(200, SEIT_EINEM_TAG) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(angaben()).toHaveTextContent('Fällig am15.10.2026');
+    expect(within(angaben()).getByText('Überfällig')).toBeInTheDocument();
+    expect(within(angaben()).getByText('seit 1 Tag')).toBeInTheDocument();
+    // Der Zustand der Rechnung bleibt „Gestellt"; das Kennzeichen steht an der Fälligkeit.
+    expect(within(screen.getByTestId('rechnung-angaben')).getByText('Gestellt')).toBeInTheDocument();
+  });
+
+  it('nennt die Zahl der Tage vom Server in der Mehrzahl', async () => {
+    fetchNachPfad({ [WEG]: json(200, { ...SEIT_EINEM_TAG, tageUeberfaellig: 12 }) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(within(angaben()).getByText('seit 12 Tagen')).toBeInTheDocument();
+  });
+
+  it('nennt an der bezahlten Rechnung „Bezahlt am" mit Datum (Kriterium 13)', async () => {
+    fetchNachPfad({ [WEG]: json(200, BEZAHLT_MIT_DATUM) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(angaben()).toHaveTextContent('Bezahlt am10.10.2026');
+    expect(angaben()).toHaveTextContent('Fällig am15.10.2026');
+  });
+
+  it('zeigt an einer bezahlten Rechnung ohne Zahlungsdatum an dessen Stelle nichts (Kriterium 15)', async () => {
+    fetchNachPfad({ [WEG]: json(200, { ...BEZAHLT_MIT_DATUM, bezahltAm: null }) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(angaben()).not.toHaveTextContent('Bezahlt am');
+    expect(angaben()).toHaveTextContent('Fällig am15.10.2026');
+  });
+
+  it('öffnet mit „Als bezahlt markieren" den Dialog und schickt vorher nichts (Kriterium 11)', async () => {
+    const fetchMock = fetchNachPfad({ [WEG]: json(200, SEIT_EINEM_TAG) });
+    const nutzer = userEvent.setup();
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    const dialog = await zahlungsdialog(nutzer);
+
+    expect(within(dialog).getByLabelText(/Zahlungsdatum/u)).toBeRequired();
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/rechnungen/4/zustand', expect.anything());
+
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith('/api/rechnungen/4/zustand', expect.anything());
+  });
+
+  it('schickt das Zahlungsdatum und zeigt danach „Bezahlt am" ohne Kennzeichen (Kriterien 3, 11, 13)', async () => {
+    let rumpf: unknown = null;
+    fetchNachPfad({
+      [WEG]: json(200, SEIT_EINEM_TAG),
+      [WEG_ZUSTAND]: (gesendet) => {
+        rumpf = alsJson(gesendet);
+        return json(200, { ...BEZAHLT_MIT_DATUM, bezahltAm: '2026-10-16' })();
+      },
+    });
+    const nutzer = userEvent.setup();
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await markiereBezahlt(nutzer, '2026-10-16');
+
+    await waitFor(() => {
+      expect(angaben()).toHaveTextContent('Bezahlt am16.10.2026');
+    });
+    expect(rumpf).toEqual({ zustand: 'BEZAHLT', bezahltAm: '2026-10-16' });
+    expect(within(angaben()).queryByText('Überfällig')).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('zeigt die Abweisung am Zahlungsdatum im Dialog; die Rechnung bleibt gestellt (Kriterium 12)', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, FAELLIG),
+      [WEG_ZUSTAND]: problem(422, 'Die Angaben sind nicht gültig.', {
+        bezahltAm: ['Das Zahlungsdatum darf nicht vor dem Rechnungsdatum liegen.'],
+      }),
+    });
+    const nutzer = userEvent.setup();
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    const dialog = await markiereBezahlt(nutzer, '2026-09-01');
+
+    expect(
+      await within(dialog).findByText('Das Zahlungsdatum darf nicht vor dem Rechnungsdatum liegen.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Zahlungsdatum/u)).toHaveValue('2026-09-01');
+    expect(within(screen.getByTestId('rechnung-angaben')).getByText('Gestellt')).toBeInTheDocument();
+  });
+
+  it('nimmt mit „Zurück auf gestellt" das Zahlungsdatum aus der Ansicht (Kriterium 14)', async () => {
+    fetchNachPfad({ [WEG]: json(200, BEZAHLT_MIT_DATUM), [WEG_ZUSTAND]: json(200, FAELLIG) });
+    const nutzer = userEvent.setup();
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+    await nutzer.click(screen.getByRole('button', { name: 'Zurück auf gestellt' }));
+
+    expect(await screen.findByRole('button', { name: 'Als bezahlt markieren' })).toBeInTheDocument();
+    expect(angaben()).not.toHaveTextContent('Bezahlt am');
+  });
+
+  it('zeigt ReadOnly Fälligkeit und Kennzeichen, aber keine Taste (Kriterium 17)', async () => {
+    alsRolle('READ_ONLY');
+    fetchNachPfad({ [WEG]: json(200, SEIT_EINEM_TAG) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(angaben()).toHaveTextContent('Fällig am15.10.2026');
+    expect(within(angaben()).getByText('Überfällig')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: 'Als bezahlt markieren' }),
+    ).not.toBeInTheDocument();
   });
 });

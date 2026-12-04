@@ -168,9 +168,12 @@ stellen" zählt allein der Entwurf: Hat ihn ein anderer seit dem Öffnen geände
 gestellt und keine Nummer verbraucht. Man lädt neu, sieht sich den Entwurf an und stellt ihn
 erneut. Hat dagegen jemand inzwischen das Angebot, die Einstellungen zur Rechnung, die Eigenen
 Angaben oder den Briefbogen geändert, wird trotzdem gestellt — mit dem Stand von diesem Augenblick.
-Dasselbe gilt für „Als bezahlt markieren", „Abschreiben" und „Zurück auf gestellt": Nach einer
-Abweisung holt „Neu laden" den aktuellen Zustand der Rechnung, danach wählt man die Taste erneut,
-wenn sie noch passt.
+Dasselbe gilt für „Abschreiben" und „Zurück auf gestellt": Nach einer Abweisung holt „Neu laden"
+den aktuellen Zustand der Rechnung, danach wählt man die Taste erneut, wenn sie noch passt. Bei „Als
+bezahlt markieren" steht die Meldung nach einer Abweisung im Dialog zum Zahlungsdatum, nicht über
+der Kopfkarte, und das eingegebene Zahlungsdatum bleibt stehen, wie beim Stornieren. Es entsteht
+kein Zahlungsdatum; „Neu laden" im Dialog holt den aktuellen Zustand und schließt ihn, danach wählt
+man die Taste erneut, wenn sie noch passt.
 Auch „Stornieren" wird abgewiesen, wenn sich die Rechnung seit dem Öffnen geändert hat, etwa weil
 sie inzwischen bezahlt ist: Es entsteht keine Stornorechnung, keine Nummer ist verbraucht, die
 Meldung steht in der Rückfrage, und der eingegebene Grund bleibt stehen. Eine Änderung am Angebot
@@ -191,9 +194,11 @@ anderer die Rechnung seit dem Öffnen geändert hat — ihre Angaben, ihren Zust
 Kunde, Nummer, Datum und Beträge bleiben in der Maske stehen. „Neu laden" zeigt den aktuellen Stand
 und die eigenen Werte unter „Deine Eingaben"; ein gewähltes PDF steht dann nur noch dort und wird
 nicht mitgespeichert, bis man es erneut wählt. In der Ansicht der nachgetragenen Rechnung steht die
-Meldung über der Kopfkarte, wenn „Als bezahlt markieren", „Abschreiben" oder „Zurück auf gestellt"
-abgewiesen wird; „Neu laden" holt den aktuellen Zustand, danach wählt man die Taste erneut, wenn sie
-noch passt.
+Meldung über der Kopfkarte, wenn „Abschreiben" oder „Zurück auf gestellt" abgewiesen wird; „Neu
+laden" holt den aktuellen Zustand, danach wählt man die Taste erneut, wenn sie noch passt. Bei „Als
+bezahlt markieren" steht die Meldung nach einer Abweisung im Dialog zum Zahlungsdatum, nicht über
+der Kopfkarte, und das eingegebene Zahlungsdatum bleibt stehen, wie beim Stornieren; „Neu laden" im
+Dialog holt den aktuellen Zustand und schließt ihn.
 
 „Löschen" an einer nachgetragenen Rechnung löscht nur die Rechnung, die man gesehen hat: Hat sie ein
 anderer seit dem Öffnen geändert, bleibt sie samt ihrem PDF stehen, und die Meldung nennt die
@@ -923,6 +928,24 @@ Die Spalte „Bezahlt am" zeigt das Zahlungsdatum einer bezahlten Rechnung. Ohne
 sie leer, auch bei Rechnungen, die schon vor der Einführung des Zahlungsdatums als bezahlt markiert
 waren.
 
+Die Seite einer gestellten Rechnung nennt unter „Angaben zur Rechnung" in jedem Zustand „Fällig am"
+mit dem Datum, wie die Spalte der Übersicht; an einer Stornorechnung steht keine Fälligkeit. Ist die
+Rechnung überfällig, steht daneben das Kennzeichen „Überfällig" und seit wie vielen Tagen, etwa
+„seit 1 Tag" am Tag nach der Fälligkeit oder „seit 12 Tagen".
+
+„Als bezahlt markieren" fragt in einem Dialog nach dem Zahlungsdatum, bevor die Rechnung bezahlt
+ist. Das Feld „Zahlungsdatum" ist mit heute nach deutscher Zeit vorbelegt und Pflicht. Es darf nicht
+vor dem Rechnungsdatum und nicht in der Zukunft liegen; der Tag des Rechnungsdatums und heute sind
+erlaubt. Ein anderes Datum nimmt fb.crm nicht an: Die Rechnung bleibt „Gestellt", und die Meldung am
+Feld sagt, warum. Danach nennt die Seite das Zahlungsdatum als „Bezahlt am". „Zurück auf gestellt"
+entfernt es; wird die Rechnung danach wieder als bezahlt markiert, fragt fb.crm neu, wieder mit
+heute vorbelegt. Ändern lässt sich ein Zahlungsdatum nur auf diesem Weg. Rechnungen, die schon vor
+der Einführung des Zahlungsdatums als bezahlt markiert waren, bleiben bezahlt und ohne
+Zahlungsdatum; ihre Seite zeigt an seiner Stelle nichts.
+
+Das Zahlungsdatum wird nur angezeigt. An den Zahlen ändert sich nichts: Startseite, Forecast und
+Jahresabschlüsse rechnen weiter nach dem Rechnungsdatum, gleich welches Zahlungsdatum angegeben ist.
+
 ### Eine gestellte Rechnung ändert sich nicht mehr
 
 Sie lässt sich weder bearbeiten noch löschen.
@@ -1079,6 +1102,15 @@ In der Ansicht der nachgetragenen Rechnung „Bearbeiten" wählen, Angaben ände
 nimmt es heraus. Anders als eine gestellte Rechnung bleibt eine nachgetragene in jedem Zustand
 änderbar und lässt sich über das Menü ⋯ mit „Löschen" entfernen. „Als bezahlt markieren",
 „Abschreiben" und „Zurück auf gestellt" stehen wie bei jeder Rechnung bereit.
+
+„Als bezahlt markieren" fragt auch hier im Dialog nach dem Zahlungsdatum, mit heute vorbelegt,
+Pflicht, nicht vor dem Rechnungsdatum und nicht in der Zukunft; die Ansicht nennt es danach als
+„Bezahlt am". Eine nachgetragene Rechnung hat keine Fälligkeit und ist nie überfällig; ihre Ansicht
+nennt keine. An einer bezahlten nachgetragenen Rechnung wird ein Rechnungsdatum nach dem
+Zahlungsdatum nicht gespeichert: Die Maske sagt am Feld „Rechnungsdatum", dass das Rechnungsdatum
+nicht nach dem Zahlungsdatum liegen darf, und die Eingaben bleiben stehen. Kunde, Nummer und Beträge
+lassen sich weiter ändern. Wer das Datum trotzdem ändern will, nimmt die Rechnung erst mit „Zurück
+auf gestellt" zurück.
 
 **Ergebnis:** Die nachgetragene Rechnung steht in der Übersicht „Rechnungen" und ist dort am
 Zeichen „nachgetragen" neben ihrem Zustand zu erkennen.
