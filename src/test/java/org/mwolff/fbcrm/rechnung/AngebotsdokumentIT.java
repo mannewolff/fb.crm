@@ -180,6 +180,25 @@ class AngebotsdokumentIT extends AbstractIntegrationTest {
   }
 
   @Test
+  void erzeugen_givenALongPrefixAndAGrowingNumber_thenTheLongerNummerIsStored() {
+    // Given — Issue #622: ein zulaessiges Muster mit 50 Zeichen, die laufende Nummer bei 1000.
+    final String praefix = "A".repeat(47);
+    angebotseinstellungenSetzen(praefix + "{N}", 1000);
+    final long angebotId = angebotMitZweiPositionen("100.00");
+
+    // When
+    final ResponseEntity<AngebotsdokumentResponse> antwort =
+        erzeuge(angebotId, ich, AngebotsdokumentResponse.class);
+
+    // Then — 51 Zeichen, eines mehr als das Muster, und trotzdem gespeichert.
+    assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    final String nummer = praefix + "1000";
+    assertThat(Objects.requireNonNull(antwort.getBody()).angebotsnummer()).isEqualTo(nummer);
+    assertThat(angebot(angebotId).angebotsnummer()).isEqualTo(nummer);
+    assertThat(naechsteNummer()).isEqualTo(1001);
+  }
+
+  @Test
   @DisplayName("Szenario: Nach der Nachverhandlung neu erzeugen")
   void nachDerNachverhandlungNeuErzeugen() throws IOException {
     // Given — ein erzeugtes Dokument, danach ein neuer Einzelpreis.

@@ -1,0 +1,24 @@
+-- fb.crm — Die Angebotsnummer bekommt die Breite ihrer laengsten Expansion (Issue #622, Fund des
+-- Code-Reviews an V45__angebotsdokument.sql:40; Verursacher Issue #579).
+--
+-- V45 gab angebot.nummer dieselbe Breite wie dem Muster, varchar(50). Die Nummer kann aber laenger
+-- werden als ihr Muster: Der Nummern-Platzhalter fuellt nur auf seine Mindestbreite auf, eine
+-- laengere laufende Nummer geht vollstaendig hinaus. Ein zulaessiges Muster aus 47 Zeichen festem
+-- Text und {N} hat 50 Zeichen; mit der laufenden Nummer 1000 entstehen 51. Die Einstellungen
+-- nehmen diese Kombination an, das Erzeugen des Angebotsdokuments scheiterte danach am Schreiben.
+--
+-- Die Breite ist Nummernmuster.MAX_NUMMER_LAENGE: 50 Zeichen Muster, abzueglich der drei Zeichen von
+-- {N}, zuzueglich der zehn Ziffern der groessten laufenden Nummer (integer, 2147483647) — 57. Mehr
+-- kann ein gueltiges Muster nicht ergeben; die Jahres-Platzhalter werden nur kuerzer. AngebotSchemaIT
+-- haelt Spalte und Konstante beieinander.
+--
+-- Eine Begrenzung beim Speichern der Einstellungen haette den Fehler ebenso verhindert, aber nur,
+-- indem sie ein heute zulaessiges Muster oder eine Startnummer abweist — oder die Erzeugung spaeter,
+-- wenn der Zaehler waechst, doch scheitern laesst.
+--
+-- Das Verbreitern einer varchar-Spalte schreibt die Tabelle nicht neu und laesst den Index
+-- angebot_nummer_lower_key bestehen. Die Migration verliert keine Daten. Der Weg zurueck ist,
+-- solange keine Nummer laenger als 50 Zeichen vergeben ist, ohne Verlust:
+--   ALTER TABLE angebot ALTER COLUMN nummer TYPE varchar(50);
+
+ALTER TABLE angebot ALTER COLUMN nummer TYPE varchar(57);

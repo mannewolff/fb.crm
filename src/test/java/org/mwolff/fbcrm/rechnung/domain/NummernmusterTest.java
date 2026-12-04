@@ -25,6 +25,9 @@ class NummernmusterTest {
    */
   private static final String GRENZLANGES_MUSTER = "{NNNN}" + "A".repeat(44);
 
+  /** 47 Zeichen fester Text — zusammen mit {@code {N}} ein Muster von genau 50 Zeichen (#622). */
+  private static final String LANGER_PRAEFIX = "A".repeat(47);
+
   /** Die ungueltigen Muster, jedes mit dem Grund, aus dem es ungueltig ist. */
   private static Stream<String> ungueltigeMuster() {
     return Stream.of(
@@ -59,6 +62,33 @@ class NummernmusterTest {
 
     // Then
     assertThat(nummer).isEqualTo(erwartet);
+  }
+
+  @Test
+  void rechnungsnummer_givenALongPrefixAndAGrowingNumber_thenLongerThanThePattern() {
+    // Given — der Fund aus Issue #622: ein zulaessiges Muster mit 50 Zeichen.
+    final Nummernmuster muster = new Nummernmuster(LANGER_PRAEFIX + "{N}");
+    assertThat(muster.text()).hasSize(Nummernmuster.MAX_LAENGE);
+
+    // When
+    final String nummer = muster.rechnungsnummer(1000, 2026);
+
+    // Then — die Nummer ist laenger als das Muster, aber nie laenger als MAX_NUMMER_LAENGE.
+    assertThat(nummer).hasSize(Nummernmuster.MAX_LAENGE + 1);
+    assertThat(nummer.length()).isLessThanOrEqualTo(Nummernmuster.MAX_NUMMER_LAENGE);
+  }
+
+  @Test
+  void rechnungsnummer_givenTheLongestExpansion_thenExactlyMaxNummerLaenge() {
+    // Given — der kuerzeste Nummern-Platzhalter neben dem laengsten festen Text, dazu die
+    // groesste laufende Nummer: mehr Zeichen kann ein gueltiges Muster nicht ergeben.
+    final Nummernmuster muster = new Nummernmuster(LANGER_PRAEFIX + "{N}");
+
+    // When
+    final String nummer = muster.rechnungsnummer(Integer.MAX_VALUE, 2026);
+
+    // Then
+    assertThat(nummer).hasSize(Nummernmuster.MAX_NUMMER_LAENGE);
   }
 
   @ParameterizedTest

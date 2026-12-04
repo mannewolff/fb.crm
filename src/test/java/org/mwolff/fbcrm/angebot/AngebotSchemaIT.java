@@ -19,6 +19,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.mwolff.fbcrm.AbstractIntegrationTest;
 import org.mwolff.fbcrm.Schutzspalten;
+import org.mwolff.fbcrm.rechnung.domain.Nummernmuster;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -462,6 +463,20 @@ class AngebotSchemaIT extends AbstractIntegrationTest {
         .containsExactly(
             tuple("storniert", "boolean", "NO", "false"),
             tuple("storno_grund", "text", "YES", null));
+  }
+
+  @Test
+  void migration_thenTheNummerHoldsTheLongestExpansionOfAPattern() {
+    // When — Issue #622: Die Nummer kann laenger werden als ihr Muster, V47 verbreitert die Spalte.
+    final Integer breite =
+        jdbc.queryForObject(
+            "SELECT character_maximum_length FROM information_schema.columns"
+                + " WHERE table_schema = 'public' AND table_name = 'angebot'"
+                + " AND column_name = 'nummer'",
+            Integer.class);
+
+    // Then
+    assertThat(breite).isEqualTo(Nummernmuster.MAX_NUMMER_LAENGE);
   }
 
   @Test

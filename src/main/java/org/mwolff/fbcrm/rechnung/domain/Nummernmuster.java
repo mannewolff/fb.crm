@@ -31,6 +31,19 @@ public record Nummernmuster(String text) {
   /** Die Spaltenbreite von {@code rechnung_einstellungen.nummer_muster}. */
   public static final int MAX_LAENGE = 50;
 
+  /**
+   * Die laengste Nummer, die ein gueltiges Muster ergeben kann — die Spaltenbreite von {@code
+   * angebot.nummer} (Issue #622).
+   *
+   * <p>Laenger als das Muster wird die Nummer nur ueber den Nummern-Platzhalter: Er fuellt auf
+   * seine Mindestbreite auf, eine laengere Nummer geht aber vollstaendig hinaus. Am weitesten
+   * waechst darum der kuerzeste Platzhalter {@code {N}} — drei Zeichen — neben dem laengsten festen
+   * Text, mit der groessten laufenden Nummer ({@link Integer#MAX_VALUE}, zehn Ziffern). Die
+   * Jahres-Platzhalter werden nur kuerzer: {@code {JJJJ}} zu vier, {@code {JJ}} zu zwei Ziffern.
+   */
+  public static final int MAX_NUMMER_LAENGE =
+      MAX_LAENGE - "{N}".length() + Integer.toString(Integer.MAX_VALUE).length();
+
   /** Das Zaehlerjahr eines Musters ohne Jahres-Platzhalter: ein einziger, durchlaufender Kreis. */
   public static final int OHNE_JAHR = 0;
 

@@ -75,7 +75,8 @@ class AngebotEntity extends GefuehrteZeile {
   @Column(name = "angebot_datum", nullable = false)
   private LocalDate angebotDatum;
 
-  @Column(name = "nummer", length = 50, insertable = false, updatable = false)
+  // 57 wie V47 — die laengste Expansion eines Musters (Nummernmuster.MAX_NUMMER_LAENGE, #622).
+  @Column(name = "nummer", length = 57, insertable = false, updatable = false)
   private @Nullable String nummer;
 
   @Column(name = "gueltig_bis")
