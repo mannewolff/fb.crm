@@ -20,6 +20,10 @@ import org.springframework.transaction.annotation.Transactional;
  *       Rechnungsnummern#vergebenVonAnderer}, bei dem die eigene Zeile nicht mitzaehlt.
  * </ul>
  *
+ * <p>Dazu eine Grenze, die es beim Nachtragen nicht gibt: <b>Traegt die Rechnung ein Zahlungsdatum,
+ * rueckt das Rechnungsdatum nicht dahinter</b> ({@link RechnungsdatumNachZahlung}, #507, Kriterium
+ * 20; Plan #587, E8). Kunde, Nummer und Betraege bleiben frei.
+ *
  * <p>Zustand und Original bleiben unberuehrt; fuer beide gibt es eigene Anwendungsfaelle.
  *
  * <p><b>Davor steht nur der Stand</b> (#411, Kriterium 4; Plan #415, E1, E14). Bevor irgendeine
@@ -61,6 +65,7 @@ public class NachtragAendernUseCase {
    * @throws FirmaNichtGefunden wenn es die Firma nicht gibt
    * @throws RechnungsdatumAusserhalb wenn ein geaendertes Datum nicht im laufenden Jahr bis heute
    *     liegt
+   * @throws RechnungsdatumNachZahlung wenn das Datum nach dem Zahlungsdatum der Rechnung liegt
    * @throws NummerSchonVergeben wenn eine andere Rechnung diese Nummer schon traegt
    * @throws BetraegePassenNicht wenn der Bruttobetrag unter dem Nettobetrag liegt
    */
@@ -75,6 +80,7 @@ public class NachtragAendernUseCase {
     if (!daten.rechnungDatum().equals(rechnung.rechnungDatum())) {
       RechnungsdatumAusserhalb.pruefe(daten.rechnungDatum(), clock);
     }
+    RechnungsdatumNachZahlung.pruefe(daten.rechnungDatum(), rechnung.bezahltAm());
     if (rechnungsnummern.vergebenVonAnderer(daten.nummer(), id)) {
       throw new NummerSchonVergeben();
     }

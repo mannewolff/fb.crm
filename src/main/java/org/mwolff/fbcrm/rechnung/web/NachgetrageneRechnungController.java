@@ -141,7 +141,7 @@ public class NachgetrageneRechnungController {
       final Bedingungskopf stand,
       @AuthenticationPrincipal final Long accountId,
       @Valid @RequestBody final RechnungZustandRequest anfrage) {
-    zustandUseCase.setze(id, anfrage.zustand(), stand.version(), accountId);
+    zustandUseCase.setze(id, anfrage.zustand(), anfrage.bezahltAm(), stand.version(), accountId);
     return lies(id);
   }
 

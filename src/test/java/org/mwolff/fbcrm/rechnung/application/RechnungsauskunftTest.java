@@ -409,7 +409,10 @@ class RechnungsauskunftTest {
                         "R26-0001",
                         List.of(Rechnungsdoppel.beratung("80.00")),
                         LETZTER_SEPTEMBER)
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT),
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT),
                 Rechnungsdoppel.gestellt(
                     2L,
                     Rechnungsdoppel.ANGEBOT,
@@ -608,7 +611,10 @@ class RechnungsauskunftTest {
                         "R26-0001",
                         List.of(Rechnungsdoppel.beratung("100.00", new BigDecimal("3.60"))),
                         ERSTER_OKTOBER)
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT)));
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT)));
 
     // When
     final Monatsabrechnung imMonat = auskunft.gestellte().jeMonat().get(OKTOBER);
@@ -671,7 +677,10 @@ class RechnungsauskunftTest {
             List.of(
                 Rechnungsdoppel.nachgetragen(1L, "AR-1", ERSTER_OKTOBER, "360.00", "428.40", null),
                 Rechnungsdoppel.nachgetragen(2L, "AR-2", ERSTER_OKTOBER, "500.00", "595.00", null)
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT)));
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT)));
 
     // When
     final Monatsabrechnung imMonat = auskunft.gestellte().jeMonat().get(OKTOBER);
@@ -716,7 +725,10 @@ class RechnungsauskunftTest {
                         "R26-0001",
                         List.of(Rechnungsdoppel.beratung("80.00")),
                         LETZTER_SEPTEMBER)
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT),
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT),
                 Rechnungsdoppel.gestellt(
                         2L,
                         Rechnungsdoppel.ANGEBOT,
@@ -757,7 +769,10 @@ class RechnungsauskunftTest {
             List.of(
                 Rechnungsdoppel.nachgetragen(
                         1L, "AR-1", ERSTER_SEPTEMBER, "1000.00", "1190.01", null)
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT),
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT),
                 Rechnungsdoppel.nachgetragen(
                     2L, "AR-2", ERSTER_OKTOBER, "500.00", "595.00", null)));
 
@@ -864,7 +879,10 @@ class RechnungsauskunftTest {
                         "R26-0001",
                         List.of(Rechnungsdoppel.beratung("80.00")),
                         ERSTER_OKTOBER)
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT),
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT),
                 Rechnungsdoppel.gestellt(
                         2L,
                         Rechnungsdoppel.ANGEBOT,
@@ -893,7 +911,10 @@ class RechnungsauskunftTest {
             List.of(
                 Rechnungsdoppel.nachgetragen(3L, "AR-1", ERSTER_OKTOBER, "360.00", "428.40", null),
                 Rechnungsdoppel.nachgetragen(4L, "AR-2", ERSTER_OKTOBER, "500.00", "595.00", null)
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT)));
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT)));
 
     // When
     final List<OffeneRechnung> offene = auskunft.gestellte().offene();
@@ -1100,7 +1121,10 @@ class RechnungsauskunftTest {
                         "R26-0002",
                         List.of(Rechnungsdoppel.pauschale("1")),
                         ERSTER_SEPTEMBER)
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT),
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT),
                 Rechnungsdoppel.gestellt(
                         3L,
                         Rechnungsdoppel.ANGEBOT,
@@ -1238,7 +1262,10 @@ class RechnungsauskunftTest {
                         "R26-0001",
                         List.of(Rechnungsdoppel.beratung("80.00")),
                         ERSTER_OKTOBER)
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT)));
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT)));
 
     // When / Then
     assertThatThrownBy(() -> auskunft.gestellteRechnungen())
@@ -1292,7 +1319,10 @@ class RechnungsauskunftTest {
                         "R26-0003",
                         List.of(Rechnungsdoppel.beratung("3.33")),
                         ERSTER_OKTOBER)
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT),
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT),
                 Rechnungsdoppel.gestellt(
                     4L,
                     Rechnungsdoppel.ANGEBOT,

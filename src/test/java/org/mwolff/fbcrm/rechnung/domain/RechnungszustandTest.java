@@ -163,7 +163,15 @@ class RechnungszustandTest {
     // When / Then — Plan #587, E7.
     assertThat(Rechnungszustand.zahlungsdatum(Rechnungszustand.BEZAHLT, zahlung))
         .isEqualTo(zahlung);
-    assertThat(Rechnungszustand.zahlungsdatum(Rechnungszustand.BEZAHLT, null)).isNull();
+  }
+
+  @Test
+  void zahlungsdatum_givenBezahltWithoutADate_thenRejected() {
+    // When / Then — Plan #587, E7: BEZAHLT ohne Datum ist ein Programmierfehler, den der
+    // Anwendungsfall vorher als Rueckfrage abweist.
+    assertThatThrownBy(() -> Rechnungszustand.zahlungsdatum(Rechnungszustand.BEZAHLT, null))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("Zahlungsdatum");
   }
 
   @ParameterizedTest

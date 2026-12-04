@@ -55,7 +55,9 @@ import org.mwolff.fbcrm.rechnung.application.NachtragZustandSetzenUseCase;
 import org.mwolff.fbcrm.rechnung.application.Nachtragsdaten;
 import org.mwolff.fbcrm.rechnung.application.NummerSchonVergeben;
 import org.mwolff.fbcrm.rechnung.application.RechnungsdatumAusserhalb;
+import org.mwolff.fbcrm.rechnung.application.RechnungsdatumNachZahlung;
 import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
+import org.mwolff.fbcrm.rechnung.application.ZahlungsdatumAusserhalb;
 import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.springframework.http.HttpHeaders;
@@ -327,6 +329,25 @@ class NachgetrageneRechnungControllerTest {
   }
 
   @Test
+  void aendern_withADatumAfterThePayment_thenUnprocessableAtRechnungDatum() throws Exception {
+    // Given — #507, Kriterium 20; Plan #587, E8.
+    when(aendern.aendere(eq(ID), any(), eq(STAND), eq(ANGEMELDET)))
+        .thenThrow(new RechnungsdatumNachZahlung());
+
+    // When / Then
+    mockMvc
+        .perform(
+            put(EINZELN)
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(gueltig()))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(
+            jsonPath("$.fieldErrors.rechnungDatum[0]").value(RechnungsdatumNachZahlung.MELDUNG));
+    verifyNoInteractions(lesen);
+  }
+
+  @Test
   void anlegen_withBruttoBelowNetto_thenUnprocessableAtBrutto() throws Exception {
     when(anlegen.anlege(any())).thenThrow(new BetraegePassenNicht());
 
@@ -443,11 +464,32 @@ class NachgetrageneRechnungControllerTest {
             put(EINZELN + "/zustand")
                 .header(HttpHeaders.IF_MATCH, VORGELEGT)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"zustand\":\"BEZAHLT\"}"))
+                .content("{\"zustand\":\"BEZAHLT\",\"bezahltAm\":\"2026-03-10\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.zustand").value("BEZAHLT"));
 
-    verify(zustand).setze(ID, Rechnungszustand.BEZAHLT, STAND, ANGEMELDET);
+    verify(zustand)
+        .setze(ID, Rechnungszustand.BEZAHLT, LocalDate.of(2026, 3, 10), STAND, ANGEMELDET);
+  }
+
+  @Test
+  void zustand_withoutAPaymentDate_thenTheUseCaseDecides() throws Exception {
+    // Given — Plan #587, E5: keine Bean Validation am Feld; die Pflicht prueft der Anwendungsfall
+    // nach der Version.
+    when(zustand.setze(ID, Rechnungszustand.BEZAHLT, null, STAND, ANGEMELDET))
+        .thenThrow(new ZahlungsdatumAusserhalb(ZahlungsdatumAusserhalb.MELDUNG_FEHLT));
+
+    // When / Then
+    mockMvc
+        .perform(
+            put(EINZELN + "/zustand")
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"zustand\":\"BEZAHLT\"}"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(
+            jsonPath("$.fieldErrors.bezahltAm[0]").value(ZahlungsdatumAusserhalb.MELDUNG_FEHLT));
+    verifyNoInteractions(lesen);
   }
 
   @Test
@@ -465,7 +507,7 @@ class NachgetrageneRechnungControllerTest {
 
   @Test
   void zustand_withAnEdgeTheRuleForbids_thenConflict() throws Exception {
-    when(zustand.setze(ID, Rechnungszustand.ENTWURF, STAND, ANGEMELDET))
+    when(zustand.setze(ID, Rechnungszustand.ENTWURF, null, STAND, ANGEMELDET))
         .thenThrow(new RechnungszustandPasstNicht());
 
     mockMvc
@@ -479,7 +521,7 @@ class NachgetrageneRechnungControllerTest {
 
   @Test
   void zustand_withAnUnknownId_thenNotFound() throws Exception {
-    when(zustand.setze(ID, Rechnungszustand.BEZAHLT, STAND, ANGEMELDET))
+    when(zustand.setze(ID, Rechnungszustand.BEZAHLT, null, STAND, ANGEMELDET))
         .thenThrow(new NachtragNichtGefunden());
 
     mockMvc
@@ -632,7 +674,8 @@ class NachgetrageneRechnungControllerTest {
       case "aendern" ->
           when(aendern.aendere(eq(ID), any(), eq(STAND), eq(ANGEMELDET))).thenThrow(konflikt);
       case "zustand" ->
-          when(zustand.setze(ID, Rechnungszustand.BEZAHLT, STAND, ANGEMELDET)).thenThrow(konflikt);
+          when(zustand.setze(ID, Rechnungszustand.BEZAHLT, null, STAND, ANGEMELDET))
+              .thenThrow(konflikt);
       case "ablegen" ->
           when(dokument.lege(eq(ID), any(), eq(STAND), eq(ANGEMELDET))).thenThrow(konflikt);
       case "entfernen" -> when(dokument.entferne(ID, STAND, ANGEMELDET)).thenThrow(konflikt);
@@ -645,7 +688,8 @@ class NachgetrageneRechnungControllerTest {
   private void bekamStandUndKonto(final String weg) {
     switch (weg) {
       case "aendern" -> verify(aendern).aendere(eq(ID), any(), eq(STAND), eq(ANGEMELDET));
-      case "zustand" -> verify(zustand).setze(ID, Rechnungszustand.BEZAHLT, STAND, ANGEMELDET);
+      case "zustand" ->
+          verify(zustand).setze(ID, Rechnungszustand.BEZAHLT, null, STAND, ANGEMELDET);
       case "ablegen" -> verify(dokument).lege(eq(ID), any(), eq(STAND), eq(ANGEMELDET));
       case "entfernen" -> verify(dokument).entferne(ID, STAND, ANGEMELDET);
       case "loeschen" -> verify(loeschen).loesche(ID, STAND, ANGEMELDET);

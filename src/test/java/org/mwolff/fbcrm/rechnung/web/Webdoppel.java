@@ -187,7 +187,8 @@ final class Webdoppel {
 
   /** Dieselbe Rechnung, bezahlt — weiterhin gestellt, nur mit anderem Ausgang (Issue #253). */
   static Rechnung bezahlt(final String nummer, final String menge) {
-    return gestelltMitKopien(nummer, menge).mitZustand(Rechnungszustand.BEZAHLT, null, ANGELEGT);
+    return gestelltMitKopien(nummer, menge)
+        .mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 10, 12), ANGELEGT);
   }
 
   /** Dieselbe gestellte Rechnung, festgeschrieben mit den Kopien von Empfaenger und Absender. */

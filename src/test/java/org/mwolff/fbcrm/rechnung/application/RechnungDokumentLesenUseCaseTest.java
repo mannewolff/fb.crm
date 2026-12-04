@@ -85,7 +85,10 @@ class RechnungDokumentLesenUseCaseTest {
         .thenReturn(
             Optional.of(
                 gestellteRechnung()
-                    .mitZustand(Rechnungszustand.BEZAHLT, null, Rechnungsdoppel.ANGELEGT)));
+                    .mitZustand(
+                        Rechnungszustand.BEZAHLT,
+                        LocalDate.of(2026, 10, 12),
+                        Rechnungsdoppel.ANGELEGT)));
     when(dokumente.lies(SCHLUESSEL)).thenReturn(INHALT.clone());
 
     // When

@@ -29,6 +29,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -79,6 +80,7 @@ import org.mwolff.fbcrm.rechnung.application.Rechnungslistenzeile;
 import org.mwolff.fbcrm.rechnung.application.Rechnungsverweis;
 import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
 import org.mwolff.fbcrm.rechnung.application.Stornoangaben;
+import org.mwolff.fbcrm.rechnung.application.ZahlungsdatumAusserhalb;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
 import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
@@ -893,11 +895,61 @@ class RechnungControllerTest {
             put(PFAD + "/zustand")
                 .header(HttpHeaders.IF_MATCH, VORGELEGT)
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"zustand\":\"BEZAHLT\"}"))
+                .content("{\"zustand\":\"BEZAHLT\",\"bezahltAm\":\"2026-10-12\"}"))
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.zustand").value("BEZAHLT"))
         .andExpect(jsonPath("$.nummer").value("0001-2026"));
-    verify(zustand).setze(Webdoppel.RECHNUNG, Rechnungszustand.BEZAHLT, STAND, ANGEMELDET);
+    verify(zustand)
+        .setze(
+            Webdoppel.RECHNUNG,
+            Rechnungszustand.BEZAHLT,
+            LocalDate.of(2026, 10, 12),
+            STAND,
+            ANGEMELDET);
+  }
+
+  @Test
+  void zustand_withoutAPaymentDate_thenTheUseCaseSeesNoneAndNoBeanValidationStepsIn()
+      throws Exception {
+    // Given — Plan #587, E5: das Datum prueft der Anwendungsfall nach der Version, nicht der Rumpf.
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(Webdoppel.ansicht(Webdoppel.gestelltMitKopien("0001-2026", "80.00"), "0"));
+
+    // When / Then
+    mockMvc
+        .perform(
+            put(PFAD + "/zustand")
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"zustand\":\"ABGESCHRIEBEN\"}"))
+        .andExpect(status().isOk());
+    verify(zustand)
+        .setze(Webdoppel.RECHNUNG, Rechnungszustand.ABGESCHRIEBEN, null, STAND, ANGEMELDET);
+  }
+
+  @Test
+  void zustand_withAnImpossiblePaymentDate_thenUnprocessableAtBezahltAm() throws Exception {
+    // Given — #507, Kriterium 12: die Rueckfrage sagt am Feld, warum.
+    when(zustand.setze(
+            Webdoppel.RECHNUNG,
+            Rechnungszustand.BEZAHLT,
+            LocalDate.of(2099, 1, 1),
+            STAND,
+            ANGEMELDET))
+        .thenThrow(new ZahlungsdatumAusserhalb(ZahlungsdatumAusserhalb.MELDUNG_ZUKUNFT));
+
+    // When / Then
+    mockMvc
+        .perform(
+            put(PFAD + "/zustand")
+                .header(HttpHeaders.IF_MATCH, VORGELEGT)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"zustand\":\"BEZAHLT\",\"bezahltAm\":\"2099-01-01\"}"))
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.detail").value(ZahlungsdatumAusserhalb.MELDUNG_ZUKUNFT))
+        .andExpect(
+            jsonPath("$.fieldErrors.bezahltAm[0]").value(ZahlungsdatumAusserhalb.MELDUNG_ZUKUNFT));
+    verifyNoInteractions(lesen);
   }
 
   @Test
@@ -934,7 +986,7 @@ class RechnungControllerTest {
   @Test
   void zustand_atAnEntwurf_thenConflict() throws Exception {
     // Given — von ENTWURF aus fuehrt kein Weg; das entscheidet die Domaene.
-    when(zustand.setze(Webdoppel.RECHNUNG, Rechnungszustand.BEZAHLT, STAND, ANGEMELDET))
+    when(zustand.setze(Webdoppel.RECHNUNG, Rechnungszustand.BEZAHLT, null, STAND, ANGEMELDET))
         .thenThrow(new RechnungszustandPasstNicht());
 
     // When / Then
@@ -952,7 +1004,7 @@ class RechnungControllerTest {
   @Test
   void zustand_towardsEntwurf_thenConflict() throws Exception {
     // Given — die Festschreibung wird nicht zurueckgenommen; kein Formfehler, ein Zustandsfehler.
-    when(zustand.setze(Webdoppel.RECHNUNG, Rechnungszustand.ENTWURF, STAND, ANGEMELDET))
+    when(zustand.setze(Webdoppel.RECHNUNG, Rechnungszustand.ENTWURF, null, STAND, ANGEMELDET))
         .thenThrow(new RechnungszustandPasstNicht());
 
     // When / Then
@@ -969,7 +1021,7 @@ class RechnungControllerTest {
   @Test
   void zustand_withAnUnknownRechnung_thenNotFound() throws Exception {
     // Given
-    when(zustand.setze(Webdoppel.RECHNUNG, Rechnungszustand.ABGESCHRIEBEN, STAND, ANGEMELDET))
+    when(zustand.setze(Webdoppel.RECHNUNG, Rechnungszustand.ABGESCHRIEBEN, null, STAND, ANGEMELDET))
         .thenThrow(new RechnungNichtGefunden());
 
     // When / Then
@@ -1116,7 +1168,7 @@ class RechnungControllerTest {
       case "stellen" ->
           when(stellen.stelle(Webdoppel.RECHNUNG, STAND, ANGEMELDET)).thenThrow(konflikt);
       case "zustand" ->
-          when(zustand.setze(Webdoppel.RECHNUNG, Rechnungszustand.BEZAHLT, STAND, ANGEMELDET))
+          when(zustand.setze(Webdoppel.RECHNUNG, Rechnungszustand.BEZAHLT, null, STAND, ANGEMELDET))
               .thenThrow(konflikt);
       case "loeschen" ->
           doThrow(konflikt).when(loeschen).loesche(Webdoppel.RECHNUNG, STAND, ANGEMELDET);
@@ -1137,7 +1189,8 @@ class RechnungControllerTest {
       }
       case "stellen" -> verify(stellen).stelle(Webdoppel.RECHNUNG, STAND, ANGEMELDET);
       case "zustand" ->
-          verify(zustand).setze(Webdoppel.RECHNUNG, Rechnungszustand.BEZAHLT, STAND, ANGEMELDET);
+          verify(zustand)
+              .setze(Webdoppel.RECHNUNG, Rechnungszustand.BEZAHLT, null, STAND, ANGEMELDET);
       case "stornieren" ->
           verify(storno).storniere(Webdoppel.RECHNUNG, "falscher Empfänger", STAND, ANGEMELDET);
       default -> throw new IllegalArgumentException(weg);

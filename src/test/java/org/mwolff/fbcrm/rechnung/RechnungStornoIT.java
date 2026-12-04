@@ -313,7 +313,7 @@ class RechnungStornoIT extends AbstractIntegrationTest {
                     "/api/rechnungen/" + geoeffnet.id() + "/zustand",
                     HttpMethod.PUT,
                     new HttpEntity<>(
-                        Map.of("zustand", "BEZAHLT"),
+                        Map.of("zustand", "BEZAHLT", "bezahltAm", heute.toString()),
                         Stand.aktuell(anna, jdbc, "rechnung", geoeffnet.id())),
                     String.class)
                 .getStatusCode())

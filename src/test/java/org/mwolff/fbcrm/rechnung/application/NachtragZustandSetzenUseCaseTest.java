@@ -20,6 +20,8 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.NullSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Captor;
 import org.mockito.Mock;
@@ -43,6 +45,12 @@ class NachtragZustandSetzenUseCaseTest {
   private static final long ID = 21L;
   private static final Instant ANGELEGT = Instant.parse("2026-03-02T08:00:00Z");
   private static final Instant JETZT = Instant.parse("2026-10-20T07:30:00Z");
+
+  /** Heute nach deutscher Zeit, gemessen an {@link #JETZT}. */
+  private static final LocalDate HEUTE = LocalDate.of(2026, 10, 20);
+
+  /** Das Rechnungsdatum der gespeicherten Rechnung. */
+  private static final LocalDate RECHNUNGSDATUM = LocalDate.of(2026, 3, 1);
 
   /** Der Stand der gespeicherten Rechnung, den ein aktueller Aufruf vorlegt. */
   private static final long STAND = 3L;
@@ -73,7 +81,7 @@ class NachtragZustandSetzenUseCaseTest {
                     ID,
                     4L,
                     "RE-1",
-                    LocalDate.of(2026, 3, 1),
+                    RECHNUNGSDATUM,
                     new BigDecimal("1000.00"),
                     new BigDecimal("1190.00"),
                     zustand,
@@ -82,6 +90,11 @@ class NachtragZustandSetzenUseCaseTest {
                     ANGELEGT,
                     STAND,
                     URHEBER)));
+  }
+
+  /** Das Zahlungsdatum, das zum Ziel gehoert: heute bei BEZAHLT, sonst keines. */
+  private static LocalDate datumZu(final Rechnungszustand ziel) {
+    return ziel == Rechnungszustand.BEZAHLT ? HEUTE : null;
   }
 
   @ParameterizedTest
@@ -97,7 +110,7 @@ class NachtragZustandSetzenUseCaseTest {
     rechnungSteht(von);
 
     // When
-    final NachgetrageneRechnung umgestellt = useCase.setze(ID, nach, STAND, KONTO);
+    final NachgetrageneRechnung umgestellt = useCase.setze(ID, nach, datumZu(nach), STAND, KONTO);
 
     // Then
     verify(nachgetragene).save(gespeicherte.capture());
@@ -109,7 +122,8 @@ class NachtragZustandSetzenUseCaseTest {
             r -> assertThat(r.createdAt()).isEqualTo(ANGELEGT),
             r -> assertThat(r.updatedAt()).isEqualTo(JETZT),
             r -> assertThat(r.version()).isEqualTo(STAND),
-            r -> assertThat(r.geaendertVon()).isEqualTo(KONTO));
+            r -> assertThat(r.geaendertVon()).isEqualTo(KONTO),
+            r -> assertThat(r.bezahltAm()).isEqualTo(datumZu(nach)));
     assertThat(umgestellt).isEqualTo(gespeicherte.getValue());
   }
 
@@ -120,7 +134,7 @@ class NachtragZustandSetzenUseCaseTest {
     rechnungSteht(Rechnungszustand.BEZAHLT);
 
     // When / Then
-    assertThatThrownBy(() -> useCase.setze(ID, Rechnungszustand.BEZAHLT, STAND - 1, KONTO))
+    assertThatThrownBy(() -> useCase.setze(ID, Rechnungszustand.BEZAHLT, HEUTE, STAND - 1, KONTO))
         .isInstanceOfSatisfying(
             NachtragGeaendert.class,
             konflikt -> {
@@ -139,7 +153,7 @@ class NachtragZustandSetzenUseCaseTest {
     rechnungSteht(von);
 
     // When / Then
-    assertThatThrownBy(() -> useCase.setze(ID, nach, STAND, KONTO))
+    assertThatThrownBy(() -> useCase.setze(ID, nach, datumZu(nach), STAND, KONTO))
         .isInstanceOf(RechnungszustandPasstNicht.class);
     verify(nachgetragene, never()).save(any());
   }
@@ -153,7 +167,7 @@ class NachtragZustandSetzenUseCaseTest {
     rechnungSteht(zustand);
 
     // When / Then
-    assertThatThrownBy(() -> useCase.setze(ID, zustand, STAND, KONTO))
+    assertThatThrownBy(() -> useCase.setze(ID, zustand, datumZu(zustand), STAND, KONTO))
         .isInstanceOf(RechnungszustandPasstNicht.class);
     verify(nachgetragene, never()).save(any());
   }
@@ -164,7 +178,7 @@ class NachtragZustandSetzenUseCaseTest {
     rechnungSteht(Rechnungszustand.GESTELLT);
 
     // When / Then
-    assertThatThrownBy(() -> useCase.setze(ID, Rechnungszustand.ENTWURF, STAND, KONTO))
+    assertThatThrownBy(() -> useCase.setze(ID, Rechnungszustand.ENTWURF, null, STAND, KONTO))
         .isInstanceOf(RechnungszustandPasstNicht.class);
     verify(nachgetragene, never()).save(any());
   }
@@ -175,7 +189,7 @@ class NachtragZustandSetzenUseCaseTest {
     when(nachgetragene.findById(ID)).thenReturn(Optional.empty());
 
     // When / Then
-    assertThatThrownBy(() -> useCase.setze(ID, Rechnungszustand.BEZAHLT, STAND, KONTO))
+    assertThatThrownBy(() -> useCase.setze(ID, Rechnungszustand.BEZAHLT, HEUTE, STAND, KONTO))
         .isInstanceOf(NachtragNichtGefunden.class);
     verify(nachgetragene, never()).save(any());
   }
@@ -203,7 +217,7 @@ class NachtragZustandSetzenUseCaseTest {
                     .geloescht(URHEBER, geloescht)));
 
     // When / Then
-    assertThatThrownBy(() -> useCase.setze(ID, Rechnungszustand.BEZAHLT, STAND, KONTO))
+    assertThatThrownBy(() -> useCase.setze(ID, Rechnungszustand.BEZAHLT, HEUTE, STAND, KONTO))
         .isInstanceOfSatisfying(
             NachtragGeloescht.class,
             konflikt -> {
@@ -213,5 +227,71 @@ class NachtragZustandSetzenUseCaseTest {
               assertThat(konflikt.zeitpunkt()).contains(geloescht);
             });
     verify(nachgetragene, never()).save(any());
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"2026-10-21", "2026-02-28"})
+  void setze_onAnOutdatedStandWithAMissingOrImpossibleDate_thenTheConflictAndNot422(
+      final LocalDate bezahltAm) {
+    // Given — #507, Kriterium 18; Plan #587, E5: erst die Version, nie zuerst das Datum.
+    rechnungSteht(Rechnungszustand.GESTELLT);
+
+    // When / Then
+    assertThatThrownBy(
+            () -> useCase.setze(ID, Rechnungszustand.BEZAHLT, bezahltAm, STAND - 1, KONTO))
+        .isInstanceOf(NachtragGeaendert.class);
+    verify(nachgetragene, never()).save(any());
+  }
+
+  @Test
+  void setze_aForbiddenTransitionWithAnImpossibleDate_thenTheTransitionAndNot422() {
+    // Given — Plan #587, E5: bezahlt nach bezahlt ist keine Kante; das zaehlt vor dem Datum.
+    rechnungSteht(Rechnungszustand.BEZAHLT);
+
+    // When / Then
+    assertThatThrownBy(
+            () -> useCase.setze(ID, Rechnungszustand.BEZAHLT, HEUTE.plusDays(1), STAND, KONTO))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+    verify(nachgetragene, never()).save(any());
+  }
+
+  @ParameterizedTest
+  @NullSource
+  @ValueSource(strings = {"2026-10-21", "2026-02-28"})
+  void setze_toBezahltWithAMissingOrImpossibleDate_thenZahlungsdatumAusserhalbAndNothingWritten(
+      final LocalDate bezahltAm) {
+    // Given — Kriterien 11 und 12 gelten auch fuer die nachgetragene Rechnung.
+    rechnungSteht(Rechnungszustand.GESTELLT);
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.setze(ID, Rechnungszustand.BEZAHLT, bezahltAm, STAND, KONTO))
+        .isInstanceOf(ZahlungsdatumAusserhalb.class);
+    verify(nachgetragene, never()).save(any());
+  }
+
+  @Test
+  void setze_backToGestelltWithADate_thenZahlungsdatumAusserhalbAndNothingWritten() {
+    // Given — E4: bei jedem anderen Ziel muss das Datum fehlen.
+    rechnungSteht(Rechnungszustand.BEZAHLT);
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.setze(ID, Rechnungszustand.GESTELLT, HEUTE, STAND, KONTO))
+        .isInstanceOf(ZahlungsdatumAusserhalb.class)
+        .hasMessage(ZahlungsdatumAusserhalb.MELDUNG_NUR_BEI_BEZAHLT);
+    verify(nachgetragene, never()).save(any());
+  }
+
+  @Test
+  void setze_toBezahltOnTheRechnungsdatum_thenTheDateIsWritten() {
+    // Given — der Rand „Rechnungsdatum".
+    rechnungSteht(Rechnungszustand.GESTELLT);
+
+    // When
+    final NachgetrageneRechnung bezahlt =
+        useCase.setze(ID, Rechnungszustand.BEZAHLT, RECHNUNGSDATUM, STAND, KONTO);
+
+    // Then
+    assertThat(bezahlt.bezahltAm()).isEqualTo(RECHNUNGSDATUM);
   }
 }

@@ -1,6 +1,8 @@
 package org.mwolff.fbcrm.rechnung.application;
 
 import java.time.Clock;
+import java.time.LocalDate;
+import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
@@ -11,11 +13,16 @@ import org.springframework.transaction.annotation.Transactional;
  * Der Ausgang einer gestellten Rechnung: bezahlt, abgeschrieben, oder zurueck auf gestellt (Issue
  * #253).
  *
- * <p>Wenige Zeilen Ablauf und keine fachliche Entscheidung: Gelesen, Stand verglichen, umgestellt,
- * geschrieben. <b>Welcher Uebergang zulaessig ist, entscheidet die Domaene</b> ({@link
- * Rechnung#mitZustand(Rechnungszustand, java.time.LocalDate, java.time.Instant)}) — hier stuende
- * die Regel ein zweites Mal, und ein Weg an ihr vorbei waere der Weg ueber einen anderen
- * Anwendungsfall.
+ * <p>Wenige Zeilen Ablauf und keine eigene Regel: Gelesen, Stand verglichen, Uebergang und
+ * Zahlungsdatum geprueft, umgestellt, geschrieben. <b>Welcher Uebergang zulaessig ist, sagt die
+ * eine Kantenregel</b> ({@link Rechnungszustand#ausgangswechselErlaubt}), die auch {@link
+ * Rechnung#mitZustand(Rechnungszustand, LocalDate, java.time.Instant)} fragt — hier wird sie nur
+ * frueher gefragt, nicht abgeschrieben.
+ *
+ * <p><b>Die Reihenfolge steht fest</b> (Plan #587, E5): Version, Uebergang (409), Zahlungsdatum
+ * ({@link ZahlungsdatumAusserhalb}, 422), erst danach der Wechsel. So entsteht bei veraltetem Stand
+ * nie eine Rueckfrage zum Datum (#507, Kriterium 18), und ein unmoeglicher Uebergang meldet sich
+ * als solcher, auch wenn das Datum ebenfalls nicht passt.
  *
  * <p><b>Zuerst der Stand</b> (#411, Kriterien 4 und 5; Plan #415, E1, E14). Auch „bezahlt" und
  * „abgeschrieben" sind Zustandswechsel und darum geschuetzt: Wer auf einem alten Stand umstellt,
@@ -43,6 +50,7 @@ public class RechnungZustandSetzenUseCase {
    *
    * @param rechnungId Kennung der Rechnung
    * @param ziel der neue Zustand
+   * @param bezahltAm das Zahlungsdatum — Pflicht bei {@code BEZAHLT}, sonst {@code null}
    * @param version der vorgelegte Stand aus {@code If-Match}
    * @param konto Kennung des handelnden Kontos
    * @throws RechnungNichtGefunden wenn es die Rechnung nicht gibt
@@ -50,12 +58,22 @@ public class RechnungZustandSetzenUseCase {
    * @throws RechnungGeaendert wenn die Rechnung inzwischen einen anderen Stand hat als den
    *     vorgelegten
    * @throws RechnungszustandPasstNicht wenn der Uebergang nicht zulaessig ist
+   * @throws ZahlungsdatumAusserhalb wenn das Zahlungsdatum fehlt, nicht zum Ziel passt oder
+   *     ausserhalb von Rechnungsdatum bis heute liegt
    */
   public Rechnung setze(
-      final long rechnungId, final Rechnungszustand ziel, final long version, final long konto) {
+      final long rechnungId,
+      final Rechnungszustand ziel,
+      final @Nullable LocalDate bezahltAm,
+      final long version,
+      final long konto) {
     final Rechnung rechnung =
         rechnungen.findById(rechnungId).orElseThrow(RechnungNichtGefunden::new);
     Rechnungsvergleich.pruefe(rechnung, version, konto);
-    return rechnungen.save(rechnung.mitZustand(ziel, null, clock.instant()).durch(konto));
+    if (!Rechnungszustand.ausgangswechselErlaubt(rechnung.zustand(), ziel)) {
+      throw new RechnungszustandPasstNicht();
+    }
+    ZahlungsdatumAusserhalb.pruefe(ziel, bezahltAm, rechnung.rechnungDatum(), clock);
+    return rechnungen.save(rechnung.mitZustand(ziel, bezahltAm, clock.instant()).durch(konto));
   }
 }

@@ -370,7 +370,8 @@ class RechnungStornierenUseCaseTest {
     // markiert, sie steht auf Stand 1.
     ursprungLiegt(
         Rechnungsdoppel.aufStand(
-            ursprung().mitZustand(Rechnungszustand.BEZAHLT, null, ANNAS_AENDERUNG),
+            ursprung()
+                .mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 10, 12), ANNAS_AENDERUNG),
             1L,
             ANNA,
             ANNAS_AENDERUNG));
@@ -420,7 +421,7 @@ class RechnungStornierenUseCaseTest {
               Rechnungsdoppel.EMPFAENGER_KOPIE,
               Rechnungsdoppel.ABSENDER_KOPIE,
               JETZT);
-      default -> ursprung().mitZustand(zustand, null, JETZT);
+      default -> ursprung().mitZustand(zustand, zahlungsdatumZu(zustand), JETZT);
     };
   }
 
@@ -1432,5 +1433,12 @@ class RechnungStornierenUseCaseTest {
 
     // Then
     assertThat(dieStornorechnung().absender().name()).isEqualTo("Manfred Wolff");
+  }
+
+  /**
+   * Das Zahlungsdatum, das ein Wechsel nach {@code ziel} braucht: eines bei BEZAHLT, sonst keines.
+   */
+  private static LocalDate zahlungsdatumZu(final Rechnungszustand ziel) {
+    return ziel == Rechnungszustand.BEZAHLT ? LocalDate.of(2026, 10, 12) : null;
   }
 }
