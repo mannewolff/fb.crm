@@ -1,4 +1,6 @@
-import { describe, expect, test } from 'vitest';
+import { createServer } from 'node:http';
+
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 
 import { kanbanClient } from './kanban-client.mjs';
 
@@ -287,5 +289,110 @@ describe('Host', () => {
     await client.karten();
 
     expect(aufrufe).toEqual([`${HOST}/api/kanban/items`]);
+  });
+});
+
+/**
+ * Ein HTTP-Server auf 127.0.0.1 mit freiem Port; `behandle` beantwortet jede Anfrage, jede
+ * Anfrage wird mit Methode, Pfad und Koepfen mitgeschrieben.
+ */
+async function server(behandle) {
+  const anfragen = [];
+  const s = createServer((req, res) => {
+    anfragen.push({ method: req.method, url: req.url, headers: req.headers });
+    req.resume();
+    req.on('end', () => behandle(req, res));
+  });
+  await new Promise((fertig) => s.listen(0, '127.0.0.1', fertig));
+  const { port } = s.address();
+  return {
+    url: `http://127.0.0.1:${port}`,
+    anfragen,
+    schliessen: () => new Promise((fertig) => s.close(fertig)),
+  };
+}
+
+describe('Weiterleitung an einen fremden Ursprung (Issue #619)', () => {
+  // Der Angriff mit echtem `fetch` und echtem Transport: Das Board (oder ein Proxy davor)
+  // antwortet mit einer Weiterleitung auf einen fremden Ursprung. Folgte der Client ihr,
+  // truege er `X-Kanban-Token` dorthin — der fremde Empfaenger haette die Board-Rechte.
+  let fremd;
+  let board;
+
+  beforeEach(async () => {
+    fremd = await server((_req, res) => {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.end('{}');
+    });
+    board = await server((req, res) => {
+      res.writeHead(Number(req.headers['x-test-status'] ?? 302), {
+        Location: `${fremd.url}${req.url}`,
+      });
+      res.end();
+    });
+  });
+
+  afterEach(async () => {
+    await board.schliessen();
+    await fremd.schliessen();
+  });
+
+  function echterClient() {
+    return kanbanClient({
+      fetch: globalThis.fetch,
+      env: { TBX_TOKEN: TOKEN },
+      konfig: { toolbox: { host: board.url } },
+    });
+  }
+
+  test('ein GET mit 302 auf einen fremden Ursprung: der fremde Empfaenger bekommt nichts', async () => {
+    const fehler = await echterClient()
+      .karten()
+      .catch((e) => e);
+
+    expect(board.anfragen).toHaveLength(1);
+    expect(board.anfragen[0].headers['x-kanban-token']).toBe(TOKEN);
+    expect(fremd.anfragen).toHaveLength(0);
+    expect(fehler).toBeInstanceOf(Error);
+    expect(fehler.message).toContain('GET /api/kanban/items');
+    expect(fehler.message).toMatch(/Weiterleitung/);
+    expect(fehler.message).not.toContain(TOKEN);
+    expect(fehler.message).not.toContain(fremd.url);
+  });
+
+  for (const status of [301, 303, 307, 308]) {
+    test(`ein POST mit ${status} auf einen fremden Ursprung: weder Token noch Text gehen dorthin`, async () => {
+      const client = kanbanClient({
+        fetch: (url, init) =>
+          globalThis.fetch(url, { ...init, headers: { ...init.headers, 'X-Test-Status': String(status) } }),
+        env: { TBX_TOKEN: TOKEN },
+        konfig: { toolbox: { host: board.url } },
+      });
+
+      const fehler = await client.kommentieren(7, 'vertraulich').catch((e) => e);
+
+      expect(board.anfragen).toHaveLength(1);
+      expect(fremd.anfragen).toHaveLength(0);
+      expect(fehler).toBeInstanceOf(Error);
+      expect(fehler.message).toContain(`Weiterleitung mit Status ${status} abgelehnt`);
+      expect(fehler.message).not.toContain(TOKEN);
+    });
+  }
+
+  test('jeder Aufruf verbietet das Folgen einer Weiterleitung', async () => {
+    const { client, aufrufe } = aufbau(antwort(200, {}), antwort(201, {}));
+
+    await client.karten();
+    await client.anlegen('T', 'B', 'k');
+
+    for (const aufruf of aufrufe) {
+      expect(aufruf.redirect).toBe('manual');
+    }
+  });
+
+  test('ein 3xx ohne Ziel wirft ebenso, statt als leere Antwort durchzugehen', async () => {
+    const { client } = aufbau(antwort(304, undefined));
+
+    await expect(client.karten()).rejects.toThrow(/Weiterleitung mit Status 304 abgelehnt/);
   });
 });

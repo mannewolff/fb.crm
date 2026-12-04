@@ -14,6 +14,7 @@
  * Sicherheit (E15): Das Token kommt allein aus `TBX_TOKEN`, der Host aus `toolbox.host` der
  * versionierten `.claude/workflow.config.json`. Keine Fehlermeldung enthaelt das Token oder
  * einen rohen Antworttext — das Repository ist oeffentlich, und CI-Protokolle sind lesbar.
+ * Einer Weiterleitung folgt der Client nie (Issue #619): Das Token geht nur an `toolbox.host`.
  *
  * `fetch` und die Warte-Funktion werden eingesetzt, damit die Tests ohne Netz und ohne echtes
  * Warten laufen. Laeuft mit nichts als Node.
@@ -67,6 +68,9 @@ export function kanbanClient({ fetch, env, konfig, warte = standardWarte }) {
     const init = {
       method: methode,
       headers: { ...koepfe, 'X-Kanban-Token': token },
+      // Keiner Weiterleitung folgen (Issue #619): `fetch` truege `X-Kanban-Token` sonst an das
+      // Ziel der Weiterleitung, auch an einen fremden Ursprung. Die Board-API leitet nicht weiter.
+      redirect: 'manual',
     };
     if (inhalt !== undefined) {
       init.headers['Content-Type'] = 'application/json';
@@ -80,6 +84,10 @@ export function kanbanClient({ fetch, env, konfig, warte = standardWarte }) {
         await warte(ms);
         antwort = await senden(methode, pfad, init);
       }
+    }
+    if (antwort.status >= 300 && antwort.status < 400) {
+      // Das Ziel steht nicht in der Meldung: Es stammt aus der Antwort, nicht von uns.
+      throw boardFehler(methode, pfad, `Weiterleitung mit Status ${antwort.status} abgelehnt`);
     }
     if (!antwort.ok) {
       throw boardFehler(methode, pfad, `Status ${antwort.status}`);
