@@ -1,3 +1,5 @@
+import { parseAnlage } from './anlagen';
+import type { Anlage } from './anlagen';
 import { apiJson } from './client';
 import {
   FORMFEHLER,
@@ -485,5 +487,40 @@ export function angebotStornoZuruecknehmen(id: number, version: number): Promise
     `/api/angebote/${String(id)}/storno`,
     { methode: 'DELETE', version },
     parseAngebot,
+  );
+}
+
+/** Was das Erzeugen eines Angebotsdokuments zurueckgibt — das Gegenstueck zu `AngebotsdokumentResponse`. */
+export interface Angebotsdokument {
+  /** Die neu abgelegte Anlage, wie die Karte „Anlagen" sie fuehrt. */
+  readonly anlage: Anlage;
+  /** Die Nummer des Angebots, wie sie vergeben ist. */
+  readonly angebotsnummer: string;
+}
+
+function parseAngebotsdokument(wert: unknown): Angebotsdokument {
+  const antwort = objekt(wert);
+  return {
+    anlage: parseAnlage(antwort.anlage),
+    angebotsnummer: text(antwort.angebotsnummer),
+  };
+}
+
+/**
+ * Erzeugt das Angebotsdokument und legt es als Anlage am Angebot ab (#504, Kriterien 1 und 5; Plan
+ * #578, E14).
+ *
+ * `POST`, weil jeder Aufruf eine weitere Anlage anlegt. Die Antwort traegt die Anlage und die
+ * Angebotsnummer, aber keinen neuen Stand: Das Erzeugen aendert die Version des Angebots nicht, und
+ * der Aufrufer behaelt seine.
+ *
+ * @param version der Stand, auf dem das Dokument beruht; hat inzwischen jemand anderes geaendert,
+ *   weist der Server mit einem Bearbeitungskonflikt ab und vergibt keine Nummer
+ */
+export function angebotsdokumentErzeugen(id: number, version: number): Promise<Angebotsdokument> {
+  return apiJson(
+    `/api/angebote/${String(id)}/dokument`,
+    { methode: 'POST', version },
+    parseAngebotsdokument,
   );
 }

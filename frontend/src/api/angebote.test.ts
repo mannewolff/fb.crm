@@ -10,6 +10,7 @@ import {
   angebotStatusZurueck,
   angeboteDerFirma,
   angeboteUebersicht,
+  angebotsdokumentErzeugen,
   parseAngebot,
   parseAngeboteUebersicht,
   parseFirmaAngebote,
@@ -664,5 +665,36 @@ describe('die Wege', () => {
         headers: expect.objectContaining({ 'If-Match': '"4"' }) as unknown,
       }),
     );
+  });
+
+  it('erzeugt das Angebotsdokument auf dem vorgelegten Stand und nimmt Anlage und Nummer (Plan #578, E14)', async () => {
+    const anlage = {
+      id: 12,
+      dateiName: 'Angebot-AN-2026-0007.pdf',
+      groesse: 4096,
+      vorschauArt: 'PDF',
+      createdAt: '2026-11-12T10:00:00Z',
+    };
+    const fetchMock = fetchNachPfad({
+      'POST /api/angebote/9/dokument': json(201, { anlage, angebotsnummer: 'AN-2026-0007' }),
+    });
+
+    expect(await angebotsdokumentErzeugen(9, 4)).toEqual({
+      anlage,
+      angebotsnummer: 'AN-2026-0007',
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/angebote/9/dokument',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ 'If-Match': '"4"' }) as unknown,
+      }),
+    );
+  });
+
+  it('weist eine Antwort ohne Angebotsnummer als Formfehler ab', async () => {
+    fetchNachPfad({ 'POST /api/angebote/9/dokument': json(201, { anlage: null }) });
+
+    await expect(angebotsdokumentErzeugen(9, 4)).rejects.toBeInstanceOf(TypeError);
   });
 });

@@ -72,9 +72,9 @@ das zweite Speichern ab, sagt, wer wann geändert hat, und niemand verliert sein
 Abschnitt zeigt, was dann geschieht und wie man weitermacht. Bisher gilt das an diesen Stellen:
 
 - Bei Angeboten gilt es beim Speichern in der Maske „Angebot bearbeiten" und in der Ansicht eines
-  Angebots bei „Status weiter", „Status zurück", „Abschließen", „Wieder öffnen", „Stornieren" und
-  „Storno zurücknehmen", dazu beim Bearbeiten und Löschen eines Kommentars, beim Löschen einer
-  Anlage und beim Ändern und Erledigen der Wiedervorlage.
+  Angebots bei „Status weiter", „Status zurück", „Abschließen", „Wieder öffnen", „Stornieren",
+  „Storno zurücknehmen" und „Angebotsdokument erzeugen", dazu beim Bearbeiten und Löschen eines
+  Kommentars, beim Löschen einer Anlage und beim Ändern und Erledigen der Wiedervorlage.
 - An einer Rechnung gilt es beim Speichern und Löschen des Entwurfs, bei „Rechnung stellen" und bei
   „Als bezahlt markieren", „Abschreiben" und „Zurück auf gestellt".
 - An einer nachgetragenen Rechnung gilt es in jedem Zustand beim Speichern in der Maske
@@ -121,6 +121,12 @@ den man gesehen hat. „Neu laden" holt den aktuellen Stand samt Status; danach 
 erneut, wenn der Wechsel auf dem neuen Stand noch passt. Einen Grund für das Storno trägt man dabei
 im Dialog neu ein.
 
+Auch „Angebotsdokument erzeugen" prüft den Stand: Hat ein anderer das Angebot seit dem Öffnen
+geändert, oder man selbst in einem anderen Fenster, entsteht kein Dokument, und fb.crm vergibt keine
+Angebotsnummer. Nach „Neu laden" erzeugt man das Dokument aus dem aktuellen Stand. Umgekehrt weist
+das Erzeugen das Speichern eines anderen nicht ab, der das Angebot gerade in der Maske offen hat:
+Die Angebotsnummer zählt nicht zu dem Stand, den fb.crm dabei prüft.
+
 In der Karte „Wiedervorlage" steht die Meldung oben in der Karte, wenn ein anderer die
 Wiedervorlage seit dem Öffnen geändert oder erledigt hat, oder man selbst in einem anderen Fenster.
 Sie nennt, wer es wann war; bei einer erledigten Wiedervorlage lautet sie etwa „Anna hat diesen
@@ -148,7 +154,9 @@ In der Karte „Anlagen" steht die Meldung über der Liste, wenn man eine Anlage
 inzwischen gelöscht ist — von einem anderen oder von einem selbst in einem anderen Fenster. Sie
 nennt, wer die Anlage wann gelöscht hat, und „Zur Übersicht" führt zur Liste der Angebote. Eine
 Anlage ändert sich nie; darum gibt es bei ihr nichts neu zu laden. Eine neue Anlage lädt man immer
-ohne Rückfrage hoch.
+ohne Rückfrage hoch. Die Ausnahme ist „Angebotsdokument erzeugen": Das Dokument entsteht aus dem
+Angebot, darum prüft fb.crm dabei den Stand des Angebots; die Meldung steht dann über der Karte mit
+dem Titel und nicht in der Karte „Anlagen".
 
 ### Rechnung
 
@@ -585,6 +593,51 @@ Nach dem Storno einer Rechnung sind ihre Mengen am Angebot wieder offen. Stand d
 es auf „Abgerechnet" kam; ist weiter nichts offen, bleibt es auf „Abgerechnet". Ein storniertes
 Angebot behält seinen Status.
 
+### Das Angebotsdokument
+
+Zu einem Angebot an den Kunden lässt sich ein Angebotsdokument als PDF erzeugen. Es ist freiwillig:
+Ein Angebot ohne Dokument bleibt, wie es ist, und hat keine Angebotsnummer.
+
+1. In der Ansicht des Angebots „Angebotsdokument erzeugen" wählen. Die Taste steht oben bei
+   „Bearbeiten".
+2. Das PDF liegt danach in der Karte „Anlagen", mit Dateiname und Zeitpunkt, und lässt sich dort
+   ansehen und herunterladen wie jede Anlage.
+
+Das Dokument gibt das Angebot so wieder, wie es zuletzt gespeichert wurde: den Absender aus den
+eigenen Angaben, die Firma mit ihrer Anschrift als Empfänger und den Ansprechpartner, wenn einer
+gewählt ist, die Angebotsnummer, das Angebotsdatum, „Gültig bis", wenn ein Tag eingetragen ist, den
+Titel, die Beschreibung, jede Position mit Menge, Einheit, Einzelpreis und Betrag und darunter
+Nettosumme, Steuer und Bruttosumme. Der Steuersatz ist der aus den Rechnungseinstellungen.
+Leistungsjahr und Monat der Positionen stehen nicht darin. Das Dokument entsteht auf dem
+hinterlegten Briefpapier, sonst in der Gestaltung von fb.crm; für Absenderzeile sowie Steuer- und
+Bankzeile gelten dieselben Einstellungen wie beim Rechnungsdokument.
+
+Beim ersten Erzeugen bekommt das Angebot seine Angebotsnummer, die nächste aus dem Nummernkreis der
+Angebote (siehe „Rechnungseinstellungen", Bereich „Angebot"). Die Ansicht zeigt sie von da an bei
+den Angaben. Das Angebot behält die Nummer: Jedes weitere Dokument trägt dieselbe Nummer und liegt
+als weitere Anlage neben den früheren; keine frühere wird ersetzt. Der Dateiname entsteht aus der
+Nummer, etwa `Angebot-AN-2026-0007.pdf`; mehrere Dokumente desselben Angebots tragen denselben Namen
+und unterscheiden sich im Zeitpunkt. Wer eine solche Anlage löscht, ändert die Nummer nicht.
+
+Das Erzeugen ändert den Status nicht, und das Angebot bleibt danach änderbar wie zuvor; ein früher
+erzeugtes Dokument ändert sich dadurch nicht. Erzeugen lässt sich in jedem Status. An einem
+stornierten Angebot und an einem internen Projekt fehlt die Taste; früher erzeugte Dokumente
+bleiben dort als Anlagen erhalten, und die Nummer bleibt sichtbar.
+
+Wann kein Dokument entsteht:
+
+- Hat das Angebot keine Position, ist die Taste gesperrt, und daneben steht „Das Angebot braucht
+  mindestens eine Position."
+- Sitzt die Firma nicht in Deutschland oder beträgt der Steuersatz der Rechnungseinstellungen 0 %,
+  bleibt die Taste, aber fb.crm erzeugt nichts und nennt den Grund. Diese Meldung kommt vor der
+  Liste fehlender Angaben.
+- Fehlen bei den eigenen Angaben Name oder Anschrift oder bei der Firma Name, Straße und Hausnummer,
+  Postleitzahl oder Ort, nennt fb.crm jede fehlende Angabe in einer Liste unter „Für das
+  Angebotsdokument fehlen noch Angaben:", mit Verweisen zu „Eigene Angaben" und zur Firma. Fehlende
+  Steuer- oder Bankangaben verhindern das Dokument nicht; die Zeile zeigt dann nur das Vorhandene.
+
+In jedem dieser Fälle vergibt fb.crm keine Angebotsnummer und legt keine Anlage ab.
+
 ### Kommentare
 
 In der Karte „Kommentare" den Text in das Feld „Neuer Kommentar" schreiben und
@@ -999,13 +1052,15 @@ Person meldet sich danach wieder mit ihrer Adresse an.
 - Employee darf alles Fachliche: Kunden, Angebote und Rechnungen anlegen und ändern, Rechnungen
   stellen und die Arbeitszeit bedienen. „Mitarbeitende", „Eigene Angaben" und „Administration"
   stehen einem Employee nicht offen.
+- C-Level und Employee erzeugen Angebotsdokumente.
 - ReadOnly liest alles, auch die eigenen Angaben, die Rechnungseinstellungen und die Einstellungen
   der Angebote, und ändert nichts.
   „Mitarbeitende" steht ReadOnly nicht offen. Bei Firmen, Angeboten, Rechnungen und in der
   Arbeitszeit fehlen ReadOnly die Tasten zum Anlegen, Ändern, Stellen, Stornieren, Hochladen,
   Kommentieren, Schreiben im Verlauf, Setzen, Ändern und Erledigen der Wiedervorlage und „Zeit
   erfassen"; ReadOnly sieht die Wiedervorlage aber. Anlagen und Rechnungen lassen sich weiter
-  ansehen und herunterladen. ReadOnly storniert keine Rechnung, sieht aber stornierte Rechnungen,
+  ansehen und herunterladen. Auch „Angebotsdokument erzeugen" fehlt ReadOnly; vorhandene
+  Angebotsdokumente lädt ReadOnly in der Karte „Anlagen" herunter. ReadOnly storniert keine Rechnung, sieht aber stornierte Rechnungen,
   Stornorechnungen und den Grund.
 
 ### Der letzte C-Level

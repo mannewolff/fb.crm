@@ -15,6 +15,7 @@ import {
   IconBan,
   IconCircleCheck,
   IconFilePlus,
+  IconFileText,
   IconPencil,
 } from '@tabler/icons-react';
 import { useEffect, useId, useState } from 'react';
@@ -27,8 +28,10 @@ import {
   angebotStatusZurueck,
   angebotStornieren,
   angebotStornoZuruecknehmen,
+  angebotsdokumentErzeugen,
 } from '../api/angebote';
 import type { Angebot, AngebotPosition } from '../api/angebote';
+import type { FieldErrors } from '../api/client';
 import { useRechte } from '../auth/rechte';
 import { angebotAbrechnung, rechnungAnlegen } from '../api/rechnungen';
 import type {
@@ -47,6 +50,7 @@ import type { PfadVerweis } from '../components/KopfPfad';
 import Konfliktmeldung from '../components/Konfliktmeldung';
 import KupferTaste from '../components/KupferTaste';
 import Monatswahl, { monatOderKeiner, monatswahlWert } from '../components/Monatswahl';
+import Pflichtangaben from '../components/Pflichtangaben';
 import { EINHEIT_WORT, MODUS_WORT } from '../components/Positionsmaske';
 import RechnungszustandChip from '../components/RechnungszustandChip';
 import StornogrundFeld from '../components/StornogrundFeld';
@@ -55,7 +59,12 @@ import Tafel, { type TafelSpalte } from '../components/Tafel';
 import Ueberschreitungshinweis from '../components/Ueberschreitungshinweis';
 import WeicheTaste from '../components/WeicheTaste';
 import Wiedervorlage from '../components/Wiedervorlage';
-import { istBearbeitungskonflikt, nichtGefunden, serverMeldung } from '../lib/apifehler';
+import {
+  feldMeldungen,
+  istBearbeitungskonflikt,
+  nichtGefunden,
+  serverMeldung,
+} from '../lib/apifehler';
 import { monatsname, stundenWort } from '../lib/arbeitszeit';
 import { dezimal, euro } from '../lib/geld';
 import { kennungAus } from '../lib/kennung';
@@ -140,6 +149,15 @@ import { ABSTAND_BUEHNE, RADIUS_RUND, TASTE_INNENABSTAND, ZAHLEN_KLASSE } from '
  * {@link Konfliktmeldung} ueber der Karte — mit Namen und Zeitpunkt der fremden Aenderung. „Neu
  * laden" holt den Stand des Servers; den Wechsel loest man danach auf dem neuen Stand erneut aus.
  *
+ * <b>Das Angebotsdokument</b> (Issue #586; #504, Kriterien 1, 5, 13 bis 15, 19, 21; Plan #578, E17,
+ * E18): „Angebotsdokument erzeugen" steht weich bei „Bearbeiten", am Kundenangebot und nicht am
+ * stornierten. Ohne Position ist die Taste gesperrt, und der Satz daneben sagt, warum. Das Erzeugen
+ * legt den gezeigten Stand vor wie jeder Wechsel, aendert ihn aber nicht: Aus der Antwort kommt
+ * allein die Nummer in die Ansicht, die Version bleibt. Die Karte „Anlagen" baut sich danach neu
+ * auf — ein Zaehler erzeugter Dokumente ist ihr Schluessel — und liest ihre Liste vom Server.
+ * Fehlende Angaben stehen als Liste ueber der Karte ({@link Pflichtangaben}), ein
+ * Bearbeitungskonflikt als {@link Konfliktmeldung}, jede andere Abweisung mit dem Satz des Servers.
+ *
  * <b>Ohne Schreibrecht fehlt die Aktionsreihe ganz</b> (Kriterium 10 von #409, Plan #414, A10):
  * Wer nur liest, sieht Angaben, Positionen, Rechnungen, Anlagen und Kommentare, aber keine Taste,
  * die etwas aendert. Ob sie steht, fragt die Ansicht das Recht und nie die Rolle.
@@ -150,6 +168,14 @@ const AUSFALL = 'Das Angebot ist gerade nicht zu erreichen. Bitte später erneut
 const AUSFALL_AKTION = 'Der Status wurde nicht geändert. Bitte später erneut versuchen.';
 /** Wo Storno oder Ruecknahme ohne Meldung des Servers scheitern. */
 const AUSFALL_STORNO = 'Das Angebot wurde nicht geändert. Bitte später erneut versuchen.';
+/** Wo das Erzeugen des Angebotsdokuments ohne Meldung des Servers scheitert. */
+const AUSFALL_DOKUMENT = 'Das Angebotsdokument wurde nicht erzeugt. Bitte später erneut versuchen.';
+/** Die Aufschrift der Taste, die das Angebotsdokument erzeugt (#504, Kriterium 1). */
+const DOKUMENT_ERZEUGEN = 'Angebotsdokument erzeugen';
+/** Der Satz neben der gesperrten Taste (#504, Kriterium 14) — derselbe wie der des Servers. */
+const DOKUMENT_OHNE_POSITION = 'Das Angebot braucht mindestens eine Position.';
+/** Der Satz ueber der Liste fehlender Angaben (#504, Kriterium 15). */
+const DOKUMENT_ANGABEN_FEHLEN = 'Für das Angebotsdokument fehlen noch Angaben:';
 /** Wo „Neu laden" nach einer Abweisung scheitert. */
 const AUSFALL_NEU_LADEN = 'Der aktuelle Stand ist gerade nicht zu erreichen. Bitte erneut versuchen.';
 /** Wohin die Konfliktmeldung fuehrt, wenn das Angebot inzwischen geloescht ist. */
@@ -682,6 +708,10 @@ export default function AngebotPage() {
   const [meldung, setzeMeldung] = useState<string | null>(null);
   // Die Abweisung eines Wechsels auf altem Stand, ungeprueft — die Konfliktmeldung liest sie selbst.
   const [abweisung, setzeAbweisung] = useState<unknown>(null);
+  // Die Angaben, die der Server fuer das Angebotsdokument vermisst (#504, Kriterium 15).
+  const [fehlende, setzeFehlende] = useState<FieldErrors | null>(null);
+  // Zaehlt die erzeugten Dokumente — als Schluessel baut er die Karte „Anlagen" neu auf (E17).
+  const [dokumente, setzeDokumente] = useState(0);
   const [laeuft, setzeLaeuft] = useState(false);
   const [wahlOffen, setzeWahlOffen] = useState(false);
   const [wahlmeldung, setzeWahlmeldung] = useState<string | null>(null);
@@ -754,6 +784,7 @@ export default function AngebotPage() {
   ) => {
     setzeMeldung(null);
     setzeAbweisung(null);
+    setzeFehlende(null);
     setzeLaeuft(true);
     try {
       setzeStand({ art: 'daten', angebot: await weg(angebot.id, angebot.version) });
@@ -770,12 +801,50 @@ export default function AngebotPage() {
   };
 
   /**
+   * „Angebotsdokument erzeugen" (Plan #578, E17, E18): Das Dokument entsteht am Server auf dem
+   * gezeigten Stand und liegt danach als Anlage am Angebot.
+   *
+   * Aus der Antwort kommt nur die Nummer in die Ansicht. Die Version bleibt die gezeigte: Das
+   * Erzeugen aendert den Stand des Angebots nicht (E14), und ein Wechsel danach legt weiter sie
+   * vor. Der Zaehler baut die Karte „Anlagen" neu auf, die ihre Liste dann selbst liest.
+   *
+   * Scheitert es, entsteht nichts: fehlende Angaben stehen als Liste, ein Bearbeitungskonflikt als
+   * Konfliktmeldung, alles andere — Umfang, storniert, intern, Ausfall — als Meldung.
+   */
+  const dokumentErzeugen = async (angebot: Angebot) => {
+    setzeMeldung(null);
+    setzeAbweisung(null);
+    setzeFehlende(null);
+    setzeLaeuft(true);
+    try {
+      const dokument = await angebotsdokumentErzeugen(angebot.id, angebot.version);
+      setzeStand({
+        art: 'daten',
+        angebot: { ...angebot, angebotsnummer: dokument.angebotsnummer },
+      });
+      setzeDokumente((zahl) => zahl + 1);
+    } catch (ursache: unknown) {
+      const felder = feldMeldungen(ursache);
+      if (istBearbeitungskonflikt(ursache)) {
+        setzeAbweisung(ursache);
+      } else if (Object.keys(felder).length > 0) {
+        setzeFehlende(felder);
+      } else {
+        setzeMeldung(serverMeldung(ursache, AUSFALL_DOKUMENT));
+      }
+    } finally {
+      setzeLaeuft(false);
+    }
+  };
+
+  /**
    * „Neu laden" nach einer Abweisung (#411, Kriterium 3): der Stand des Servers samt neuer Version
    * in die Ansicht. Auch der Abrechnungsstand wird neu gelesen — der andere kann Status oder Storno
    * gewechselt haben, und daran haengt `schreibbar`.
    */
   const neuLaden = async (id: number) => {
     setzeMeldung(null);
+    setzeFehlende(null);
     setzeLaeuft(true);
     try {
       setzeStand({ art: 'daten', angebot: await angebotLesen(id) });
@@ -974,6 +1043,40 @@ export default function AngebotPage() {
   }
 
   /**
+   * „Angebotsdokument erzeugen" mit dem Satz zur Sperre (#504, Kriterien 13 und 14; E18).
+   *
+   * Nur am Kundenangebot, das nicht storniert ist: Fuer ein internes Projekt und fuer ein
+   * storniertes Angebot entsteht kein Dokument. Ohne Position ist die Taste gesperrt — sie bleibt
+   * stehen, damit der Satz daneben sagen kann, was fehlt.
+   */
+  function dokumentTasteZu(angebot: Angebot): ReactNode {
+    if (angebot.storniert || angebot.intern) {
+      return null;
+    }
+    const ohnePosition = angebot.positionen.length === 0;
+    return (
+      <>
+        <WeicheTaste
+          onClick={() => {
+            void dokumentErzeugen(angebot);
+          }}
+          disabled={laeuft || ohnePosition}
+          symbol={<IconFileText size={SYMBOL_TASTE} stroke={1.8} />}
+        >
+          {DOKUMENT_ERZEUGEN}
+        </WeicheTaste>
+        {ohnePosition ? (
+          <Typography
+            sx={(theme) => ({ fontSize: 12.5, color: theme.vars.palette.kupferwolke.textMatt })}
+          >
+            {DOKUMENT_OHNE_POSITION}
+          </Typography>
+        ) : null}
+      </>
+    );
+  }
+
+  /**
    * Die Aktionen neben der Ueberschrift; an den Enden der Reihe fehlt die jeweilige Taste.
    *
    * „Bearbeiten" steht in jedem Status und bei beiden Arten (Kriterium 5) — nur am stornierten
@@ -995,6 +1098,7 @@ export default function AngebotPage() {
             Bearbeiten
           </WeicheTaste>
         )}
+        {dokumentTasteZu(angebot)}
         {angebot.intern ? interneTastenZu(angebot) : externeTastenZu(angebot)}
       </Box>
     );
@@ -1125,7 +1229,8 @@ export default function AngebotPage() {
         >
           {rechnungenInhalt(abrechnung)}
         </Karte>
-        <Anlagen angebotId={angebot.id} />
+        {/* Jedes erzeugte Dokument baut die Karte neu auf; sie liest ihre Liste dann selbst (E17). */}
+        <Anlagen key={dokumente} angebotId={angebot.id} />
         <Kommentare angebotId={angebot.id} />
       </>
     );
@@ -1167,13 +1272,24 @@ export default function AngebotPage() {
     >
       {meldung === null ? null : <Alert severity="error">{meldung}</Alert>}
       {stand.art === 'daten' ? (
-        <Konfliktmeldung
-          ursache={abweisung}
-          onNeuLaden={() => {
-            void neuLaden(stand.angebot.id);
-          }}
-          uebersicht={UEBERSICHT}
-        />
+        <>
+          <Konfliktmeldung
+            ursache={abweisung}
+            onNeuLaden={() => {
+              void neuLaden(stand.angebot.id);
+            }}
+            uebersicht={UEBERSICHT}
+          />
+          {fehlende === null ? null : (
+            <Pflichtangaben
+              ueberschrift={DOKUMENT_ANGABEN_FEHLEN}
+              felder={fehlende}
+              firmaId={stand.angebot.firmaId}
+              firmaName={stand.angebot.firmaName}
+              testId="angebot-pflichtangaben"
+            />
+          )}
+        </>
       ) : null}
       {inhalt}
     </Box>

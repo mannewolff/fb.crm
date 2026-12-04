@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, test, vi } from 'vitest';
 import AngebotPage from './AngebotPage';
 import KopfPfad, { KopfPfadProvider } from '../components/KopfPfad';
 import { alsJson, fetchNachPfad, json, leer, problem } from '../test/fetchNachPfad';
+import { euro } from '../lib/geld';
 import { alsRolle } from '../test/rechteDoppel';
 import { renderMitTheme } from '../test/render';
 
@@ -2386,5 +2387,307 @@ describe('AngebotPage — gleichzeitig arbeiten (#411, Kriterien 4 und 5; Plan #
       await screen.findByText('Der aktuelle Stand ist gerade nicht zu erreichen. Bitte erneut versuchen.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Neu laden' })).toBeInTheDocument();
+  });
+});
+
+describe('AngebotPage — das Angebotsdokument (Issue #586; #504, Kriterien 1, 5, 13 bis 15, 18, 19, 21)', () => {
+  const ERZEUGEN = 'Angebotsdokument erzeugen';
+  const WEG_DOKUMENT = 'POST /api/angebote/9/dokument';
+  const NUMMER = 'AN-2026-0007';
+  const OHNE_POSITION_SATZ = 'Das Angebot braucht mindestens eine Position.';
+
+  /** Ein Angebot im Status „Angelegt" mit zwei Positionen und ohne Nummer. */
+  const ANGELEGT = {
+    ...ANGEBOT,
+    status: 'ANGELEGT',
+    positionen: [POSITION, STUNDEN_POSITION],
+    summe: 4900.03,
+  };
+
+  /** Das erzeugte Dokument, wie die Karte „Anlagen" es fuehrt. */
+  const DOKUMENT = {
+    id: 12,
+    dateiName: `Angebot-${NUMMER}.pdf`,
+    groesse: 4096,
+    vorschauArt: 'PDF',
+    createdAt: '2026-11-12T10:00:00Z',
+  };
+
+  const ERZEUGT = json(201, { anlage: DOKUMENT, angebotsnummer: NUMMER });
+
+  function angaben() {
+    return within(screen.getByTestId('angebot-angaben'));
+  }
+
+  /** Wie oft der Weg bisher gerufen wurde. */
+  function aufrufe(fetchMock: ReturnType<typeof fetchNachPfad>, schluessel: string): number {
+    return vorgelegteStaende(fetchMock, schluessel).length;
+  }
+
+  it('Szenario: Erstes Dokument zu einem Angebot', async () => {
+    alsRolle('EMPLOYEE');
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({
+      ...LEERE_BEREICHE,
+      [ANLAGEN]: nacheinander(json(200, { anlagen: [] }), json(200, { anlagen: [DOKUMENT] })),
+      'GET /api/angebote/9': json(200, ANGELEGT),
+      [WEG_DOKUMENT]: ERZEUGT,
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+    expect(screen.queryByText('Angebotsnummer')).not.toBeInTheDocument();
+    await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+
+    // Die Nummer steht bei den Angaben, das PDF ohne Neuladen der Seite in der Karte „Anlagen".
+    expect(await angaben().findByText(NUMMER)).toBeInTheDocument();
+    expect(await screen.findByText(DOKUMENT.dateiName)).toBeInTheDocument();
+    expect(aufrufe(fetchMock, ANLAGEN)).toBe(2);
+    // Der Status ist weiter „Angelegt", und das Angebot wurde nicht neu gelesen.
+    expect(angaben().getByTestId('chip')).toHaveTextContent('Angelegt');
+    expect(aufrufe(fetchMock, 'GET /api/angebote/9')).toBe(1);
+    expect(vorgelegteStaende(fetchMock, WEG_DOKUMENT)).toEqual(['"0"']);
+  });
+
+  it('Szenario: Angaben der Firma fehlen', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, ANGELEGT),
+      [WEG_DOKUMENT]: problem(422, 'Für das Angebotsdokument fehlen Pflichtangaben.', {
+        'firma.ort': ['Diese Angabe ist für ein Angebotsdokument nötig.'],
+      }),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+    await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+
+    const liste = await screen.findByTestId('angebot-pflichtangaben');
+    expect(liste).toHaveTextContent('Für das Angebotsdokument fehlen noch Angaben:');
+    expect(within(liste).getByText(/^Ort der Firma —/u)).toBeInTheDocument();
+    expect(within(liste).getByRole('link', { name: 'Adler AG' })).toHaveAttribute(
+      'href',
+      '/firmen/5',
+    );
+    // Kein Dokument, keine Nummer: Die Karte „Anlagen" wurde nicht neu gelesen.
+    expect(screen.queryByText('Angebotsnummer')).not.toBeInTheDocument();
+    expect(aufrufe(fetchMock, ANLAGEN)).toBe(1);
+  });
+
+  it('Szenario: Kollegin hat inzwischen den Preis geändert', async () => {
+    const nutzer = userEvent.setup();
+    const teurer = { ...POSITION, einzelpreis: 1200, betrag: 3000 };
+    const fetchMock = fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': nacheinander(
+        json(200, ANGELEGT),
+        json(200, { ...ANGELEGT, positionen: [teurer, STUNDEN_POSITION], summe: 5400, version: 1 }),
+      ),
+      [WEG_DOKUMENT]: nacheinander(abweisung('Anna'), ERZEUGT),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+    await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+
+    // Kein Dokument, und die Meldung nennt die Kollegin und die Uhrzeit.
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Anna hat diesen Eintrag inzwischen geändert (10:42).',
+    );
+    expect(screen.queryByText('Angebotsnummer')).not.toBeInTheDocument();
+    expect(aufrufe(fetchMock, ANLAGEN)).toBe(1);
+
+    // Nach „Neu laden" steht der neue Preis da, und das Dokument entsteht aus ihm.
+    await nutzer.click(screen.getByRole('button', { name: 'Neu laden' }));
+    expect(await screen.findByText(euro(120000))).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+
+    expect(await angaben().findByText(NUMMER)).toBeInTheDocument();
+    expect(vorgelegteStaende(fetchMock, WEG_DOKUMENT)).toEqual(['"0"', '"1"']);
+  });
+
+  it('Szenario: ReadOnly lädt nur herunter', async () => {
+    alsRolle('READ_ONLY');
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      [ANLAGEN]: json(200, { anlagen: [DOKUMENT] }),
+      'GET /api/angebote/9': json(200, { ...ANGELEGT, angebotsnummer: NUMMER }),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    expect(angaben().getByText(NUMMER)).toBeInTheDocument();
+    expect(
+      await screen.findByRole('link', { name: `Herunterladen: ${DOKUMENT.dateiName}` }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: ERZEUGEN })).not.toBeInTheDocument();
+  });
+
+  it('Szenario: Storniertes Angebot', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      [ANLAGEN]: json(200, { anlagen: [DOKUMENT] }),
+      'GET /api/angebote/9': json(200, { ...ANGELEGT, angebotsnummer: NUMMER, storniert: true }),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    expect(await screen.findByText(DOKUMENT.dateiName)).toBeInTheDocument();
+    expect(aktionen().getByRole('button', { name: 'Storno zurücknehmen' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: ERZEUGEN })).not.toBeInTheDocument();
+  });
+
+  it('ohne Position ist die Taste gesperrt, und der Satz daneben sagt, warum', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, { ...ANGELEGT, positionen: [], summe: 0 }),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    expect(aktionen().getByRole('button', { name: ERZEUGEN })).toBeDisabled();
+    expect(aktionen().getByText(OHNE_POSITION_SATZ)).toBeInTheDocument();
+  });
+
+  it('mit Position steht der Satz nicht da, und die Taste ist frei', async () => {
+    fetchNachPfad({ ...LEERE_BEREICHE, 'GET /api/angebote/9': json(200, ANGELEGT) });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    expect(aktionen().getByRole('button', { name: ERZEUGEN })).toBeEnabled();
+    expect(screen.queryByText(OHNE_POSITION_SATZ)).not.toBeInTheDocument();
+  });
+
+  it('an einem internen Angebot fehlt die Taste, die Nummer bleibt sichtbar', async () => {
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, {
+        ...ANGEBOT,
+        intern: true,
+        status: 'LAEUFT',
+        angebotsnummer: NUMMER,
+      }),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    expect(aktionen().getByRole('link', { name: 'Bearbeiten' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: ERZEUGEN })).not.toBeInTheDocument();
+    expect(angaben().getByText(NUMMER)).toBeInTheDocument();
+  });
+
+  it.each([
+    ['eine Umfangsmeldung (Ausland)', 422, 'Ein Angebotsdokument entsteht nur für Kunden in Deutschland.'],
+    ['„nicht möglich" am stornierten Angebot', 409, 'Für ein storniertes Angebot entsteht kein Angebotsdokument.'],
+  ])('zeigt %s als Hinweis mit dem Text des Servers', async (_fall, status, satz) => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, ANGELEGT),
+      [WEG_DOKUMENT]: problem(status, satz),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+    await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(satz);
+    expect(screen.queryByTestId('angebot-pflichtangaben')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Neu laden' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Angebotsnummer')).not.toBeInTheDocument();
+  });
+
+  it('meldet einen Ausfall des Wegs mit eigenem Satz', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, ANGELEGT),
+      [WEG_DOKUMENT]: () => Promise.reject(new Error('Netz weg')),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+    await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Das Angebotsdokument wurde nicht erzeugt. Bitte später erneut versuchen.',
+    );
+    expect(aktionen().getByRole('button', { name: ERZEUGEN })).toBeEnabled();
+  });
+
+  it('ein erneuter Versuch nimmt die Liste fehlender Angaben wieder weg', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, ANGELEGT),
+      [WEG_DOKUMENT]: nacheinander(
+        problem(422, 'Für das Angebotsdokument fehlen Pflichtangaben.', {
+          ort: ['Diese Angabe ist für ein Angebotsdokument nötig.'],
+        }),
+        ERZEUGT,
+      ),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+    await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+    await screen.findByTestId('angebot-pflichtangaben');
+    await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+
+    expect(await angaben().findByText(NUMMER)).toBeInTheDocument();
+    expect(screen.queryByTestId('angebot-pflichtangaben')).not.toBeInTheDocument();
+  });
+
+  it('ein Statuswechsel nach dem Erzeugen lässt die Nummer stehen', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({
+      ...LEERE_BEREICHE,
+      'GET /api/angebote/9': json(200, ANGELEGT),
+      [WEG_DOKUMENT]: ERZEUGT,
+      // Der Server fuehrt die Nummer; die Version des Angebots hat das Erzeugen nicht geaendert.
+      'POST /api/angebote/9/status/weiter': json(200, {
+        ...ANGELEGT,
+        status: 'ABGEGEBEN',
+        angebotsnummer: NUMMER,
+        version: 1,
+      }),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+    await nutzer.click(aktionen().getByRole('button', { name: ERZEUGEN }));
+    await angaben().findByText(NUMMER);
+    await nutzer.click(aktionen().getByRole('button', { name: 'Status weiter' }));
+
+    expect(await angaben().findByText('Abgegeben')).toBeInTheDocument();
+    expect(angaben().getByText(NUMMER)).toBeInTheDocument();
+    expect(vorgelegteStaende(fetchMock, 'POST /api/angebote/9/status/weiter')).toEqual(['"0"']);
+  });
+
+  it('„Status weiter" bleibt die hervorgehobene Taste, das Erzeugen steht weich bei „Bearbeiten"', async () => {
+    fetchNachPfad({ ...LEERE_BEREICHE, 'GET /api/angebote/9': json(200, ANGELEGT) });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: UEBERSCHRIFT });
+
+    const hervorgehoben = kupfertasten();
+    expect(hervorgehoben).toHaveLength(1);
+    expect(hervorgehoben[0]).toHaveTextContent('Status weiter');
+    // In der Reihe: „Bearbeiten", dann das Erzeugen, dann der Statusweg.
+    const bearbeiten = aktionen().getByRole('link', { name: 'Bearbeiten' });
+    const erzeugen = aktionen().getByRole('button', { name: ERZEUGEN });
+    expect(
+      bearbeiten.compareDocumentPosition(erzeugen) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      erzeugen.compareDocumentPosition(hervorgehoben[0]) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
   });
 });

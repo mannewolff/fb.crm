@@ -391,6 +391,11 @@ describe('Szenarien des Fachplans (E16)', () => {
     // Eine geloeschte Anlage nennt beim zweiten Loeschen Urheber und Zeitpunkt (Issue #445).
     expect(text).toMatch(/Löschen einer Anlage/u);
     expect(text).toMatch(/Karte „Anlagen"/u);
+    // Das Erzeugen des Angebotsdokuments prueft den Stand des Angebots — bei „Angebot" und als
+    // Ausnahme bei „Anlagen" (#504, Kriterien 19 und 20; Issue #586).
+    expect(unterabschnitt(text, 'Angebot')).toMatch(/„Angebotsdokument erzeugen" prüft den Stand/u);
+    expect(unterabschnitt(text, 'Angebot')).toMatch(/vergibt keine\s+Angebotsnummer/u);
+    expect(unterabschnitt(text, 'Anlagen')).toMatch(/Ausnahme ist „Angebotsdokument erzeugen"/u);
     // Der Rechnungsentwurf, das Stellen und der Ausgang der Forderung sind geschuetzt; beim Stellen
     // zaehlt allein der Entwurf (Kriterium 5, Issue #446).
     expect(text).toMatch(/„Rechnung stellen"/u);

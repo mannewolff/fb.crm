@@ -49,6 +49,7 @@ import { useKopfPfad } from '../components/KopfPfad';
 import type { PfadVerweis } from '../components/KopfPfad';
 import Konfliktmeldung from '../components/Konfliktmeldung';
 import KupferTaste, { kupferSx } from '../components/KupferTaste';
+import Pflichtangaben from '../components/Pflichtangaben';
 import { EINHEIT_WORT } from '../components/Positionsmaske';
 import RechnungStornodialog, { STORNIEREN } from '../components/RechnungStornodialog';
 import RechnungszustandChip from '../components/RechnungszustandChip';
@@ -232,30 +233,6 @@ const SPALTEN_BELEG: readonly TafelSpalte[] = [
   { beschriftung: 'Einzelpreis', zahl: true },
   { beschriftung: 'Gesamtpreis', zahl: true },
 ];
-
-/**
- * Die Woerter zu den Feldern, die der Server beim Stellen vermisst (`Belegpflichtangaben`).
- *
- * Ohne sie staende fuenfmal derselbe Satz da und niemand wuesste, welche Angabe gemeint ist. Was
- * hier fehlt, erscheint mit seinem Feldnamen: Eine Pflichtangabe, die das Backend spaeter
- * hinzunimmt, soll sichtbar bleiben und nicht aus der Liste fallen.
- */
-const ANGABE_WORT: ReadonlyMap<string, string> = new Map([
-  ['name', 'Name'],
-  ['strasse', 'Straße und Hausnummer'],
-  ['plz', 'Postleitzahl'],
-  ['ort', 'Ort'],
-  ['iban', 'IBAN'],
-  ['kontoinhaber', 'Kontoinhaber'],
-  ['steuernummer', 'Steuernummer'],
-  ['firma.name', 'Name der Firma'],
-  ['firma.strasse', 'Straße und Hausnummer der Firma'],
-  ['firma.plz', 'Postleitzahl der Firma'],
-  ['firma.ort', 'Ort der Firma'],
-  // Nur beim Grund „Geschäftskunde im EU-Ausland" (Plan #544, E9).
-  ['umsatzsteuerId', 'USt-IdNr.'],
-  ['firma.umsatzsteuerId', 'USt-IdNr. der Firma'],
-]);
 
 /** Der Wert der Auswahl fuer „Mit Mehrwertsteuer" — ein `select` fuehrt nur Zeichenketten. */
 const MIT_MEHRWERTSTEUER = 'MIT';
@@ -886,54 +863,34 @@ function stellfrage(betragInCent: number): string {
 }
 
 /**
- * Die Angaben, die der Server fuer den Beleg vermisst (Kriterium 13).
+ * Die Angaben, die der Server fuer den Beleg vermisst (Kriterium 13) — die gemeinsame Liste
+ * ({@link Pflichtangaben}, Plan #578, E18) mit der Entscheidung dieser Seite.
  *
- * Er weist alle fehlenden auf einmal ab (`PflichtangabenFehlen`), und sie liegen an zwei Orten —
- * bei den eigenen Angaben und bei der Firma. Beide Wege stehen darum unter der Liste: Wer fuenf
- * Angaben nachtragen muss, soll nicht erst suchen, wo sie stehen.
+ * Am Entwurf scheitert das Stellen, an der gestellten Rechnung das Storno (#509, Kriterium 23).
+ * Dort ist der Empfaenger festgeschrieben, und zu ergaenzen sind nur die eigenen Angaben — darum
+ * geht die Firma nur beim Stellen mit.
  */
-function Pflichtangaben({
+function RechnungPflichtangaben({
   felder,
   rechnung,
 }: {
   readonly felder: FieldErrors;
   readonly rechnung: Rechnung;
 }) {
-  // Am Entwurf scheitert das Stellen, an der gestellten Rechnung das Storno (#509, Kriterium 23).
-  // Dort ist der Empfaenger festgeschrieben, und zu ergaenzen sind nur die eigenen Angaben.
-  const stellen = !istGestellt(rechnung.zustand);
-  return (
-    <Alert severity="error" data-testid="rechnung-pflichtangaben">
-      <Typography sx={{ fontSize: 13.5 }}>
-        {stellen ? PFLICHTANGABEN.stellen : PFLICHTANGABEN.stornieren}
-      </Typography>
-      <Box component="ul" sx={{ margin: '6px 0', paddingLeft: '20px', fontSize: 13.5 }}>
-        {Object.entries(felder).map(([feld, meldungen]) => (
-          <Box component="li" key={feld}>
-            {`${ANGABE_WORT.get(feld) ?? feld} — ${meldungen.join(' ')}`}
-          </Box>
-        ))}
-      </Box>
-      <Typography sx={{ fontSize: 13.5 }}>
-        {'Zu ergänzen unter '}
-        <Link component={RouterLink} to="/eigene-angaben" underline="hover">
-          Eigene Angaben
-        </Link>
-        {stellen ? (
-          <>
-            {' und bei '}
-            <Link
-              component={RouterLink}
-              to={`/firmen/${String(rechnung.firmaId)}`}
-              underline="hover"
-            >
-              {rechnung.firmaName}
-            </Link>
-          </>
-        ) : null}
-        .
-      </Typography>
-    </Alert>
+  return istGestellt(rechnung.zustand) ? (
+    <Pflichtangaben
+      ueberschrift={PFLICHTANGABEN.stornieren}
+      felder={felder}
+      testId="rechnung-pflichtangaben"
+    />
+  ) : (
+    <Pflichtangaben
+      ueberschrift={PFLICHTANGABEN.stellen}
+      felder={felder}
+      firmaId={rechnung.firmaId}
+      firmaName={rechnung.firmaName}
+      testId="rechnung-pflichtangaben"
+    />
   );
 }
 
@@ -1523,7 +1480,7 @@ function Rechnungsansicht() {
       <>
         {fehler === null ? null : <Alert severity="error">{fehler}</Alert>}
         {gleichzeitig}
-        {fehlende === null ? null : <Pflichtangaben felder={fehlende} rechnung={rechnung} />}
+        {fehlende === null ? null : <RechnungPflichtangaben felder={fehlende} rechnung={rechnung} />}
       </>
     );
     return (
@@ -1601,7 +1558,7 @@ function Rechnungsansicht() {
     <Box sx={spalten}>
       {fehler === null ? null : <Alert severity="error">{fehler}</Alert>}
       {gleichzeitig}
-      {fehlende === null ? null : <Pflichtangaben felder={fehlende} rechnung={rechnung} />}
+      {fehlende === null ? null : <RechnungPflichtangaben felder={fehlende} rechnung={rechnung} />}
       <Karte
         titel={ueberschriftZu(rechnung)}
         titelEbene={1}
