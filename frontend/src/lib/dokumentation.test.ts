@@ -570,4 +570,43 @@ describe('Szenarien des Fachplans (E16)', () => {
     expect(faelligkeit).toMatch(/„Keine Rechnung ist überfällig\."/u);
     expect(faelligkeit).toMatch(/nachgetragene\s+Rechnung[\s\S]*keine\s+Fälligkeit/u);
   });
+
+  it('Szenario: Fälligkeit und Zahlungsdatum auf der Seite der Rechnung (#507, Kriterien 7, 11, 12, 14 bis 16, 19)', () => {
+    const faelligkeit = unterabschnitt(
+      abschnitt('bedienung', 'Rechnungen'),
+      'Fälligkeit, überfällige Rechnungen und Zahlungsdatum',
+    );
+    expect(faelligkeit).toMatch(/Seite\s+einer\s+gestellten\s+Rechnung[\s\S]*„Fällig\s+am"/u);
+    expect(faelligkeit).toMatch(/„seit\s+1\s+Tag"/u);
+    expect(faelligkeit).toMatch(/„seit\s+\d+\s+Tagen"/u);
+    expect(faelligkeit).toMatch(/„Als\s+bezahlt\s+markieren"\s+fragt[\s\S]*Zahlungsdatum/u);
+    expect(faelligkeit).toMatch(/mit\s+heute[\s\S]{0,40}vorbelegt\s+und\s+Pflicht/u);
+    expect(faelligkeit).toMatch(/nicht\s+vor\s+dem\s+Rechnungsdatum\s+und\s+nicht\s+in\s+der\s+Zukunft/u);
+    expect(faelligkeit).toMatch(/„Zurück\s+auf\s+gestellt"\s+entfernt\s+es/u);
+    expect(faelligkeit).toMatch(/bleiben\s+bezahlt\s+und\s+ohne\s+Zahlungsdatum/u);
+    expect(faelligkeit).toMatch(/An\s+den\s+Zahlen\s+ändert\s+sich\s+nichts/u);
+  });
+
+  it('Szenario: Zahlungsdatum an der nachgetragenen Rechnung (#507, Kriterien 10, 11, 19, 20)', () => {
+    const bearbeiten = unterabschnitt(abschnitt('bedienung', 'Nachgetragene Rechnungen'), 'Bearbeiten');
+    expect(bearbeiten).toMatch(/Zahlungsdatum/u);
+    expect(bearbeiten).toMatch(/nachgetragene\s+Rechnung\s+hat\s+keine\s+Fälligkeit/u);
+    expect(bearbeiten).toMatch(
+      /Rechnungsdatum\s+nach\s+dem\s+Zahlungsdatum\s+nicht\s+gespeichert[\s\S]*Eingaben\s+bleiben\s+stehen/u,
+    );
+    expect(bearbeiten).toMatch(/Kunde,\s+Nummer\s+und\s+Beträge\s+lassen\s+sich\s+weiter\s+ändern/u);
+    expect(bearbeiten).toMatch(/erst\s+mit\s+„Zurück\s+auf\s+gestellt"\s+zurück/u);
+  });
+
+  it.each(['Rechnung', 'Nachgetragene Rechnung'])(
+    'Szenario: Unter „Gleichzeitig arbeiten" › „%s" steht die Abweisung beim Markieren als bezahlt im Dialog (#507, Kriterium 18)',
+    (name) => {
+      const text = unterabschnitt(abschnitt('bedienung', 'Gleichzeitig arbeiten'), name);
+      expect(text).toMatch(
+        /Bei\s+„Als\s+bezahlt\s+markieren"\s+steht\s+die\s+Meldung\s+nach\s+einer\s+Abweisung\s+im\s+Dialog\s+zum\s+Zahlungsdatum,\s+nicht\s+über\s+der\s+Kopfkarte/u,
+      );
+      expect(text).toMatch(/eingegebene\s+Zahlungsdatum\s+bleibt\s+stehen/u);
+      expect(text).toMatch(/„Abschreiben"\s+(?:und|oder)\s+„Zurück\s+auf\s+gestellt"/u);
+    },
+  );
 });

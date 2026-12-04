@@ -36,6 +36,7 @@ import NachgetragenChip from '../components/NachgetragenChip';
 import RechnungszustandChip from '../components/RechnungszustandChip';
 import TastenSymbol from '../components/TastenSymbol';
 import WeicheTaste from '../components/WeicheTaste';
+import Zahlungsdialog from '../components/Zahlungsdialog';
 import { istBearbeitungskonflikt, nichtGefunden, serverMeldung } from '../lib/apifehler';
 import { euro } from '../lib/geld';
 import { kennungAus } from '../lib/kennung';
@@ -61,6 +62,12 @@ import { ABSTAND_BUEHNE, ZAHLEN_KLASSE } from '../theme';
  * Regeln wie bei der gestellten Rechnung (#253): Eine gestellte bietet „Als bezahlt markieren" und
  * „Abschreiben" an, eine bezahlte oder abgeschriebene den Weg zurueck. Welcher Uebergang zulaessig
  * ist, entscheidet der Server; ein abgewiesener erscheint als Meldung, die Seite bleibt stehen.
+ *
+ * <b>„Als bezahlt markieren" fragt nach dem Zahlungsdatum</b> (#507, Kriterien 11, 12, 18; Plan
+ * #587, E14): Die Taste oeffnet den {@link Zahlungsdialog}, der den Wechsel schickt; eine Abweisung
+ * steht im Dialog, nicht ueber der Kopfkarte, und das eingegebene Datum bleibt. Die Angaben nennen
+ * „Bezahlt am" nur mit Datum (Kriterien 13, 15). Eine Faelligkeit hat die nachgetragene Rechnung
+ * nicht (Kriterium 10) — die Seite nennt keine.
  *
  * <b>„Abschreiben" und „Löschen" stehen im ⋯-Menue</b> mit Rueckfrage (CLAUDE-design.md,
  * „Tasten"): Beides ist folgenreich, und die Rueckfrage des Menues ist der vorhandene Baustein dafuer.
@@ -125,6 +132,10 @@ function Angaben({ nachtrag }: { readonly nachtrag: Nachtrag }) {
     { name: 'Rechnungsdatum', wert: tagWort(nachtrag.rechnungDatum) },
     { name: 'Nettobetrag', wert: euro(nachtrag.nettoInCent) },
     { name: 'Bruttobetrag', wert: euro(nachtrag.bruttoInCent) },
+    // Das Zahlungsdatum nur, wo eines festgehalten ist (#507, Kriterien 13 und 15).
+    ...(nachtrag.bezahltAm === null
+      ? []
+      : [{ name: 'Bezahlt am', wert: tagWort(nachtrag.bezahltAm) }]),
   ];
   return (
     <Box
@@ -166,6 +177,8 @@ export default function NachgetrageneRechnungPage() {
   const [laeuft, setzeLaeuft] = useState(false);
   // Die Abweisung eines Schritts auf altem Stand, ungeprueft — die Konfliktmeldung liest sie selbst.
   const [abweisung, setzeAbweisung] = useState<unknown>(null);
+  // Ob der Dialog zum Zahlungsdatum offen ist (#507, Kriterium 11).
+  const [zahlungsfrage, setzeZahlungsfrage] = useState(false);
   useKopfPfad(
     [ZU_RECHNUNGEN],
     stand.art === 'daten' ? ueberschriftZu(stand.nachtrag) : 'Rechnung',
@@ -208,6 +221,17 @@ export default function NachgetrageneRechnungPage() {
     } finally {
       setzeLaeuft(false);
     }
+  };
+
+  /**
+   * Markiert die Rechnung mit dem Zahlungsdatum aus dem {@link Zahlungsdialog} als bezahlt, auf dem
+   * gezeigten Stand. Eine Abweisung zeigt der Dialog selbst (#507, Kriterien 12 und 18).
+   */
+  const bezahlen = async (nachtrag: Nachtrag, bezahltAm: string) => {
+    const neu = await setzeNachtragszustand(nachtrag.id, nachtrag.version, 'BEZAHLT', bezahltAm);
+    setzeFehler(null);
+    setzeAbweisung(null);
+    setzeStand({ art: 'daten', nachtrag: neu });
   };
 
   /** „Neu laden" nach einer Abweisung: der Stand des Servers samt neuer Version (#411, Kr. 3). */
@@ -288,7 +312,14 @@ export default function NachgetrageneRechnungPage() {
             </WeicheTaste>
             <WeicheTaste
               onClick={() => {
-                void umstellen(nachtrag, gestellt ? 'BEZAHLT' : 'GESTELLT');
+                if (gestellt) {
+                  // Alte Meldungen gelten dem Schritt davor; was jetzt schiefgeht, sagt der Dialog.
+                  setzeFehler(null);
+                  setzeAbweisung(null);
+                  setzeZahlungsfrage(true);
+                } else {
+                  void umstellen(nachtrag, 'GESTELLT');
+                }
               }}
               disabled={laeuft}
               symbol={
@@ -379,6 +410,19 @@ export default function NachgetrageneRechnungPage() {
       <Karte titel="Angaben zur Rechnung">
         <Angaben nachtrag={nachtrag} />
       </Karte>
+      {zahlungsfrage ? (
+        <Zahlungsdialog
+          bezeichnung={ueberschriftZu(nachtrag)}
+          bestaetigen={(bezahltAm) => bezahlen(nachtrag, bezahltAm)}
+          onNeuLaden={() => {
+            void neuLaden(nachtrag);
+          }}
+          uebersicht={UEBERSICHT}
+          onEnde={() => {
+            setzeZahlungsfrage(false);
+          }}
+        />
+      ) : null}
     </Box>
   );
 }

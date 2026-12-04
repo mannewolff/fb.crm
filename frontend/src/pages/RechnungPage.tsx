@@ -57,6 +57,7 @@ import Tafel, { type TafelSpalte } from '../components/Tafel';
 import Ueberschreitungshinweis from '../components/Ueberschreitungshinweis';
 import TastenSymbol from '../components/TastenSymbol';
 import WeicheTaste from '../components/WeicheTaste';
+import Zahlungsdialog from '../components/Zahlungsdialog';
 import { rechnungssummen, ueberschreitung } from '../lib/abrechnung';
 import type { Rechnungssummen } from '../lib/abrechnung';
 import {
@@ -78,7 +79,7 @@ import {
   steuerbefreiungName,
 } from '../lib/steuerbefreiung';
 import type { Steuerbefreiung } from '../lib/steuerbefreiung';
-import { KEIN_ZEITRAUM, tagWort } from '../lib/tag';
+import { KEIN_ZEITRAUM, seitTagenWort, tagWort } from '../lib/tag';
 import { ABSTAND_BUEHNE, RADIUS_RUND, TASTE_INNENABSTAND, ZAHLEN_KLASSE } from '../theme';
 
 /**
@@ -96,6 +97,17 @@ import { ABSTAND_BUEHNE, RADIUS_RUND, TASTE_INNENABSTAND, ZAHLEN_KLASSE } from '
  * Listenzeile: Die Liste traegt bisher keine Aktion ausser dem Download, und der kleinste Eingriff
  * liegt dort, wo die gestellte Rechnung schon ihre Werkzeuge hat. Ein unzulaessiger Uebergang kommt
  * als 409 mit der Meldung des Servers und erscheint ueber der Ansicht — die Seite bleibt stehen.
+ *
+ * <b>„Als bezahlt markieren" fragt nach dem Zahlungsdatum</b> (#507, Kriterien 11, 12, 18; Plan
+ * #587, E14): Die Taste oeffnet den {@link Zahlungsdialog}, und erst er schickt den Wechsel. Eine
+ * Abweisung steht dann im Dialog, nicht ueber der Kopfkarte, und das eingegebene Datum bleibt —
+ * wie beim Stornieren. „Abschreiben" und „Zurück auf gestellt" bleiben, wie sie sind.
+ *
+ * <b>Die Angaben der gestellten Rechnung nennen „Fällig am"</b> (#507, Kriterien 7, 13, 15; Plan
+ * #587, E15), wo der Server eine Faelligkeit schickt — also nicht an Entwurf und Stornorechnung. Bei
+ * Ueberfaelligkeit steht daneben das Kennzeichen und „seit … Tagen" mit der Zahl des Servers; die
+ * Ansicht rechnet nichts nach. „Bezahlt am" steht nur mit Datum: Eine Rechnung, die vor dem
+ * Zahlungsdatum bezahlt markiert wurde, zeigt an seiner Stelle nichts.
  *
  * <b>Die Maske zeigt jede Position des Angebots</b>, auch eine, die dieser Entwurf nicht abrechnet
  * (Plan #169, E5). So sieht der Freiberufler beim Wiederoeffnen, was er beim ersten Mal weggelassen
@@ -722,8 +734,69 @@ function Rechnungsangaben({ rechnung }: { readonly rechnung: Rechnung }) {
         { name: 'Leistungszeitraum', wert: rechnung.leistungszeitraum ?? KEIN_ZEITRAUM },
         ...steuerEintraege(rechnung),
         { name: 'Zahlungsziel', wert: zahlungszielWort(rechnung.zahlungszielTage) },
+        ...zahlungEintraege(rechnung),
       ]}
     />
+  );
+}
+
+/**
+ * Faelligkeit und Zahlungsdatum als Eintraege (#507, Kriterien 7, 13, 15; Plan #587, E15): „Fällig
+ * am", wo der Server eine Faelligkeit schickt, bei Ueberfaelligkeit mit Kennzeichen und „seit …
+ * Tagen" daneben; „Bezahlt am" nur mit Datum. Gerechnet wird hier nichts — Faelligkeit,
+ * Ueberfaelligkeit und die Zahl der Tage sagt der Server.
+ */
+function zahlungEintraege(rechnung: Rechnung): readonly Stammeintrag[] {
+  const eintraege: Stammeintrag[] = [];
+  if (rechnung.faelligAm !== null) {
+    eintraege.push({
+      name: 'Fällig am',
+      wert: (
+        <Faelligkeit
+          faelligAm={rechnung.faelligAm}
+          zustand={rechnung.zustand}
+          tageUeberfaellig={rechnung.ueberfaellig ? rechnung.tageUeberfaellig : null}
+        />
+      ),
+    });
+  }
+  if (rechnung.bezahltAm !== null) {
+    eintraege.push({ name: 'Bezahlt am', wert: tagWort(rechnung.bezahltAm) });
+  }
+  return eintraege;
+}
+
+/**
+ * Das Datum der Faelligkeit, bei Ueberfaelligkeit mit Kennzeichen und „seit … Tagen" —
+ * `tageUeberfaellig` ist `null`, solange die Rechnung nicht ueberfaellig ist.
+ */
+function Faelligkeit({
+  faelligAm,
+  zustand,
+  tageUeberfaellig,
+}: {
+  readonly faelligAm: string;
+  readonly zustand: Rechnungszustand;
+  readonly tageUeberfaellig: number | null;
+}) {
+  const datum = tagWort(faelligAm);
+  if (tageUeberfaellig === null) {
+    return <>{datum}</>;
+  }
+  return (
+    <Box
+      component="span"
+      sx={{ display: 'inline-flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
+    >
+      <span>{datum}</span>
+      <RechnungszustandChip zustand={zustand} ueberfaellig />
+      <Box
+        component="span"
+        sx={(theme) => ({ fontWeight: 400, color: theme.vars.palette.kupferwolke.textSchwach })}
+      >
+        {seitTagenWort(tageUeberfaellig)}
+      </Box>
+    </Box>
   );
 }
 
@@ -966,6 +1039,8 @@ function Rechnungsansicht() {
   const [abschreibfrage, setzeAbschreibfrage] = useState(false);
   // Ob die Rueckfrage vor dem Storno offen ist (#509, Kriterium 2).
   const [stornofrage, setzeStornofrage] = useState(false);
+  // Ob der Dialog zum Zahlungsdatum offen ist (#507, Kriterium 11).
+  const [zahlungsfrage, setzeZahlungsfrage] = useState(false);
   // Die Abweisung eines Schritts auf altem Stand, ungeprueft — die Konfliktmeldung liest sie selbst.
   const [abweisung, setzeAbweisung] = useState<unknown>(null);
   // Die eigenen Werte nach „Neu laden", bis „Verwerfen" gewaehlt wird (#411, Kriterium 3).
@@ -1129,6 +1204,18 @@ function Rechnungsansicht() {
     } finally {
       setzeLaeuft(false);
     }
+  };
+
+  /**
+   * Markiert die Rechnung mit dem Zahlungsdatum aus dem {@link Zahlungsdialog} als bezahlt (#507,
+   * Kriterium 11; Plan #587, E14), auf dem gezeigten Stand. Eine Abweisung faengt die Seite nicht
+   * ab: Der Dialog zeigt sie selbst und bleibt mit dem eingegebenen Datum offen (Kriterien 12, 18).
+   */
+  const bezahlen = async (rechnung: Rechnung, bezahltAm: string) => {
+    const neu = await setzeRechnungszustand(rechnung.id, rechnung.version, 'BEZAHLT', bezahltAm);
+    setzeFehler(null);
+    setzeAbweisung(null);
+    uebernimm(neu);
   };
 
   /** Uebernimmt die stornierte Rechnung aus der Antwort und raeumt alte Meldungen ab. */
@@ -1315,7 +1402,10 @@ function Rechnungsansicht() {
           />
           <WeicheTaste
             onClick={() => {
-              void umstellen(rechnung, 'BEZAHLT');
+              // Alte Meldungen gelten dem Schritt davor; was jetzt schiefgeht, sagt der Dialog.
+              setzeFehler(null);
+              setzeAbweisung(null);
+              setzeZahlungsfrage(true);
             }}
             disabled={laeuft}
             symbol={<IconCircleCheck size={SYMBOL_TASTE} stroke={1.8} />}
@@ -1579,6 +1669,19 @@ function Rechnungsansicht() {
             }}
             onEnde={() => {
               setzeAbschreibfrage(false);
+            }}
+          />
+        ) : null}
+        {zahlungsfrage ? (
+          <Zahlungsdialog
+            bezeichnung={ueberschriftZu(rechnung)}
+            bestaetigen={(bezahltAm) => bezahlen(rechnung, bezahltAm)}
+            onNeuLaden={() => {
+              void neuLaden(rechnung);
+            }}
+            uebersicht={UEBERSICHT}
+            onEnde={() => {
+              setzeZahlungsfrage(false);
             }}
           />
         ) : null}

@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import NachgetrageneRechnungPage from './NachgetrageneRechnungPage';
+import NachtragMaske from './NachtragMaske';
 import { KopfPfadProvider } from '../components/KopfPfad';
 import { fetchNachPfad, json, leer, problem } from '../test/fetchNachPfad';
 import { alsRolle } from '../test/rechteDoppel';
@@ -79,6 +80,27 @@ function tasten(): readonly string[] {
 async function waehle(nutzer: ReturnType<typeof userEvent.setup>, eintrag: string) {
   await nutzer.click(screen.getByRole('button', { name: 'Aktionen für diese Rechnung' }));
   await nutzer.click(await screen.findByRole('menuitem', { name: eintrag }));
+}
+
+/** Oeffnet mit „Als bezahlt markieren" den Dialog zum Zahlungsdatum (#507, Kriterium 11). */
+async function zahlungsdialog(nutzer: ReturnType<typeof userEvent.setup>): Promise<HTMLElement> {
+  await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+  return screen.findByRole('dialog', { name: 'Rechnung RE-2026-014 als bezahlt markieren' });
+}
+
+/** Markiert ueber den Dialog als bezahlt, mit dem genannten Datum oder der Vorbelegung. */
+async function markiereBezahlt(
+  nutzer: ReturnType<typeof userEvent.setup>,
+  bezahltAm?: string,
+): Promise<HTMLElement> {
+  const dialog = await zahlungsdialog(nutzer);
+  if (bezahltAm !== undefined) {
+    const feld = within(dialog).getByLabelText(/Zahlungsdatum/u);
+    await nutzer.clear(feld);
+    await nutzer.type(feld, bezahltAm);
+  }
+  await nutzer.click(within(dialog).getByRole('button', { name: 'Als bezahlt markieren' }));
+  return dialog;
 }
 
 /** Die Eintraege des ⋯-Menues. */
@@ -267,16 +289,16 @@ describe('NachgetrageneRechnungPage — Zustand (Kriterium 8, E24)', () => {
     },
   );
 
-  it('setzt sie ueber den eigenen Weg auf bezahlt und zeigt danach den neuen Zustand', async () => {
+  it('setzt sie ueber den eigenen Weg mit Zahlungsdatum auf bezahlt (Kriterium 11)', async () => {
     const fetchMock = fetchNachPfad({
       [WEG]: json(200, GESTELLT),
-      [WEG_ZUSTAND]: json(200, BEZAHLT),
+      [WEG_ZUSTAND]: json(200, { ...BEZAHLT, bezahltAm: '2026-03-20' }),
     });
     const nutzer = userEvent.setup();
 
     renderSeite();
     await geladen();
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    await markiereBezahlt(nutzer, '2026-03-20');
 
     expect(
       await within(screen.getByTestId('kopfkarte-chips')).findByText('Bezahlt'),
@@ -285,10 +307,12 @@ describe('NachgetrageneRechnungPage — Zustand (Kriterium 8, E24)', () => {
       '/api/nachgetragene-rechnungen/7/zustand',
       expect.objectContaining({
         method: 'PUT',
-        body: JSON.stringify({ zustand: 'BEZAHLT' }),
+        body: JSON.stringify({ zustand: 'BEZAHLT', bezahltAm: '2026-03-20' }),
         headers: expect.objectContaining({ 'If-Match': '"3"' }) as unknown,
       }),
     );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByTestId('nachtrag-angaben')).toHaveTextContent('Bezahlt am20.03.2026');
   });
 
   it('fragt vor dem Abschreiben nach und schickt erst nach der Bestaetigung', async () => {
@@ -361,6 +385,22 @@ describe('NachgetrageneRechnungPage — Zustand (Kriterium 8, E24)', () => {
 
   it('meldet einen Ausfall beim Umstellen mit eigenem Satz', async () => {
     fetchNachPfad({
+      [WEG]: json(200, BEZAHLT),
+      [WEG_ZUSTAND]: () => Promise.reject(new Error('weg')),
+    });
+    const nutzer = userEvent.setup();
+
+    renderSeite();
+    await geladen();
+    await nutzer.click(screen.getByRole('button', { name: 'Zurück auf gestellt' }));
+
+    expect(
+      await screen.findByText('Der Zustand wurde nicht geändert. Bitte später erneut versuchen.'),
+    ).toBeInTheDocument();
+  });
+
+  it('meldet einen Ausfall beim Markieren als bezahlt im Dialog', async () => {
+    fetchNachPfad({
       [WEG]: json(200, GESTELLT),
       [WEG_ZUSTAND]: () => Promise.reject(new Error('weg')),
     });
@@ -368,10 +408,10 @@ describe('NachgetrageneRechnungPage — Zustand (Kriterium 8, E24)', () => {
 
     renderSeite();
     await geladen();
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    const dialog = await markiereBezahlt(nutzer);
 
     expect(
-      await screen.findByText('Der Zustand wurde nicht geändert. Bitte später erneut versuchen.'),
+      await within(dialog).findByText('Das Zahlungsdatum konnte nicht gespeichert werden.'),
     ).toBeInTheDocument();
   });
 });
@@ -379,18 +419,35 @@ describe('NachgetrageneRechnungPage — Zustand (Kriterium 8, E24)', () => {
 describe('NachgetrageneRechnungPage — Deaktiviert', () => {
   it('sperrt die Zustandstaste, solange das Umstellen laeuft', async () => {
     const halt = haltenderWeg();
+    fetchNachPfad({ [WEG]: json(200, BEZAHLT), [WEG_ZUSTAND]: halt.weg });
+    const nutzer = userEvent.setup();
+
+    renderSeite();
+    await geladen();
+    await nutzer.click(screen.getByRole('button', { name: 'Zurück auf gestellt' }));
+
+    expect(screen.getByRole('button', { name: 'Zurück auf gestellt' })).toBeDisabled();
+
+    halt.freigeben(json(200, GESTELLT));
+
+    expect(await screen.findByRole('button', { name: 'Als bezahlt markieren' })).toBeEnabled();
+  });
+
+  it('sperrt den Dialog, solange das Markieren als bezahlt laeuft', async () => {
+    const halt = haltenderWeg();
     fetchNachPfad({ [WEG]: json(200, GESTELLT), [WEG_ZUSTAND]: halt.weg });
     const nutzer = userEvent.setup();
 
     renderSeite();
     await geladen();
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    const dialog = await markiereBezahlt(nutzer);
 
-    expect(screen.getByRole('button', { name: 'Als bezahlt markieren' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Als bezahlt markieren' })).toBeDisabled();
 
     halt.freigeben(json(200, BEZAHLT));
 
     expect(await screen.findByRole('button', { name: 'Zurück auf gestellt' })).toBeEnabled();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });
 
@@ -534,7 +591,7 @@ function nacheinander(...antworten: readonly (() => Response)[]): () => Response
 }
 
 describe('NachgetrageneRechnungPage — gleichzeitig arbeiten (#411, Kriterium 4; Plan #415)', () => {
-  it('Szenario: abgewiesener Zustandswechsel — Konfliktmeldung, Neu laden holt den neuen Stand', async () => {
+  it('Szenario: abgewiesener Zustandswechsel — Meldung im Dialog, Neu laden holt den neuen Stand', async () => {
     const fetchMock = fetchNachPfad({
       [WEG]: nacheinander(json(200, GESTELLT), json(200, BEZAHLT)),
       [WEG_ZUSTAND]: nacheinander(abweisung('Anna'), json(200, { ...GESTELLT, version: 5 })),
@@ -543,20 +600,24 @@ describe('NachgetrageneRechnungPage — gleichzeitig arbeiten (#411, Kriterium 4
 
     renderSeite();
     await geladen();
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    const dialog = await markiereBezahlt(nutzer, '2026-03-20');
 
-    // Nichts ist umgestellt, und die Meldung nennt Anna statt eines Ausfalls.
-    const meldung = await screen.findByRole('alert');
+    // Nichts ist umgestellt, und die Meldung im Dialog nennt Anna statt eines Ausfalls (#507,
+    // Kriterium 18); ueber der Kopfkarte steht keine, und das eingegebene Datum bleibt.
+    const meldung = await within(dialog).findByRole('alert');
     expect(meldung).toHaveTextContent('Nicht ausgeführt');
     expect(meldung).toHaveTextContent('Anna hat diesen Eintrag inzwischen geändert (10:42).');
     expect(meldung).not.toHaveTextContent('Bitte später erneut versuchen');
+    expect(screen.getAllByRole('alert')).toEqual([meldung]);
+    expect(within(dialog).getByLabelText(/Zahlungsdatum/u)).toHaveValue('2026-03-20');
     expect(within(screen.getByTestId('kopfkarte-chips')).getByText('Gestellt')).toBeInTheDocument();
 
     // Neu laden: Annas Stand — bereits bezahlt — samt neuer Version; eigene Eingaben gibt es nicht.
-    await nutzer.click(screen.getByRole('button', { name: 'Neu laden' }));
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Neu laden' }));
     expect(
       await within(screen.getByTestId('kopfkarte-chips')).findByText('Bezahlt'),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Deine Eingaben' })).not.toBeInTheDocument();
 
@@ -575,14 +636,14 @@ describe('NachgetrageneRechnungPage — gleichzeitig arbeiten (#411, Kriterium 4
 
   it('meldet einen Ausfall beim Neu laden und laesst die Konfliktmeldung stehen', async () => {
     fetchNachPfad({
-      [WEG]: nacheinander(json(200, GESTELLT), problem(503, 'kaputt')),
+      [WEG]: nacheinander(json(200, BEZAHLT), problem(503, 'kaputt')),
       [WEG_ZUSTAND]: abweisung('Anna'),
     });
     const nutzer = userEvent.setup();
 
     renderSeite();
     await geladen();
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    await nutzer.click(screen.getByRole('button', { name: 'Zurück auf gestellt' }));
     await nutzer.click(await screen.findByRole('button', { name: 'Neu laden' }));
 
     expect(
@@ -635,14 +696,156 @@ describe('NachgetrageneRechnungPage — gelöscht (#411, Kriterium 6; Plan #415,
 
     renderSeite();
     await geladen();
-    await nutzer.click(screen.getByRole('button', { name: 'Als bezahlt markieren' }));
+    const dialog = await markiereBezahlt(nutzer);
 
-    const meldung = await screen.findByRole('alert');
+    const meldung = await within(dialog).findByRole('alert');
     expect(meldung).toHaveTextContent('Anna hat diesen Eintrag inzwischen gelöscht (10:42).');
     expect(within(meldung).getByRole('link', { name: 'Zur Übersicht' })).toHaveAttribute(
       'href',
       '/rechnungen',
     );
     expect(screen.queryByRole('button', { name: 'Neu laden' })).not.toBeInTheDocument();
+  });
+});
+
+describe('NachgetrageneRechnungPage — Fälligkeit und Zahlungsdatum (#507, Kriterien 10, 11, 13, 15, 17, 20; Plan #587, E8, E14)', () => {
+  /** Dieselbe Rechnung, bezahlt am 16.03.2026. */
+  const BEZAHLT_MIT_DATUM = { ...BEZAHLT, bezahltAm: '2026-03-16' };
+
+  function angaben(): HTMLElement {
+    return screen.getByTestId('nachtrag-angaben');
+  }
+
+  it.each([
+    ['GESTELLT', GESTELLT],
+    ['BEZAHLT', BEZAHLT_MIT_DATUM],
+    ['ABGESCHRIEBEN', ABGESCHRIEBEN],
+  ])('nennt im Zustand %s keine Fälligkeit und kein Kennzeichen (Kriterium 10)', async (_, nachtrag) => {
+    fetchNachPfad({ [WEG]: json(200, nachtrag) });
+
+    renderSeite();
+    await geladen();
+
+    expect(screen.queryByText('Fällig am')).not.toBeInTheDocument();
+    expect(screen.queryByText('Überfällig')).not.toBeInTheDocument();
+  });
+
+  it('nennt an der bezahlten Rechnung „Bezahlt am" mit Datum (Kriterium 13)', async () => {
+    fetchNachPfad({ [WEG]: json(200, BEZAHLT_MIT_DATUM) });
+
+    renderSeite();
+    await geladen();
+
+    expect(angaben()).toHaveTextContent('Bezahlt am16.03.2026');
+  });
+
+  it('zeigt an einer bezahlten Rechnung ohne Zahlungsdatum an dessen Stelle nichts (Kriterium 15)', async () => {
+    fetchNachPfad({ [WEG]: json(200, BEZAHLT) });
+
+    renderSeite();
+    await geladen();
+
+    expect(angaben()).not.toHaveTextContent('Bezahlt am');
+  });
+
+  it('öffnet mit „Als bezahlt markieren" den Dialog und schickt vorher nichts (Kriterium 11)', async () => {
+    const fetchMock = fetchNachPfad({ [WEG]: json(200, GESTELLT) });
+    const nutzer = userEvent.setup();
+
+    renderSeite();
+    await geladen();
+    const dialog = await zahlungsdialog(nutzer);
+
+    expect(within(dialog).getByLabelText(/Zahlungsdatum/u)).toBeRequired();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/nachgetragene-rechnungen/7/zustand',
+      expect.anything(),
+    );
+    await nutzer.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('zeigt die Abweisung am Zahlungsdatum im Dialog; die Rechnung bleibt gestellt (Kriterium 12)', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, GESTELLT),
+      [WEG_ZUSTAND]: problem(422, 'Die Angaben sind nicht gültig.', {
+        bezahltAm: ['Das Zahlungsdatum darf nicht in der Zukunft liegen.'],
+      }),
+    });
+    const nutzer = userEvent.setup();
+
+    renderSeite();
+    await geladen();
+    const dialog = await markiereBezahlt(nutzer, '2099-01-01');
+
+    expect(
+      await within(dialog).findByText('Das Zahlungsdatum darf nicht in der Zukunft liegen.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Zahlungsdatum/u)).toHaveValue('2099-01-01');
+    expect(within(screen.getByTestId('kopfkarte-chips')).getByText('Gestellt')).toBeInTheDocument();
+  });
+
+  it('zeigt ReadOnly das Zahlungsdatum, aber keine Taste (Kriterium 17)', async () => {
+    alsRolle('READ_ONLY');
+    fetchNachPfad({ [WEG]: json(200, BEZAHLT_MIT_DATUM) });
+
+    renderSeite();
+    await geladen();
+
+    expect(angaben()).toHaveTextContent('Bezahlt am16.03.2026');
+    expect(screen.queryByRole('button', { name: 'Zurück auf gestellt' })).not.toBeInTheDocument();
+  });
+
+  it('zeigt ReadOnly an der gestellten Rechnung kein „Als bezahlt markieren" (Kriterium 17)', async () => {
+    alsRolle('READ_ONLY');
+    fetchNachPfad({ [WEG]: json(200, GESTELLT) });
+
+    renderSeite();
+    await geladen();
+
+    expect(
+      screen.queryByRole('button', { name: 'Als bezahlt markieren' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('Szenario: Rechnungsdatum nach dem Zahlungsdatum — Meldung am Feld, die Eingaben bleiben (Kriterium 20, E8)', async () => {
+    const meldung = 'Das Rechnungsdatum darf nicht nach dem Zahlungsdatum liegen.';
+    fetchNachPfad({
+      'GET /api/firmen?suche=&auchStillgelegte=true': json(200, {
+        firmen: [{ id: 5, name: 'Adler AG', ort: 'Bremen', aktiveAnsprechpartner: 1, aktiv: true }],
+        gesamt: 1,
+      }),
+      [WEG]: json(200, BEZAHLT_MIT_DATUM),
+      'PUT /api/nachgetragene-rechnungen/7': problem(422, 'Die Angaben sind nicht gültig.', {
+        rechnungDatum: [meldung],
+      }),
+    });
+    const nutzer = userEvent.setup();
+
+    renderMitTheme(
+      <MemoryRouter initialEntries={['/rechnungen/nachgetragen/7/bearbeiten']}>
+        <KopfPfadProvider>
+          <Routes>
+            <Route path="/rechnungen/nachgetragen/:id" element={<NachgetrageneRechnungPage />} />
+            <Route path="/rechnungen/nachgetragen/:id/bearbeiten" element={<NachtragMaske />} />
+          </Routes>
+          <Adresse />
+        </KopfPfadProvider>
+      </MemoryRouter>,
+    );
+    await screen.findByRole('combobox', { name: 'Kunde' });
+    const datum = screen.getByLabelText(/^Rechnungsdatum/u);
+    await nutzer.clear(datum);
+    await nutzer.type(datum, '2026-03-20');
+    const nummer = screen.getByRole('textbox', { name: 'Rechnungsnummer' });
+    await nutzer.clear(nummer);
+    await nutzer.type(nummer, 'RE-2026-015');
+    await nutzer.click(screen.getByRole('button', { name: 'Speichern' }));
+
+    expect(await screen.findByText(meldung)).toBeInTheDocument();
+    expect(datum).toHaveAccessibleDescription(meldung);
+    expect(datum).toHaveValue('2026-03-20');
+    expect(nummer).toHaveValue('RE-2026-015');
+    expect(screen.getByTestId('adresse')).toHaveTextContent('/rechnungen/nachgetragen/7/bearbeiten');
   });
 });
