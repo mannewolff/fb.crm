@@ -344,6 +344,24 @@ class AngebotsdokumentIT extends AbstractIntegrationTest {
     assertThat(angebot(angebotId).angebotsnummer()).isEqualTo(SIEBEN);
   }
 
+  @Test
+  @DisplayName("Szenario: Kein Angebotsdokument als Kleinunternehmer")
+  void keinAngebotsdokumentAlsKleinunternehmer() {
+    // Given — der Schalter ist eingeschaltet, das Angebot geht an einen Kunden in Deutschland
+    // (#556 Kriterium 16, Plan #608, E12).
+    final long angebotId = angebotMitZweiPositionen("100.00");
+    rechnungseinstellungenSetzen("19.00", true);
+
+    // When
+    final ResponseEntity<String> antwort = erzeuge(angebotId, ich, String.class);
+
+    // Then — kein Dokument, keine Nummer, der Kleinunternehmer-Betrieb als Grund.
+    assertThat(antwort.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    assertThat(antwort.getBody())
+        .contains("\"detail\":\"Im Kleinunternehmer-Betrieb entsteht kein Angebotsdokument.\"");
+    keinDokumentUndKeineNummer(angebotId);
+  }
+
   // ---------------------------------------------------------------- weitere Faelle
 
   @Test
@@ -763,12 +781,17 @@ class AngebotsdokumentIT extends AbstractIntegrationTest {
   }
 
   private void rechnungseinstellungenSetzen(final String steuersatz) {
+    rechnungseinstellungenSetzen(steuersatz, false);
+  }
+
+  private void rechnungseinstellungenSetzen(
+      final String steuersatz, final boolean kleinunternehmer) {
     final Map<String, Object> rumpf = new LinkedHashMap<>();
     rumpf.put("nummerMuster", "{NNNN}-{JJJJ}");
     rumpf.put("naechsteNummer", Integer.valueOf(1));
     rumpf.put("steuersatz", steuersatz);
     rumpf.put("zahlungszielTage", Integer.valueOf(14));
-    rumpf.put("kleinunternehmer", false);
+    rumpf.put("kleinunternehmer", kleinunternehmer);
     assertThat(
             rest.exchange(
                     "/api/rechnung/einstellungen",

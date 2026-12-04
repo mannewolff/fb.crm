@@ -482,6 +482,14 @@ describe('Szenarien des Fachplans (E16)', () => {
     expect(rollen).toMatch(/ReadOnly liest alles[\s\S]*Einstellungen\s+der Angebote/u);
   });
 
+  it('Szenario: Kein Angebotsdokument als Kleinunternehmer (#556, Kriterium 16)', () => {
+    const text = unterabschnitt(abschnitt('bedienung', 'Angebote'), 'Das Angebotsdokument');
+
+    expect(text).toMatch(/Schalter „Kleinunternehmer nach § 19 UStG" eingeschaltet/u);
+    expect(text).toMatch(/„Im\s+Kleinunternehmer-Betrieb entsteht kein Angebotsdokument\."/u);
+    expect(text).toMatch(/Kleinunternehmer[\s\S]*vor der Liste fehlender Angaben/u);
+  });
+
   it('Szenario: Arbeitszeit je Person (Kriterium 10, #410)', () => {
     const text = abschnitt('bedienung', 'Arbeitszeit');
 

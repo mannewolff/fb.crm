@@ -23,6 +23,19 @@ class AngebotAusserhalbDesUmfangsTest {
   }
 
   @Test
+  void kleinunternehmer_thenTheSentenceOfThePlan() {
+    // #556 Kriterium 16, Plan #608, E12.
+    assertThat(AngebotAusserhalbDesUmfangs.KLEINUNTERNEHMER)
+        .isEqualTo("Im Kleinunternehmer-Betrieb entsteht kein Angebotsdokument.");
+  }
+
+  @Test
+  void new_givenKleinunternehmer_thenTheMessageIsTheGrund() {
+    assertThat(new AngebotAusserhalbDesUmfangs(AngebotAusserhalbDesUmfangs.KLEINUNTERNEHMER))
+        .hasMessage("Im Kleinunternehmer-Betrieb entsteht kein Angebotsdokument.");
+  }
+
+  @Test
   void new_givenAusland_thenTheMessageIsTheGrund() {
     assertThat(new AngebotAusserhalbDesUmfangs(AngebotAusserhalbDesUmfangs.AUSLAND))
         .hasMessage("Ein Angebotsdokument entsteht nur für Kunden in Deutschland.");

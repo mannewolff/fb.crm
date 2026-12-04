@@ -649,6 +649,10 @@ bleiben dort als Anlagen erhalten, und die Nummer bleibt sichtbar.
 
 Wann kein Dokument entsteht:
 
+- Ist in den Rechnungseinstellungen der Schalter „Kleinunternehmer nach § 19 UStG" eingeschaltet,
+  entsteht kein Angebotsdokument: Die Taste bleibt, aber fb.crm erzeugt nichts und meldet „Im
+  Kleinunternehmer-Betrieb entsteht kein Angebotsdokument.". Diese Meldung kommt vor allen anderen
+  Gründen und vor der Liste fehlender Angaben. Schon erzeugte Angebotsdokumente bleiben unverändert.
 - Hat das Angebot keine Position, ist die Taste gesperrt, und daneben steht „Das Angebot braucht
   mindestens eine Position."
 - Sitzt die Firma nicht in Deutschland oder beträgt der Steuersatz der Rechnungseinstellungen 0 %,

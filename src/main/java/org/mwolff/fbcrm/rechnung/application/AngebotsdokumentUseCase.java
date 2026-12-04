@@ -47,10 +47,11 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p><b>Eine Transaktion, in dieser Reihenfolge</b> (E6): Angebot mit Sperre lesen, den vorgelegten
  * Stand vergleichen, storniert und intern abweisen, ohne Position abweisen, den Umfang pruefen
- * (Land, Steuersatz — vor den Pflichtangaben, Kriterium 21), die Pflichtangaben pruefen, dann die
- * Nummer nehmen oder ziehen, gegen vergebene Nummern pruefen, setzen, drucken, ablegen und zuletzt
- * die Nummer schreiben. Alles, was abweist, kostet so keine Nummer (Kriterien 7, 15, 21), und
- * scheitert das Ablegen, rollt mit der Transaktion auch der Zaehler zurueck.
+ * (Kleinunternehmer-Betrieb, Land, Steuersatz — vor den Pflichtangaben, Kriterium 21; #556
+ * Kriterium 16), die Pflichtangaben pruefen, dann die Nummer nehmen oder ziehen, gegen vergebene
+ * Nummern pruefen, setzen, drucken, ablegen und zuletzt die Nummer schreiben. Alles, was abweist,
+ * kostet so keine Nummer (Kriterien 7, 15, 21), und scheitert das Ablegen, rollt mit der
+ * Transaktion auch der Zaehler zurueck.
  *
  * <p><b>Zwei gleichzeitige erste Erzeugungen desselben Angebots</b> reiht die Sperre auf der
  * Angebotszeile: Die zweite liest das Angebot erst, wenn die erste festgeschrieben hat, und findet
@@ -129,8 +130,8 @@ public class AngebotsdokumentUseCase {
    * @throws AngebotGeaendert wenn das Angebot inzwischen einen anderen Stand hat
    * @throws AngebotsdokumentNichtMoeglich wenn das Angebot storniert oder intern ist
    * @throws AngebotOhnePosition wenn das Angebot keine Position traegt
-   * @throws AngebotAusserhalbDesUmfangs wenn die Firma nicht in Deutschland sitzt oder der
-   *     Steuersatz 0 % betraegt
+   * @throws AngebotAusserhalbDesUmfangs wenn der Kleinunternehmer-Betrieb eingeschaltet ist, die
+   *     Firma nicht in Deutschland sitzt oder der Steuersatz 0 % betraegt
    * @throws AngebotsangabenFehlen wenn eine Pflichtangabe fehlt
    * @throws AngebotsnummerSchonVergeben wenn die gezogene Nummer schon ein anderes Angebot traegt
    */
@@ -144,7 +145,7 @@ public class AngebotsdokumentUseCase {
     pruefeZustand(angebot);
     final Firma firma = firmen.findById(angebot.firmaId()).orElseThrow(FirmaNichtGefunden::new);
     final Rechnungseinstellungen satz = rechnungseinstellungen.lies();
-    pruefeUmfang(firma, satz.steuersatz());
+    pruefeUmfang(firma, satz);
     final EigeneAngaben eigene = eigeneAngaben.lies();
     Angebotspflichtangaben.pruefe(eigene, firma);
 
@@ -173,12 +174,19 @@ public class AngebotsdokumentUseCase {
     }
   }
 
-  /* Kriterium 21: nur fuer Kunden in Deutschland und mit einem Steuersatz ueber 0 % (E11). */
-  private static void pruefeUmfang(final Firma firma, final BigDecimal steuersatz) {
+  /*
+   * Kriterium 21: nur fuer Kunden in Deutschland und mit einem Steuersatz ueber 0 % (E11). Davor
+   * der Kleinunternehmer-Betrieb (#556 Kriterium 16, Plan #608, E12): Ist er eingeschaltet,
+   * entsteht gar kein Angebotsdokument, gleich wo der Kunde sitzt und welcher Satz gespeichert ist.
+   */
+  private static void pruefeUmfang(final Firma firma, final Rechnungseinstellungen satz) {
+    if (satz.kleinunternehmer()) {
+      throw new AngebotAusserhalbDesUmfangs(AngebotAusserhalbDesUmfangs.KLEINUNTERNEHMER);
+    }
     if (!INLAND.equals(firma.anschrift().land())) {
       throw new AngebotAusserhalbDesUmfangs(AngebotAusserhalbDesUmfangs.AUSLAND);
     }
-    if (steuersatz.signum() == 0) {
+    if (satz.steuersatz().signum() == 0) {
       throw new AngebotAusserhalbDesUmfangs(AngebotAusserhalbDesUmfangs.OHNE_STEUER);
     }
   }

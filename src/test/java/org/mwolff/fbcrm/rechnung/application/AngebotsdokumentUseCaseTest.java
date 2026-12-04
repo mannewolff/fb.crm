@@ -203,8 +203,13 @@ class AngebotsdokumentUseCaseTest {
   }
 
   private static Rechnungseinstellungen satz(final String steuersatz) {
+    return satz(steuersatz, false);
+  }
+
+  private static Rechnungseinstellungen satz(
+      final String steuersatz, final boolean kleinunternehmer) {
     return new Rechnungseinstellungen(
-        new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal(steuersatz), 14, false);
+        new Nummernmuster("{NNNN}-{JJJJ}"), new BigDecimal(steuersatz), 14, kleinunternehmer);
   }
 
   private void liegtVor(final Angebot angebot) {
@@ -212,9 +217,14 @@ class AngebotsdokumentUseCaseTest {
   }
 
   private void geprueft(final Angebot angebot, final Firma firma, final String steuersatz) {
+    geprueft(angebot, firma, satz(steuersatz));
+  }
+
+  private void geprueft(
+      final Angebot angebot, final Firma firma, final Rechnungseinstellungen einstellungen) {
     liegtVor(angebot);
     when(firmen.findById(FIRMA)).thenReturn(Optional.of(firma));
-    when(rechnungseinstellungen.lies()).thenReturn(satz(steuersatz));
+    when(rechnungseinstellungen.lies()).thenReturn(einstellungen);
   }
 
   private void bereit(final Angebot angebot) {
@@ -325,6 +335,33 @@ class AngebotsdokumentUseCaseTest {
     // When / Then
     assertThatThrownBy(() -> useCase.erzeuge(ANGEBOT, STAND, KONTO))
         .isInstanceOf(FirmaNichtGefunden.class);
+    keineNummerVerbraucht();
+  }
+
+  @Test
+  void erzeuge_asKleinunternehmerInOesterreichOhneOrtWithNullProzent_thenKleinunternehmerFirst() {
+    // Given — #556 Kriterium 16 (Plan #608, E12): der Kleinunternehmer-Betrieb ist die erste
+    // Umfangspruefung, vor Ausland, vor 0 % und vor den fehlenden Angaben.
+    geprueft(offen(), firma(null, "AT"), satz("0.00", true));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.erzeuge(ANGEBOT, STAND, KONTO))
+        .isInstanceOf(AngebotAusserhalbDesUmfangs.class)
+        .hasMessage(AngebotAusserhalbDesUmfangs.KLEINUNTERNEHMER);
+    verifyNoInteractions(eigeneAngaben, angebotseinstellungen);
+    keineNummerVerbraucht();
+  }
+
+  @Test
+  void erzeuge_asKleinunternehmerForAFirmaInDeutschland_thenNoDokumentAndNoNummer() {
+    // Given — alles andere wuerde tragen: Deutschland, 19 % gespeichert, alle Angaben da.
+    geprueft(offen(), firma("Bremen", "DE"), satz("19.00", true));
+
+    // When / Then
+    assertThatThrownBy(() -> useCase.erzeuge(ANGEBOT, STAND, KONTO))
+        .isInstanceOf(AngebotAusserhalbDesUmfangs.class)
+        .hasMessage(AngebotAusserhalbDesUmfangs.KLEINUNTERNEHMER);
+    verifyNoInteractions(eigeneAngaben, angebotseinstellungen);
     keineNummerVerbraucht();
   }
 
