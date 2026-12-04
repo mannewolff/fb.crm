@@ -23,6 +23,11 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  * an ihrem Angebot. Der Bruttobetrag ist bei der geschriebenen gerechnet — mit dem Steuersatz, der
  * fuer sie gilt (Kriterium 14) —, bei der nachgetragenen der erfasste (#254, Kriterium 3).
  *
+ * <p><b>Faelligkeit und Zahlungsdatum</b> (Plan #587, E1, E3, E9): Ob eine Zeile ueberfaellig ist,
+ * entscheidet der Aufrufer mit dem heutigen Tag nach deutscher Zeit; die Oberflaeche rechnet
+ * nichts. Wie viele Tage, nennt die Zeile nicht — die Liste zeigt keine Tageszahl, nur die Seite
+ * der Rechnung. Die nachgetragene Rechnung hat nie eine Faelligkeit (#507, Kriterium 10).
+ *
  * @param nachgetragen ob die Rechnung nachgetragen und nicht von fb.crm geschrieben ist
  * @param id Kennung der Rechnung im Raum ihrer Art
  * @param nummer die Rechnungsnummer, oder {@code null} im Entwurf
@@ -34,6 +39,10 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  * @param hatDokument ob ein Dokument hinterlegt ist
  * @param storno Grund und Verweis des Stornos, {@link Stornoangaben#KEINE} ohne Storno und bei der
  *     nachgetragenen Rechnung (Plan #514, E10, E11)
+ * @param faelligAm der Tag der Faelligkeit, oder {@code null} bei Entwurf, Stornorechnung und
+ *     nachgetragener Rechnung (Plan #587, E1, E9)
+ * @param ueberfaellig ob die Rechnung heute nach deutscher Zeit ueberfaellig ist (E3)
+ * @param bezahltAm der Tag, an dem das Geld kam, oder {@code null} (Plan #587, E7)
  */
 public record Rechnungslistenzeile(
     boolean nachgetragen,
@@ -45,7 +54,10 @@ public record Rechnungslistenzeile(
     BigDecimal brutto,
     Rechnungszustand zustand,
     boolean hatDokument,
-    Stornoangaben storno) {
+    Stornoangaben storno,
+    @Nullable LocalDate faelligAm,
+    boolean ueberfaellig,
+    @Nullable LocalDate bezahltAm) {
 
   /**
    * Die Zeile einer von fb.crm geschriebenen Rechnung.
@@ -56,13 +68,16 @@ public record Rechnungslistenzeile(
    * @param brutto der Bruttobetrag mit dem Steuersatz, der fuer diese Rechnung gilt
    * @param gegenstueck an der stornierten Rechnung ihre Stornorechnung, an der Stornorechnung ihr
    *     Ursprung, sonst {@code null}
+   * @param heute der heutige Tag nach deutscher Zeit
    */
   static Rechnungslistenzeile vonRechnung(
       final Rechnung rechnung,
       final long firmaId,
       final String firmaName,
       final BigDecimal brutto,
-      final @Nullable Rechnung gegenstueck) {
+      final @Nullable Rechnung gegenstueck,
+      final LocalDate heute) {
+    final Faelligkeitsangaben faelligkeit = Faelligkeitsangaben.fuer(rechnung, heute);
     return new Rechnungslistenzeile(
         false,
         rechnung.requireId(),
@@ -73,7 +88,10 @@ public record Rechnungslistenzeile(
         brutto,
         rechnung.zustand(),
         rechnung.pdfSchluessel() != null,
-        Stornoangaben.fuer(rechnung, gegenstueck));
+        Stornoangaben.fuer(rechnung, gegenstueck),
+        faelligkeit.faelligAm(),
+        faelligkeit.ueberfaellig(),
+        rechnung.bezahltAm());
   }
 
   /**
@@ -94,6 +112,9 @@ public record Rechnungslistenzeile(
         rechnung.brutto(),
         rechnung.zustand(),
         rechnung.pdfSchluessel() != null,
-        Stornoangaben.KEINE);
+        Stornoangaben.KEINE,
+        null,
+        false,
+        rechnung.bezahltAm());
   }
 }

@@ -33,6 +33,9 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
    * {@code brutto} kommt gerechnet und steht in keiner Spalte — mit dem Steuersatz, der fuer diese
    * Rechnung gilt (Kriterium 14); bei einer nachgetragenen ist er der erfasste.
    *
+   * <p>{@code faelligAm} und {@code ueberfaellig} rechnet der Server nach deutscher Zeit (Plan
+   * #587, E3); eine Tageszahl traegt die Zeile nicht, die zeigt nur die Seite der Rechnung.
+   *
    * <p>{@code nachgetragen} sagt die Art und damit, in welchem Kennungsraum {@code id} steht;
    * {@code dokument}, ob etwas herunterzuladen ist — die Oberflaeche schliesst das nicht mehr aus
    * dem Zustand (Plan #259, E18).
@@ -52,6 +55,10 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
    *     {@code null}
    * @param ursprung an der Stornorechnung der Verweis auf die Rechnung, die sie aufhebt, sonst
    *     {@code null}
+   * @param faelligAm der Tag der Faelligkeit, oder {@code null} bei Entwurf, Stornorechnung und
+   *     nachgetragener Rechnung (Plan #587, E1, E9)
+   * @param ueberfaellig ob die Rechnung heute nach deutscher Zeit ueberfaellig ist (E3)
+   * @param bezahltAm der Tag, an dem das Geld kam, oder {@code null} (Plan #587, E7)
    */
   public record Zeile(
       long id,
@@ -65,7 +72,10 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
       boolean dokument,
       @Nullable String stornoGrund,
       @Nullable RechnungsverweisResponse stornorechnung,
-      @Nullable RechnungsverweisResponse ursprung) {
+      @Nullable RechnungsverweisResponse ursprung,
+      @Nullable LocalDate faelligAm,
+      boolean ueberfaellig,
+      @Nullable LocalDate bezahltAm) {
 
     static Zeile of(final Rechnungslistenzeile zeile) {
       return new Zeile(
@@ -80,7 +90,10 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
           zeile.hatDokument(),
           zeile.storno().grund(),
           RechnungsverweisResponse.of(zeile.storno().stornorechnung()),
-          RechnungsverweisResponse.of(zeile.storno().ursprung()));
+          RechnungsverweisResponse.of(zeile.storno().ursprung()),
+          zeile.faelligAm(),
+          zeile.ueberfaellig(),
+          zeile.bezahltAm());
     }
   }
 }

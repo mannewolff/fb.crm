@@ -1,8 +1,11 @@
 package org.mwolff.fbcrm.rechnung.web;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -10,6 +13,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +51,7 @@ class RechnungenControllerTest {
     mockMvc =
         MockMvcBuilders.standaloneSetup(new RechnungenController(uebersicht, abrechenbare))
             .setControllerAdvice(new GlobalExceptionHandler(konto -> Optional.empty()))
+            .setMessageConverters(Webdoppel.wandlerWieImBetrieb())
             .build();
   }
 
@@ -67,7 +72,10 @@ class RechnungenControllerTest {
                     new BigDecimal("9520.00"),
                     Rechnungszustand.ENTWURF,
                     false,
-                    Stornoangaben.KEINE),
+                    Stornoangaben.KEINE,
+                    null,
+                    false,
+                    null),
                 new Rechnungslistenzeile(
                     false,
                     6L,
@@ -78,7 +86,10 @@ class RechnungenControllerTest {
                     new BigDecimal("10700.00"),
                     Rechnungszustand.GESTELLT,
                     true,
-                    Stornoangaben.KEINE),
+                    Stornoangaben.KEINE,
+                    LocalDate.of(2026, 10, 10),
+                    true,
+                    null),
                 new Rechnungslistenzeile(
                     true,
                     6L,
@@ -89,7 +100,10 @@ class RechnungenControllerTest {
                     new BigDecimal("119.00"),
                     Rechnungszustand.BEZAHLT,
                     false,
-                    Stornoangaben.KEINE)));
+                    Stornoangaben.KEINE,
+                    null,
+                    false,
+                    LocalDate.of(2026, 9, 12))));
 
     // When / Then — der Entwurf traegt keine Nummer, der Brutto kommt aus dem Anwendungsfall.
     mockMvc
@@ -114,6 +128,68 @@ class RechnungenControllerTest {
         .andExpect(jsonPath("$.rechnungen[2].zustand").value("BEZAHLT"))
         .andExpect(jsonPath("$.rechnungen[2].nachgetragen").value(true))
         .andExpect(jsonPath("$.rechnungen[2].dokument").value(false));
+  }
+
+  @Test
+  void rechnungen_thenEveryZeileCarriesFaelligAmUeberfaelligAndBezahltAm() throws Exception {
+    // Given — Plan #587, E1, E3: der Entwurf ohne Faelligkeit, die gestellte ueberfaellig, die
+    // nachgetragene bezahlt und ohne Faelligkeit (#507, Kriterien 4, 10 und 13).
+    when(uebersicht.rechnungen())
+        .thenReturn(
+            List.of(
+                zeile(false, null, Rechnungszustand.ENTWURF, null, false, null),
+                zeile(
+                    false,
+                    "R26-0001",
+                    Rechnungszustand.GESTELLT,
+                    LocalDate.of(2026, 10, 10),
+                    true,
+                    null),
+                zeile(
+                    true,
+                    "AR-17",
+                    Rechnungszustand.BEZAHLT,
+                    null,
+                    false,
+                    LocalDate.of(2026, 9, 12))));
+
+    // When / Then — die Daten in der Form JJJJ-MM-TT, fehlende als null; keine Tageszahl.
+    mockMvc
+        .perform(get("/api/rechnungen"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rechnungen[0].faelligAm").value(nullValue()))
+        .andExpect(jsonPath("$.rechnungen[0].ueberfaellig").value(false))
+        .andExpect(jsonPath("$.rechnungen[0].bezahltAm").value(nullValue()))
+        .andExpect(jsonPath("$.rechnungen[1].faelligAm").value("2026-10-10"))
+        .andExpect(jsonPath("$.rechnungen[1].ueberfaellig").value(true))
+        .andExpect(jsonPath("$.rechnungen[2].faelligAm").value(nullValue()))
+        .andExpect(jsonPath("$.rechnungen[2].ueberfaellig").value(false))
+        .andExpect(jsonPath("$.rechnungen[2].bezahltAm").value("2026-09-12"))
+        .andExpect(content().string(containsString("\"faelligAm\":null")))
+        .andExpect(content().string(not(containsString("tageUeberfaellig"))));
+  }
+
+  private static Rechnungslistenzeile zeile(
+      final boolean nachgetragen,
+      final @Nullable String nummer,
+      final Rechnungszustand zustand,
+      final @Nullable LocalDate faelligAm,
+      final boolean ueberfaellig,
+      final @Nullable LocalDate bezahltAm) {
+    return new Rechnungslistenzeile(
+        nachgetragen,
+        6L,
+        nummer,
+        Webdoppel.FIRMA,
+        Webdoppel.FIRMENNAME,
+        LocalDate.of(2026, 9, 30),
+        BigDecimal.ONE,
+        zustand,
+        false,
+        Stornoangaben.KEINE,
+        faelligAm,
+        ueberfaellig,
+        bezahltAm);
   }
 
   @Test

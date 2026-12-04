@@ -34,7 +34,10 @@ class RechnungsreihenfolgeTest {
         BigDecimal.ONE,
         Rechnungszustand.GESTELLT,
         false,
-        Stornoangaben.KEINE);
+        Stornoangaben.KEINE,
+        null,
+        false,
+        null);
   }
 
   private static List<Rechnungslistenzeile> sortiert(final List<Rechnungslistenzeile> zeilen) {

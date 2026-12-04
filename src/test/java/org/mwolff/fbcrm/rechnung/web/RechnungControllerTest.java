@@ -184,6 +184,7 @@ class RechnungControllerTest {
                         konto == ANNA ? Optional.of(new Urheber(ANNA, "Anna")) : Optional.empty()))
             .setCustomArgumentResolvers(
                 new Bedingungskopf.Leser(), new AuthenticationPrincipalArgumentResolver())
+            .setMessageConverters(Webdoppel.wandlerWieImBetrieb())
             .build();
   }
 
@@ -321,7 +322,10 @@ class RechnungControllerTest {
                     new Stornoangaben(
                         Webdoppel.STORNOGRUND,
                         null,
-                        new Rechnungsverweis(URSPRUNG, "0001-2026", Webdoppel.RECHNUNGSDATUM))),
+                        new Rechnungsverweis(URSPRUNG, "0001-2026", Webdoppel.RECHNUNGSDATUM)),
+                    null,
+                    false,
+                    null),
                 new Rechnungslistenzeile(
                     false,
                     URSPRUNG,
@@ -335,7 +339,10 @@ class RechnungControllerTest {
                     new Stornoangaben(
                         Webdoppel.STORNOGRUND,
                         new Rechnungsverweis(STORNORECHNUNG, "0002-2026", Webdoppel.STORNODATUM),
-                        null))));
+                        null),
+                    LocalDate.of(2026, 10, 10),
+                    false,
+                    null)));
 
     // When / Then
     liste
@@ -446,6 +453,70 @@ class RechnungControllerTest {
         .andExpect(jsonPath("$.zahlungszielTage").doesNotExist())
         .andExpect(jsonPath("$.empfaenger").doesNotExist())
         .andExpect(jsonPath("$.absender").doesNotExist());
+  }
+
+  @Test
+  void lesen_forAGestellteRechnungNotOverdue_thenFaelligAmAsDateAndTageUeberfaelligIsNull()
+      throws Exception {
+    // Given — Plan #587, E3: 30. September plus 14 Tage, nicht ueberfaellig.
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(Webdoppel.ansicht(Webdoppel.gestelltMitKopien("0001-2026", "80.00"), "0"));
+
+    // When / Then — das Datum in der Form JJJJ-MM-TT, die Tage als null und nicht weggelassen.
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.faelligAm").value("2026-10-14"))
+        .andExpect(jsonPath("$.ueberfaellig").value(false))
+        .andExpect(jsonPath("$.tageUeberfaellig").value(nullValue()))
+        .andExpect(content().string(containsString("\"tageUeberfaellig\":null")))
+        .andExpect(jsonPath("$.bezahltAm").value(nullValue()));
+  }
+
+  @Test
+  void lesen_forAnOverdueRechnung_thenUeberfaelligAndTheNumberOfDays() throws Exception {
+    // Given — #507, Kriterium 7: seit 3 Tagen ueberfaellig.
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(
+            Webdoppel.ansichtUeberfaellig(Webdoppel.gestelltMitKopien("0001-2026", "80.00"), 3L));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.faelligAm").value("2026-10-14"))
+        .andExpect(jsonPath("$.ueberfaellig").value(true))
+        .andExpect(jsonPath("$.tageUeberfaellig").value(3));
+  }
+
+  @Test
+  void lesen_forABezahlteRechnung_thenBezahltAmAsDate() throws Exception {
+    // Given — #507, Kriterium 13: die Seite nennt das Zahlungsdatum.
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(Webdoppel.ansicht(Webdoppel.bezahlt("0001-2026", "80.00"), "0"));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.bezahltAm").value("2026-10-12"))
+        .andExpect(jsonPath("$.faelligAm").value("2026-10-14"))
+        .andExpect(jsonPath("$.ueberfaellig").value(false));
+  }
+
+  @Test
+  void lesen_forAnEntwurf_thenNoFaelligkeit() throws Exception {
+    // Given — E9: ein Entwurf hat keine Faelligkeit.
+    when(lesen.lese(Webdoppel.RECHNUNG))
+        .thenReturn(Webdoppel.ansicht(Webdoppel.entwurf("80.00"), "0"));
+
+    // When / Then
+    mockMvc
+        .perform(get(PFAD))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.faelligAm").value(nullValue()))
+        .andExpect(jsonPath("$.ueberfaellig").value(false))
+        .andExpect(jsonPath("$.tageUeberfaellig").value(nullValue()));
   }
 
   @Test
