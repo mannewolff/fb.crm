@@ -587,6 +587,15 @@ describe('Szenarien des Fachplans (E16)', () => {
     expect(faelligkeit).toMatch(/An\s+den\s+Zahlen\s+ändert\s+sich\s+nichts/u);
   });
 
+  it('Szenario: Überfällige Rechnungen auf der Startseite (#507, Kriterien 8 bis 10 und 19)', () => {
+    const stand = unterabschnitt(abschnitt('bedienung', 'Startseite'), 'Geschäftsstand lesen');
+    expect(stand).toMatch(/„davon\s+überfällig"[\s\S]*Nettobetrag[\s\S]*0,00\s+€/u);
+    expect(stand).toMatch(/„davon\s+überfällig"[^.]*Stand\s+von\s+heute[^.]*gleich\s+welcher\s+Zeitraum/u);
+    expect(stand).toMatch(/Liste\s+der\s+offenen\s+Rechnungen[\s\S]*„Fällig\s+am"[\s\S]*Kennzeichen\s+„Überfällig"/u);
+    expect(stand).toMatch(/überfälligen\s+stehen\s+oben,\s+die\s+älteste\s+Fälligkeit\s+zuerst/u);
+    expect(stand).toMatch(/nachgetragenen\s+Rechnung\s+bleibt\s+„Fällig\s+am"\s+leer/u);
+  });
+
   it('Szenario: Zahlungsdatum an der nachgetragenen Rechnung (#507, Kriterien 10, 11, 19, 20)', () => {
     const bearbeiten = unterabschnitt(abschnitt('bedienung', 'Nachgetragene Rechnungen'), 'Bearbeiten');
     expect(bearbeiten).toMatch(/Zahlungsdatum/u);

@@ -982,6 +982,13 @@ Rechnungen zusammen; entstanden sind sie an diesen Stellen, die Startseite zeigt
    „Abgerechnet". Unter jeder Kennzahl steht in einer eigenen Karte, woraus sie entstanden ist.
    „Offene Rechnungen" und „Angebote in Arbeit" zeigen den Stand von heute, unabhängig vom
    gewählten Zeitraum; „Abgerechnet" zählt nach Rechnungsdatum, nicht nach Zahlungseingang.
+   Die Kachel „Offene Rechnungen" nennt unter der Zahl der Rechnungen die Zeile „davon überfällig"
+   mit dem Nettobetrag der überfälligen Rechnungen, 0,00 € ohne Überfälliges. Auch „davon überfällig"
+   zeigt den Stand von heute, gleich welcher Zeitraum oben gewählt ist.
+   Die Liste der offenen Rechnungen darunter nennt je Rechnung „Fällig am" und trägt an einer
+   überfälligen Rechnung das Kennzeichen „Überfällig". Die überfälligen stehen oben, die älteste
+   Fälligkeit zuerst, darunter die übrigen offenen Rechnungen. Bei einer nachgetragenen Rechnung
+   bleibt „Fällig am" leer; sie ist nie überfällig.
 4. Bei einem gewählten Jahr nennt die Karte „Abgerechnet" die Monate des Jahres mit „Rechnungen",
    „Netto", „Brutto" und „Offen". „Zu den Rechnungen" führt zur Übersicht „Rechnungen".
 5. Die Karte „Forecast" zeigt je Jahr, was „Zugesagt" und was „Angeboten" ist, mit der „Summe".
