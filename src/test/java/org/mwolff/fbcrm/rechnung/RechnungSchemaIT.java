@@ -18,8 +18,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 /**
  * Prueft das Schema der Rechnung nach {@code V18__rechnung.sql}, {@code
  * V21__rechnung_zustand_erledigt.sql}, {@code V22__rechnung_nachgetragen.sql}, {@code
- * V41__rechnung_storno.sql} und {@code V43__rechnung_ohne_mehrwertsteuer.sql} gegen eine echte
- * PostgreSQL-Instanz.
+ * V41__rechnung_storno.sql}, {@code V43__rechnung_ohne_mehrwertsteuer.sql} und {@code
+ * V48__zahlungsdatum.sql} gegen eine echte PostgreSQL-Instanz.
  *
  * <p>Gegenstand sind die Zusagen, die allein die Datenbank haelt: die beiden gegenlaeufigen CHECKs
  * um den Zustand, die Eindeutigkeit der Nummer, die Wertebereiche der Positionen und die
@@ -658,5 +658,59 @@ class RechnungSchemaIT extends AbstractIntegrationTest {
 
     // Then
     assertThat(List.of(grund, hinweis, ustId)).containsOnly("character varying YES -");
+  }
+
+  private int mitZustand(final String zustand) {
+    return jdbc.update(
+        INSERT_MIT_ZUSTAND, Long.valueOf(angebotId), zustand, "R26-0001", STEUERSATZ);
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"GESTELLT", "ABGESCHRIEBEN"})
+  void bezahltAm_givenANotPaidRow_thenRejectedByTheDatabase(final String zustand) {
+    // Given — Plan #587, E2: ein Zahlungsdatum gibt es nur bei BEZAHLT.
+    mitZustand(zustand);
+
+    // When / Then
+    assertThatThrownBy(() -> jdbc.update("UPDATE rechnung SET bezahlt_am = DATE '2026-10-05'"))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_bezahlt_am_nur_bezahlt");
+  }
+
+  @Test
+  void bezahltAm_givenADateBeforeTheInvoiceDate_thenRejectedByTheDatabase() {
+    // Given — das Rechnungsdatum ist der 30. September.
+    mitZustand("BEZAHLT");
+
+    // When / Then
+    assertThatThrownBy(() -> jdbc.update("UPDATE rechnung SET bezahlt_am = DATE '2026-09-29'"))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_bezahlt_am_nicht_vor_rechnung");
+  }
+
+  @Test
+  void bezahltAm_givenTheInvoiceDateOnAPaidRow_thenAccepted() {
+    // Given
+    mitZustand("BEZAHLT");
+
+    // When — der Tag des Rechnungsdatums ist erlaubt (#507, Kriterium 12).
+    final int betroffen = jdbc.update("UPDATE rechnung SET bezahlt_am = DATE '2026-09-30'");
+
+    // Then
+    assertThat(betroffen).isEqualTo(1);
+  }
+
+  @Test
+  void bezahltAm_givenNullOnAPaidRow_thenAccepted() {
+    // When — bezahlte Altbestaende bleiben ohne Datum (#507, Kriterium 15).
+    final int betroffen = mitZustand("BEZAHLT");
+
+    // Then
+    assertThat(betroffen).isEqualTo(1);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM rechnung WHERE zustand = 'BEZAHLT' AND bezahlt_am IS NULL",
+                Integer.class))
+        .isEqualTo(1);
   }
 }

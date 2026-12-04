@@ -1,7 +1,9 @@
 package org.mwolff.fbcrm.rechnung.domain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -151,5 +153,41 @@ class RechnungszustandTest {
             Rechnungszustand.ABGESCHRIEBEN,
             Rechnungszustand.STORNIERT,
             Rechnungszustand.STORNORECHNUNG);
+  }
+
+  @Test
+  void zahlungsdatum_givenBezahlt_thenTheDate() {
+    // Given
+    final LocalDate zahlung = LocalDate.of(2026, 10, 12);
+
+    // When / Then — Plan #587, E7.
+    assertThat(Rechnungszustand.zahlungsdatum(Rechnungszustand.BEZAHLT, zahlung))
+        .isEqualTo(zahlung);
+    assertThat(Rechnungszustand.zahlungsdatum(Rechnungszustand.BEZAHLT, null)).isNull();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Rechnungszustand.class,
+      names = {"BEZAHLT"},
+      mode = EnumSource.Mode.EXCLUDE)
+  void zahlungsdatum_givenAnotherTargetWithoutADate_thenNone(final Rechnungszustand ziel) {
+    // When / Then
+    assertThat(Rechnungszustand.zahlungsdatum(ziel, null)).isNull();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Rechnungszustand.class,
+      names = {"BEZAHLT"},
+      mode = EnumSource.Mode.EXCLUDE)
+  void zahlungsdatum_givenAnotherTargetWithADate_thenRejected(final Rechnungszustand ziel) {
+    // Given
+    final LocalDate zahlung = LocalDate.of(2026, 10, 12);
+
+    // When / Then
+    assertThatThrownBy(() -> Rechnungszustand.zahlungsdatum(ziel, zahlung))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("Ein Zahlungsdatum gibt es nur bei BEZAHLT, nicht bei " + ziel);
   }
 }

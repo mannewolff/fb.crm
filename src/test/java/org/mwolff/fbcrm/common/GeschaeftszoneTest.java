@@ -44,4 +44,22 @@ class GeschaeftszoneTest {
     // When / Then — der Unterschied, den E12 ausschliesst.
     assertThat(LocalDate.now(uhr)).isEqualTo(LocalDate.of(2026, 12, 31));
   }
+
+  @Test
+  void heuteMitUhr_givenHalfPastElevenUtcOnMarch15_thenMarch16InBerlin() {
+    // Given — 23:30 UTC ist in Berlin (MEZ, UTC+1) schon 00:30 am Folgetag; die Uhr laeuft in UTC.
+    final Clock uhr = Clock.fixed(Instant.parse("2026-03-15T23:30:00Z"), ZoneId.of("UTC"));
+
+    // When / Then
+    assertThat(Geschaeftszone.heute(uhr)).isEqualTo(LocalDate.of(2026, 3, 16));
+  }
+
+  @Test
+  void heuteMitUhr_givenHalfPastTenUtcOnMarch15_thenStillMarch15InBerlin() {
+    // Given — 22:30 UTC ist in Berlin 23:30 am selben Tag.
+    final Clock uhr = Clock.fixed(Instant.parse("2026-03-15T22:30:00Z"), ZoneId.of("UTC"));
+
+    // When / Then
+    assertThat(Geschaeftszone.heute(uhr)).isEqualTo(LocalDate.of(2026, 3, 15));
+  }
 }

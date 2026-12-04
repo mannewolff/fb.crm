@@ -217,4 +217,55 @@ class NachgetrageneRechnungSchemaIT extends AbstractIntegrationTest {
     // Then
     assertThat(betroffen).isEqualTo(1);
   }
+
+  @Test
+  void bezahltAm_givenANotPaidRow_thenRejectedByTheDatabase() {
+    // Given — Plan #587, E2: ein Zahlungsdatum gibt es nur bei BEZAHLT.
+    nachgetragen("RE-9", "100.00", "119.00", GESTELLT);
+
+    // When / Then
+    assertThatThrownBy(
+            () -> jdbc.update("UPDATE rechnung_nachgetragen SET bezahlt_am = DATE '2026-03-20'"))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_nachgetragen_bezahlt_am_nur_bezahlt");
+  }
+
+  @Test
+  void bezahltAm_givenADateBeforeTheInvoiceDate_thenRejectedByTheDatabase() {
+    // Given — das Rechnungsdatum ist der 15. Maerz.
+    nachgetragen("RE-9", "100.00", "119.00", "BEZAHLT");
+
+    // When / Then
+    assertThatThrownBy(
+            () -> jdbc.update("UPDATE rechnung_nachgetragen SET bezahlt_am = DATE '2026-03-14'"))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_nachgetragen_bezahlt_am_nicht_vor_rechnung");
+  }
+
+  @Test
+  void bezahltAm_givenTheInvoiceDateOnAPaidRow_thenAccepted() {
+    // Given
+    nachgetragen("RE-9", "100.00", "119.00", "BEZAHLT");
+
+    // When — der Tag des Rechnungsdatums ist erlaubt (#507, Kriterium 12).
+    final int betroffen =
+        jdbc.update("UPDATE rechnung_nachgetragen SET bezahlt_am = DATE '2026-03-15'");
+
+    // Then
+    assertThat(betroffen).isEqualTo(1);
+  }
+
+  @Test
+  void bezahltAm_givenNullOnAPaidRow_thenAccepted() {
+    // When — bezahlte Altbestaende bleiben ohne Datum (#507, Kriterium 15).
+    nachgetragen("RE-9", "100.00", "119.00", "BEZAHLT");
+
+    // Then
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT count(*) FROM rechnung_nachgetragen"
+                    + " WHERE zustand = 'BEZAHLT' AND bezahlt_am IS NULL",
+                Integer.class))
+        .isEqualTo(1);
+  }
 }

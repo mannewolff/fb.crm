@@ -22,9 +22,9 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  * das Aggregat baut. Dieselben Grenzen ziehen die CHECKs in {@code V22__rechnung_nachgetragen.sql}.
  *
  * <p>Am Ausgang der Forderung nimmt sie teil wie jede gestellte Rechnung: {@link
- * #mitZustand(Rechnungszustand, Instant)} fragt dieselbe Kantenregel wie die Rechnung ({@link
- * Rechnungszustand#ausgangswechselErlaubt}, E4). Aendern laesst sie sich in jedem Zustand (#254,
- * Kriterium 10).
+ * #mitZustand(Rechnungszustand, LocalDate, Instant)} fragt dieselbe Kantenregel wie die Rechnung
+ * ({@link Rechnungszustand#ausgangswechselErlaubt}, E4). Aendern laesst sie sich in jedem Zustand
+ * (#254, Kriterium 10).
  *
  * <p><b>Geloescht wird mit Kennzeichen</b> (Plan #415, E17): {@link #geloescht(long, Instant)}
  * haelt Zeitpunkt und Konto fest, damit ein spaeterer Zugriff beides nennen kann.
@@ -50,6 +50,9 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  * @param geloeschtAm Zeitpunkt der Loeschung, oder {@code null} fuer eine bestehende Rechnung (Plan
  *     #415, E17)
  * @param geloeschtVon Kennung des Kontos, das die Rechnung geloescht hat, oder {@code null}
+ * @param bezahltAm der Tag, an dem das Geld kam, oder {@code null} — immer ausser im Zustand {@code
+ *     BEZAHLT}, und auch dort bei Rechnungen, die vor dem Zahlungsdatum bezahlt wurden (Plan #587,
+ *     E2 und E7)
  */
 public record NachgetrageneRechnung(
     @Nullable Long id,
@@ -65,7 +68,8 @@ public record NachgetrageneRechnung(
     long version,
     @Nullable Long geaendertVon,
     @Nullable Instant geloeschtAm,
-    @Nullable Long geloeschtVon)
+    @Nullable Long geloeschtVon,
+    @Nullable LocalDate bezahltAm)
     implements Identifiable {
 
   /** Prueft die beiden Invarianten; die Meldung am Feld kommt aus der Anwendungsschicht. */
@@ -79,7 +83,8 @@ public record NachgetrageneRechnung(
   }
 
   /**
-   * Eine Rechnung, die nie geloescht wurde — so entsteht und lebt jede, bis sie geloescht wird.
+   * Eine Rechnung, die nie geloescht wurde und kein Zahlungsdatum traegt — so entsteht und lebt
+   * jede, bis sie geloescht oder bezahlt wird.
    *
    * @param id technische Kennung, oder {@code null} vor dem Speichern
    * @param firmaId Kennung der Firma
@@ -126,13 +131,15 @@ public record NachgetrageneRechnung(
         version,
         geaendertVon,
         null,
+        null,
         null);
   }
 
   /**
    * Die Rechnung mit neuen Eckdaten — in jedem Zustand (#254, Kriterium 10).
    *
-   * <p>Zustand und Original bleiben, wie sie sind; fuer beide gibt es eigene Uebergaenge.
+   * <p>Zustand, Zahlungsdatum und Original bleiben, wie sie sind; fuer alle drei gibt es eigene
+   * Uebergaenge.
    *
    * @param neueFirmaId Kennung der Firma
    * @param neueNummer die Rechnungsnummer
@@ -163,20 +170,31 @@ public record NachgetrageneRechnung(
         version,
         geaendertVon,
         geloeschtAm,
-        geloeschtVon);
+        geloeschtVon,
+        bezahltAm);
   }
 
   /**
-   * Die Rechnung mit dem Ausgang ihrer Forderung (Issue #253, #254 Kriterium 8).
+   * Die Rechnung mit dem Ausgang ihrer Forderung (Issue #253, #254 Kriterium 8) und, bei {@code
+   * BEZAHLT}, dem Tag der Zahlung (Plan #587, E7).
+   *
+   * <p>Mit {@code BEZAHLT} wird das uebergebene Datum uebernommen, mit jedem anderen Ziel ist das
+   * Zahlungsdatum danach leer — dieselbe Regel wie an der Rechnung ({@link
+   * Rechnungszustand#zahlungsdatum}).
    *
    * @param ziel der neue Zustand
+   * @param datum der Tag der Zahlung bei {@code BEZAHLT}, sonst {@code null}
    * @param jetzt Zeitpunkt der Umstellung
    * @throws RechnungszustandPasstNicht wenn der Uebergang keine der drei Kanten ist
+   * @throws IllegalArgumentException wenn ein Datum mit einem anderen Ziel als {@code BEZAHLT}
+   *     kommt
    */
-  public NachgetrageneRechnung mitZustand(final Rechnungszustand ziel, final Instant jetzt) {
+  public NachgetrageneRechnung mitZustand(
+      final Rechnungszustand ziel, final @Nullable LocalDate datum, final Instant jetzt) {
     if (!Rechnungszustand.ausgangswechselErlaubt(zustand, ziel)) {
       throw new RechnungszustandPasstNicht();
     }
+    final @Nullable LocalDate mitDatum = Rechnungszustand.zahlungsdatum(ziel, datum);
     return new NachgetrageneRechnung(
         id,
         firmaId,
@@ -191,7 +209,8 @@ public record NachgetrageneRechnung(
         version,
         geaendertVon,
         geloeschtAm,
-        geloeschtVon);
+        geloeschtVon,
+        mitDatum);
   }
 
   /**
@@ -215,7 +234,8 @@ public record NachgetrageneRechnung(
         version,
         geaendertVon,
         geloeschtAm,
-        geloeschtVon);
+        geloeschtVon,
+        bezahltAm);
   }
 
   /**
@@ -238,7 +258,8 @@ public record NachgetrageneRechnung(
         version,
         geaendertVon,
         geloeschtAm,
-        geloeschtVon);
+        geloeschtVon,
+        bezahltAm);
   }
 
   /**
@@ -265,7 +286,8 @@ public record NachgetrageneRechnung(
         version,
         konto,
         geloeschtAm,
-        geloeschtVon);
+        geloeschtVon,
+        bezahltAm);
   }
 
   /**
@@ -294,6 +316,7 @@ public record NachgetrageneRechnung(
         version,
         geaendertVon,
         zeitpunkt,
-        konto);
+        konto,
+        bezahltAm);
   }
 }

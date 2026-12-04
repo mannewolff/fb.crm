@@ -127,7 +127,7 @@ class NachgetrageneRechnungPersistenceIT extends AbstractIntegrationTest {
     // When
     geschrieben(
         gespeichert
-            .mitZustand(Rechnungszustand.BEZAHLT, GEAENDERT)
+            .mitZustand(Rechnungszustand.BEZAHLT, null, GEAENDERT)
             .mitDokument("nachgetragen/1/original.pdf", GEAENDERT));
 
     // Then — dieselbe Zeile, kein zweiter Datensatz.
@@ -139,6 +139,42 @@ class NachgetrageneRechnungPersistenceIT extends AbstractIntegrationTest {
               assertThat(rechnung.updatedAt()).isEqualTo(GEAENDERT);
             });
     assertThat(alle()).hasSize(1);
+  }
+
+  @Test
+  void save_givenABezahlteRechnungWithADate_thenReadsBackThePaymentDate() {
+    // Given — Plan #587, E2.
+    final LocalDate zahlung = LocalDate.of(2026, 3, 1);
+    final NachgetrageneRechnung gespeichert = geschrieben(neu("RE-9"));
+
+    // When
+    geschrieben(gespeichert.mitZustand(Rechnungszustand.BEZAHLT, zahlung, GEAENDERT));
+
+    // Then
+    assertThat(gelesen(gespeichert.requireId()))
+        .hasValueSatisfying(
+            rechnung -> {
+              assertThat(rechnung.zustand()).isEqualTo(Rechnungszustand.BEZAHLT);
+              assertThat(rechnung.bezahltAm()).isEqualTo(zahlung);
+            });
+  }
+
+  @Test
+  void save_givenBackToGestellt_thenThePaymentDateIsGoneFromTheRow() {
+    // Given
+    final long id = geschrieben(neu("RE-9")).requireId();
+    geschrieben(
+        gelesen(id)
+            .orElseThrow()
+            .mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 3, 1), GEAENDERT));
+    final NachgetrageneRechnung bezahlt = gelesen(id).orElseThrow();
+
+    // When — #507, Kriterium 14.
+    geschrieben(bezahlt.mitZustand(Rechnungszustand.GESTELLT, null, GEAENDERT));
+
+    // Then
+    assertThat(gelesen(bezahlt.requireId()))
+        .hasValueSatisfying(rechnung -> assertThat(rechnung.bezahltAm()).isNull());
   }
 
   @Test

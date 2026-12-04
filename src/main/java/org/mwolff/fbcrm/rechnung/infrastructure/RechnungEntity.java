@@ -22,8 +22,8 @@ import org.mwolff.fbcrm.rechnung.domain.Steuerbefreiung;
 
 /**
  * Die Zeile der Tabelle {@code rechnung} nach {@code V18__rechnung.sql}, {@code V33__version.sql},
- * {@code V34__geloescht.sql}, {@code V41__rechnung_storno.sql} und {@code
- * V43__rechnung_ohne_mehrwertsteuer.sql}.
+ * {@code V34__geloescht.sql}, {@code V41__rechnung_storno.sql}, {@code
+ * V43__rechnung_ohne_mehrwertsteuer.sql} und {@code V48__zahlungsdatum.sql}.
  *
  * <p>Das Angebot steht als blosse Kennung und nicht als Beziehung, aus demselben Grund wie bei
  * {@code AngebotEntity}: Angebot und Rechnung sind eigene Wurzeln mit eigenem Lebenszyklus, und
@@ -176,6 +176,9 @@ class RechnungEntity extends LoeschbareZeile {
   @Column(name = "steuerhinweis", length = 200)
   private @Nullable String steuerhinweis;
 
+  @Column(name = "bezahlt_am")
+  private @Nullable LocalDate bezahltAm;
+
   /*
    * JPA verlangt einen parameterlosen Konstruktor und fuellt die Felder danach selbst; NullAway
    * sieht diesen Weg nicht und meldete sonst nicht initialisierte Felder. PMD schweigt zum fehlenden
@@ -223,6 +226,7 @@ class RechnungEntity extends LoeschbareZeile {
     this.stornoGrund = rechnung.stornoGrund();
     this.steuerbefreiung = rechnung.steuerbefreiung();
     this.steuerhinweis = rechnung.steuerhinweis();
+    this.bezahltAm = rechnung.bezahltAm();
     uebernehmeEmpfaenger(rechnung.empfaenger());
     uebernehmeAbsender(rechnung.absender());
   }
@@ -317,6 +321,10 @@ class RechnungEntity extends LoeschbareZeile {
 
   @Nullable String getSteuerhinweis() {
     return steuerhinweis;
+  }
+
+  @Nullable LocalDate getBezahltAm() {
+    return bezahltAm;
   }
 
   /** Die Kopie des Empfaengers, oder {@code null} — dann ist die Rechnung noch Entwurf. */

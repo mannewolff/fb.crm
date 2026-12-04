@@ -273,6 +273,50 @@ class RechnungPersistenceIT extends AbstractIntegrationTest {
             });
   }
 
+  /* Eine gestellte Rechnung, frisch gelesen — mit dem Stand, den der Bestand ihr gegeben hat. */
+  private Rechnung gestellteRechnung() {
+    final Rechnung entwurf = geschrieben(entwurf(List.of(beratung("3.00"))));
+    geschrieben(
+        entwurf
+            .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM)
+            .mitDokument("rechnung/1/abc.pdf"));
+    return gelesen(entwurf.requireId()).orElseThrow();
+  }
+
+  @Test
+  void save_givenABezahlteRechnungWithADate_thenReadsBackThePaymentDate() {
+    // Given — Plan #587, E2: das Zahlungsdatum liegt an der Zeile.
+    final LocalDate zahlung = LocalDate.of(2026, 10, 12);
+    final Rechnung gestellt = gestellteRechnung();
+
+    // When
+    geschrieben(gestellt.mitZustand(Rechnungszustand.BEZAHLT, zahlung, GESTELLT_AM));
+
+    // Then
+    assertThat(gelesen(gestellt.requireId()))
+        .hasValueSatisfying(
+            rechnung -> {
+              assertThat(rechnung.zustand()).isEqualTo(Rechnungszustand.BEZAHLT);
+              assertThat(rechnung.bezahltAm()).isEqualTo(zahlung);
+            });
+  }
+
+  @Test
+  void save_givenBackToGestellt_thenThePaymentDateIsGoneFromTheRow() {
+    // Given
+    final Rechnung gestellt = gestellteRechnung();
+    geschrieben(
+        gestellt.mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 10, 12), GESTELLT_AM));
+    final Rechnung bezahlt = gelesen(gestellt.requireId()).orElseThrow();
+
+    // When — #507, Kriterium 14.
+    geschrieben(bezahlt.mitZustand(Rechnungszustand.GESTELLT, null, GESTELLT_AM));
+
+    // Then
+    assertThat(gelesen(gestellt.requireId()))
+        .hasValueSatisfying(rechnung -> assertThat(rechnung.bezahltAm()).isNull());
+  }
+
   @Test
   void existiertNummer_givenATakenAndAFreeNumber_thenAnswersBothCorrectly() {
     // Given

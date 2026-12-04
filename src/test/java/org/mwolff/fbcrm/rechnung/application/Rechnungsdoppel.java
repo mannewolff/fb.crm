@@ -362,7 +362,8 @@ final class Rechnungsdoppel {
         neu.stornoZuId(),
         neu.stornoGrund(),
         neu.steuerbefreiung(),
-        neu.steuerhinweis());
+        neu.steuerhinweis(),
+        null);
   }
 
   /**

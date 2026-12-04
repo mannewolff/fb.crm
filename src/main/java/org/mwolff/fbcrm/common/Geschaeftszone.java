@@ -1,5 +1,7 @@
 package org.mwolff.fbcrm.common;
 
+import java.time.Clock;
+import java.time.LocalDate;
 import java.time.ZoneId;
 
 /**
@@ -22,4 +24,18 @@ public final class Geschaeftszone {
   public static final ZoneId ZONE = ZoneId.of("Europe/Berlin");
 
   private Geschaeftszone() {}
+
+  /**
+   * Der Kalendertag in {@link #ZONE}, den die Uhr gerade zeigt (Plan #587, E3).
+   *
+   * <p>Die Zone der Uhr selbst zaehlt nicht: Die Anwendung laeuft auf {@code Clock.systemUTC()},
+   * und „heute" ist trotzdem der Tag nach deutscher Zeit — fuer alle Personen gleich, wo sie auch
+   * sitzen.
+   *
+   * @param clock die Uhr der Anwendung
+   * @return der heutige Tag nach deutscher Zeit
+   */
+  public static LocalDate heute(final Clock clock) {
+    return LocalDate.now(clock.withZone(ZONE));
+  }
 }

@@ -371,7 +371,7 @@ class RechnungenUebersichtUseCaseTest {
             List.of(
                 Rechnungsdoppel.nachgetragen(
                         1L, "AR-1", LocalDate.of(2026, 9, 1), "10.00", "10.00", "nachtrag/1.pdf")
-                    .mitZustand(Rechnungszustand.ABGESCHRIEBEN, Rechnungsdoppel.ANGELEGT),
+                    .mitZustand(Rechnungszustand.ABGESCHRIEBEN, null, Rechnungsdoppel.ANGELEGT),
                 Rechnungsdoppel.nachgetragen(
                     2L, "AR-2", LocalDate.of(2026, 9, 2), "10.00", "10.00", null)));
     when(angebote.findAlle(Optional.empty())).thenReturn(List.of());

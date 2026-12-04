@@ -25,10 +25,11 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  * dort mit dem Satz der aktuellen Einstellungen.
  *
  * <p>Nach dem Stellen kommt der <b>Ausgang der Forderung</b> dazu (Issue #253): {@link
- * #mitZustand(Rechnungszustand, Instant)} fuehrt von {@code GESTELLT} nach {@code BEZAHLT} oder
- * {@code ABGESCHRIEBEN} und von beiden zurueck. Festgeschrieben bleibt dabei alles — der Zustand
- * sagt nur, wie es ausgegangen ist, und {@code BEZAHLT} wie {@code ABGESCHRIEBEN} sind weiterhin
- * gestellte Rechnungen ({@link Rechnungszustand#istGestellt()}).
+ * #mitZustand(Rechnungszustand, LocalDate, Instant)} fuehrt von {@code GESTELLT} nach {@code
+ * BEZAHLT} oder {@code ABGESCHRIEBEN} und von beiden zurueck. Festgeschrieben bleibt dabei alles —
+ * der Zustand sagt nur, wie es ausgegangen ist, und {@code BEZAHLT} wie {@code ABGESCHRIEBEN} sind
+ * weiterhin gestellte Rechnungen ({@link Rechnungszustand#istGestellt()}). Mit {@code BEZAHLT}
+ * kommt das Zahlungsdatum dazu, jeder andere Ausgang entfernt es (Plan #587, E7).
  *
  * <p>Unveraenderlich: Jeder Uebergang liefert eine neue Rechnung. Der Zeitpunkt kommt von aussen,
  * weil die Domaene keine Uhr kennt (CLAUDE-java.md §6.2). Ein Schritt, der nicht zum Zustand passt,
@@ -81,6 +82,9 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  *     Mehrwertsteuer" (Plan #544, E1); im Entwurf frei waehlbar, mit dem Stellen festgeschrieben
  * @param steuerhinweis der Hinweis des Grundes, wie ihn das Stellen festgeschrieben hat, sonst
  *     {@code null} (Plan #544, E4)
+ * @param bezahltAm der Tag, an dem das Geld kam, oder {@code null} — immer ausser im Zustand {@code
+ *     BEZAHLT}, und auch dort bei Rechnungen, die vor dem Zahlungsdatum bezahlt wurden (Plan #587,
+ *     E2 und E7)
  */
 public record Rechnung(
     @Nullable Long id,
@@ -105,7 +109,8 @@ public record Rechnung(
     @Nullable Long stornoZuId,
     @Nullable String stornoGrund,
     @Nullable Steuerbefreiung steuerbefreiung,
-    @Nullable String steuerhinweis)
+    @Nullable String steuerhinweis,
+    @Nullable LocalDate bezahltAm)
     implements Identifiable {
 
   /** Der Teiler, der aus einem Satz in Prozent einen Faktor macht: zwei Stellen nach links. */
@@ -120,8 +125,9 @@ public record Rechnung(
   }
 
   /**
-   * Eine Rechnung, die nie geloescht und nie storniert wurde und mit Mehrwertsteuer gestellt wird —
-   * so entsteht und lebt jede, bis sie geloescht oder storniert wird oder einen Grund bekommt.
+   * Eine Rechnung, die nie geloescht und nie storniert wurde, mit Mehrwertsteuer gestellt wird und
+   * kein Zahlungsdatum traegt — so entsteht und lebt jede, bis sie geloescht, storniert oder
+   * bezahlt wird oder einen Grund bekommt.
    *
    * @param id technische Kennung, oder {@code null} vor dem Speichern
    * @param angebotId Kennung des Angebots
@@ -183,6 +189,7 @@ public record Rechnung(
         updatedAt,
         version,
         geaendertVon,
+        null,
         null,
         null,
         null,
@@ -290,7 +297,8 @@ public record Rechnung(
         stornoZuId,
         stornoGrund,
         neueSteuerbefreiung,
-        steuerhinweis);
+        steuerhinweis,
+        bezahltAm);
   }
 
   /**
@@ -384,7 +392,8 @@ public record Rechnung(
         stornoZuId,
         stornoGrund,
         wirksam,
-        wirksam == null ? null : wirksam.hinweis());
+        wirksam == null ? null : wirksam.hinweis(),
+        bezahltAm);
   }
 
   /**
@@ -423,25 +432,37 @@ public record Rechnung(
         stornoZuId,
         stornoGrund,
         steuerbefreiung,
-        steuerhinweis);
+        steuerhinweis,
+        bezahltAm);
   }
 
   /**
-   * Die gestellte Rechnung mit dem Ausgang ihrer Forderung (Issue #253).
+   * Die gestellte Rechnung mit dem Ausgang ihrer Forderung (Issue #253) und, bei {@code BEZAHLT},
+   * dem Tag der Zahlung (Plan #587, E7).
    *
    * <p><b>Nichts Festgeschriebenes aendert sich dabei</b>: Nummer, Steuersatz, Zahlungsziel, der
    * Zeitpunkt des Stellens, das Dokument, die beiden Kopien und die Positionen bleiben, wie sie
    * sind — der neue Zustand sagt allein, wie die Forderung ausgegangen ist. Nur {@link
    * #updatedAt()} rueckt vor.
    *
+   * <p><b>Ein Zahlungsdatum gibt es nur bei {@code BEZAHLT}</b>: Mit diesem Ziel wird das
+   * uebergebene Datum uebernommen, mit jedem anderen ist das Zahlungsdatum danach leer — „Zurueck
+   * auf gestellt" entfernt es (#507, Kriterium 14). Ein Datum mit einem anderen Ziel ist ein
+   * Programmierfehler und wird nicht still verworfen.
+   *
    * @param ziel der neue Zustand
+   * @param datum der Tag der Zahlung bei {@code BEZAHLT}, sonst {@code null}
    * @param jetzt Zeitpunkt der Umstellung
    * @throws RechnungszustandPasstNicht wenn der Uebergang keine der drei Kanten ist
+   * @throws IllegalArgumentException wenn ein Datum mit einem anderen Ziel als {@code BEZAHLT}
+   *     kommt
    */
-  public Rechnung mitZustand(final Rechnungszustand ziel, final Instant jetzt) {
+  public Rechnung mitZustand(
+      final Rechnungszustand ziel, final @Nullable LocalDate datum, final Instant jetzt) {
     if (!erlaubt(ziel)) {
       throw new RechnungszustandPasstNicht();
     }
+    final @Nullable LocalDate mitDatum = Rechnungszustand.zahlungsdatum(ziel, datum);
     return new Rechnung(
         id,
         angebotId,
@@ -465,7 +486,8 @@ public record Rechnung(
         stornoZuId,
         stornoGrund,
         steuerbefreiung,
-        steuerhinweis);
+        steuerhinweis,
+        mitDatum);
   }
 
   /**
@@ -508,7 +530,8 @@ public record Rechnung(
         stornoZuId,
         grund == null || grund.isBlank() ? null : grund.strip(),
         steuerbefreiung,
-        steuerhinweis);
+        steuerhinweis,
+        null);
   }
 
   /**
@@ -571,7 +594,8 @@ public record Rechnung(
         ursprung.requireId(),
         null,
         ursprung.steuerbefreiung(),
-        ursprung.steuerhinweis());
+        ursprung.steuerhinweis(),
+        null);
   }
 
   /* Die Kopie einer Position mit negierter Menge — Preis, Einheit und Zuordnung bleiben. */
@@ -617,7 +641,8 @@ public record Rechnung(
         stornoZuId,
         stornoGrund,
         steuerbefreiung,
-        steuerhinweis);
+        steuerhinweis,
+        bezahltAm);
   }
 
   /**
@@ -657,7 +682,8 @@ public record Rechnung(
         stornoZuId,
         stornoGrund,
         steuerbefreiung,
-        steuerhinweis);
+        steuerhinweis,
+        bezahltAm);
   }
 
   /* Die Kantenregel steht im Aufzaehlungstyp; die nachgetragene Rechnung fragt dort dieselbe (E4). */

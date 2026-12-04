@@ -208,7 +208,8 @@ class JpaRechnungRepository implements RechnungRepository {
         zeile.getStornoZuId(),
         zeile.getStornoGrund(),
         zeile.getSteuerbefreiung(),
-        zeile.getSteuerhinweis());
+        zeile.getSteuerhinweis(),
+        zeile.getBezahltAm());
   }
 
   private static Rechnungsposition toDomain(final RechnungPositionEntity zeile) {

@@ -29,10 +29,11 @@ import org.mwolff.fbcrm.rechnung.application.RechnungszustandPasstNicht;
  * Migration in der Datenbank zieht.
  *
  * <p>Nach dem Stellen kommt der Ausgang der Forderung dazu (Issue #253): {@link
- * Rechnung#mitZustand(Rechnungszustand, java.time.Instant)} kennt genau drei Kanten — von {@code
- * GESTELLT} nach {@code BEZAHLT} oder {@code ABGESCHRIEBEN} und von beiden zurueck. Alles andere
- * wird abgewiesen, und <b>nichts Festgeschriebenes</b> aendert sich dabei: Nummer, Steuersatz,
- * Zahlungsziel, Zeitpunkt des Stellens, Dokument, Kopien und Positionen bleiben, wie sie sind.
+ * Rechnung#mitZustand(Rechnungszustand, java.time.LocalDate, java.time.Instant)} kennt genau drei
+ * Kanten — von {@code GESTELLT} nach {@code BEZAHLT} oder {@code ABGESCHRIEBEN} und von beiden
+ * zurueck. Alles andere wird abgewiesen, und <b>nichts Festgeschriebenes</b> aendert sich dabei:
+ * Nummer, Steuersatz, Zahlungsziel, Zeitpunkt des Stellens, Dokument, Kopien und Positionen
+ * bleiben, wie sie sind.
  *
  * <p>Mit dem Storno (Plan #514, E1, E10 und E13) kommen zwei Wege dazu: {@link
  * Rechnung#storniert(String, Instant)} fuehrt eine gestellte Rechnung nach {@code STORNIERT}, und
@@ -302,7 +303,7 @@ class RechnungTest {
     final Instant bezahltAm = Instant.parse("2026-10-20T07:00:00Z");
 
     // When
-    final Rechnung bezahlt = rechnung.mitZustand(Rechnungszustand.BEZAHLT, bezahltAm);
+    final Rechnung bezahlt = rechnung.mitZustand(Rechnungszustand.BEZAHLT, null, bezahltAm);
 
     // Then — der Zustand sagt nur, wie die Forderung ausgegangen ist.
     assertThat(bezahlt)
@@ -329,7 +330,8 @@ class RechnungTest {
     final Rechnung rechnung = gestellt();
 
     // When
-    final Rechnung abgeschrieben = rechnung.mitZustand(Rechnungszustand.ABGESCHRIEBEN, GESTELLT_AM);
+    final Rechnung abgeschrieben =
+        rechnung.mitZustand(Rechnungszustand.ABGESCHRIEBEN, null, GESTELLT_AM);
 
     // Then
     assertThat(abgeschrieben.zustand()).isEqualTo(Rechnungszustand.ABGESCHRIEBEN);
@@ -338,10 +340,10 @@ class RechnungTest {
   @Test
   void mitZustand_givenABezahlteRechnung_thenBackToGestellt() {
     // Given — ein Fehlklick darf nicht dauerhaft falsch stehen bleiben.
-    final Rechnung rechnung = gestellt().mitZustand(Rechnungszustand.BEZAHLT, GESTELLT_AM);
+    final Rechnung rechnung = gestellt().mitZustand(Rechnungszustand.BEZAHLT, null, GESTELLT_AM);
 
     // When
-    final Rechnung zurueck = rechnung.mitZustand(Rechnungszustand.GESTELLT, GESTELLT_AM);
+    final Rechnung zurueck = rechnung.mitZustand(Rechnungszustand.GESTELLT, null, GESTELLT_AM);
 
     // Then
     assertThat(zurueck.zustand()).isEqualTo(Rechnungszustand.GESTELLT);
@@ -350,10 +352,11 @@ class RechnungTest {
   @Test
   void mitZustand_givenAnAbgeschriebeneRechnung_thenBackToGestellt() {
     // Given
-    final Rechnung rechnung = gestellt().mitZustand(Rechnungszustand.ABGESCHRIEBEN, GESTELLT_AM);
+    final Rechnung rechnung =
+        gestellt().mitZustand(Rechnungszustand.ABGESCHRIEBEN, null, GESTELLT_AM);
 
     // When
-    final Rechnung zurueck = rechnung.mitZustand(Rechnungszustand.GESTELLT, GESTELLT_AM);
+    final Rechnung zurueck = rechnung.mitZustand(Rechnungszustand.GESTELLT, null, GESTELLT_AM);
 
     // Then
     assertThat(zurueck.zustand()).isEqualTo(Rechnungszustand.GESTELLT);
@@ -363,20 +366,21 @@ class RechnungTest {
   void mitZustand_fromBezahltToAbgeschrieben_thenRejected() {
     // Given — der Weg zwischen den Ausgaengen fuehrt ueber „Gestellt"; so bleibt die Regel bei
     // drei Kanten.
-    final Rechnung rechnung = gestellt().mitZustand(Rechnungszustand.BEZAHLT, GESTELLT_AM);
+    final Rechnung rechnung = gestellt().mitZustand(Rechnungszustand.BEZAHLT, null, GESTELLT_AM);
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.ABGESCHRIEBEN, GESTELLT_AM))
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.ABGESCHRIEBEN, null, GESTELLT_AM))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 
   @Test
   void mitZustand_fromAbgeschriebenToBezahlt_thenRejected() {
     // Given
-    final Rechnung rechnung = gestellt().mitZustand(Rechnungszustand.ABGESCHRIEBEN, GESTELLT_AM);
+    final Rechnung rechnung =
+        gestellt().mitZustand(Rechnungszustand.ABGESCHRIEBEN, null, GESTELLT_AM);
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.BEZAHLT, GESTELLT_AM))
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.BEZAHLT, null, GESTELLT_AM))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 
@@ -386,7 +390,7 @@ class RechnungTest {
     final Rechnung rechnung = gestellt();
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.GESTELLT, GESTELLT_AM))
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.GESTELLT, null, GESTELLT_AM))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 
@@ -396,7 +400,7 @@ class RechnungTest {
     final Rechnung rechnung = entwurf(List.of(BERATUNG));
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.BEZAHLT, GESTELLT_AM))
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.BEZAHLT, null, GESTELLT_AM))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 
@@ -406,14 +410,126 @@ class RechnungTest {
     final Rechnung rechnung = gestellt();
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.ENTWURF, GESTELLT_AM))
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.ENTWURF, null, GESTELLT_AM))
         .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @Test
+  void mitZustand_givenBezahltWithADate_thenTheRechnungCarriesThePaymentDate() {
+    // Given — Plan #587, E7: das Datum kommt mit dem Ausgang.
+    final LocalDate zahlung = LocalDate.of(2026, 10, 12);
+
+    // When
+    final Rechnung bezahlt = gestellt().mitZustand(Rechnungszustand.BEZAHLT, zahlung, GESTELLT_AM);
+
+    // Then
+    assertThat(bezahlt.bezahltAm()).isEqualTo(zahlung);
+  }
+
+  @Test
+  void mitZustand_givenBezahltWithoutADate_thenNoPaymentDate() {
+    // Given / When — bis zur Datumsregel geht ein Ausgang noch ohne Datum (Paket #589).
+    final Rechnung bezahlt = gestellt().mitZustand(Rechnungszustand.BEZAHLT, null, GESTELLT_AM);
+
+    // Then
+    assertThat(bezahlt.bezahltAm()).isNull();
+  }
+
+  @Test
+  void mitZustand_backToGestellt_thenThePaymentDateIsRemoved() {
+    // Given — #507, Kriterium 14.
+    final Rechnung bezahlt =
+        gestellt().mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 10, 12), GESTELLT_AM);
+
+    // When
+    final Rechnung zurueck = bezahlt.mitZustand(Rechnungszustand.GESTELLT, null, STORNIERT_AM);
+
+    // Then
+    assertThat(zurueck.bezahltAm()).isNull();
+  }
+
+  @ParameterizedTest
+  @EnumSource(
+      value = Rechnungszustand.class,
+      names = {"ABGESCHRIEBEN"})
+  void mitZustand_givenADateWithAnotherTarget_thenRejected(final Rechnungszustand ziel) {
+    // Given — ein Datum ohne BEZAHLT wird nicht still verworfen (E7).
+    final Rechnung rechnung = gestellt();
+    final LocalDate zahlung = LocalDate.of(2026, 10, 12);
+
+    // When / Then
+    assertThatThrownBy(() -> rechnung.mitZustand(ziel, zahlung, GESTELLT_AM))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("BEZAHLT");
+  }
+
+  @Test
+  void mitZustand_givenADateBackToGestellt_thenRejected() {
+    // Given
+    final Rechnung rechnung =
+        gestellt().mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 10, 12), GESTELLT_AM);
+    final LocalDate zahlung = LocalDate.of(2026, 10, 13);
+
+    // When / Then
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.GESTELLT, zahlung, GESTELLT_AM))
+        .isInstanceOf(IllegalArgumentException.class);
+  }
+
+  @Test
+  void mitZustand_givenAForbiddenEdgeWithADate_thenTheEdgeRuleWins() {
+    // Given — die Kantenregel geht vor; ein Entwurf wird nicht bezahlt, mit oder ohne Datum.
+    final Rechnung rechnung = entwurf(List.of(BERATUNG));
+    final LocalDate zahlung = LocalDate.of(2026, 10, 12);
+
+    // When / Then
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.BEZAHLT, zahlung, GESTELLT_AM))
+        .isInstanceOf(RechnungszustandPasstNicht.class);
+  }
+
+  @Test
+  void bezahlteRechnung_givenDocumentAndAuthor_thenThePaymentDateStays() {
+    // Given — alle Kopien tragen das Zahlungsdatum weiter.
+    final LocalDate zahlung = LocalDate.of(2026, 10, 12);
+    final Rechnung bezahlt = gestellt().mitZustand(Rechnungszustand.BEZAHLT, zahlung, GESTELLT_AM);
+
+    // When
+    final Rechnung weiter = bezahlt.mitDokument("rechnung/11/abc.pdf").durch(42L);
+
+    // Then
+    assertThat(weiter.bezahltAm()).isEqualTo(zahlung);
+  }
+
+  @Test
+  void entwurf_thenHasNoPaymentDate() {
+    // Given / When / Then
+    assertThat(entwurf(List.of(BERATUNG)).bezahltAm()).isNull();
+    assertThat(gestellt().bezahltAm()).isNull();
+  }
+
+  @Test
+  void storniert_thenNoPaymentDate() {
+    // Given / When
+    final Rechnung storniert = gestellt().storniert("Doppelt gestellt", STORNIERT_AM);
+
+    // Then
+    assertThat(storniert.bezahltAm()).isNull();
+  }
+
+  @Test
+  void stornorechnungZu_thenNoPaymentDate() {
+    // Given / When
+    final Rechnung storno =
+        Rechnung.stornorechnungZu(
+            gestellt(), "R26-0005", STORNODATUM, EMPFAENGER, ABSENDER, STORNIERT_AM);
+
+    // Then
+    assertThat(storno.bezahltAm()).isNull();
   }
 
   @Test
   void mitDokument_givenABezahlteRechnung_thenAccepted() {
     // Given — eine bezahlte Rechnung ist weiterhin gestellt (istGestellt).
-    final Rechnung rechnung = gestellt().mitZustand(Rechnungszustand.BEZAHLT, GESTELLT_AM);
+    final Rechnung rechnung = gestellt().mitZustand(Rechnungszustand.BEZAHLT, null, GESTELLT_AM);
 
     // When
     final Rechnung mitPdf = rechnung.mitDokument("rechnung/11/abc.pdf");
@@ -425,7 +541,7 @@ class RechnungTest {
   @Test
   void geaendert_givenABezahlteRechnung_thenRejected() {
     // Given — bezahlt heisst festgeschrieben wie gestellt.
-    final Rechnung rechnung = gestellt().mitZustand(Rechnungszustand.BEZAHLT, GESTELLT_AM);
+    final Rechnung rechnung = gestellt().mitZustand(Rechnungszustand.BEZAHLT, null, GESTELLT_AM);
     final List<Rechnungsposition> positionen = List.of(HALBER_CENT);
 
     // When / Then
@@ -491,7 +607,7 @@ class RechnungTest {
         geloescht
             .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM)
             .mitDokument("rechnung/11/abc.pdf")
-            .mitZustand(Rechnungszustand.BEZAHLT, GESTELLT_AM);
+            .mitZustand(Rechnungszustand.BEZAHLT, null, GESTELLT_AM);
 
     // Then
     assertThat(List.of(geaendert, gestellt))
@@ -568,7 +684,7 @@ class RechnungTest {
   void storniert_givenABezahlteOrAbgeschriebeneRechnung_thenRejected(
       final Rechnungszustand zustand) {
     // Given — erst „Zurueck auf gestellt" (#509, Geklaerter Stand 2).
-    final Rechnung rechnung = gestellt().mitZustand(zustand, GESTELLT_AM);
+    final Rechnung rechnung = gestellt().mitZustand(zustand, null, GESTELLT_AM);
 
     // When / Then
     assertThatThrownBy(() -> rechnung.storniert(null, STORNIERT_AM))
@@ -614,7 +730,7 @@ class RechnungTest {
     final Rechnung storniert = gestellt().storniert(null, STORNIERT_AM);
 
     // When / Then
-    assertThatThrownBy(() -> storniert.mitZustand(ziel, STORNIERT_AM))
+    assertThatThrownBy(() -> storniert.mitZustand(ziel, null, STORNIERT_AM))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 
@@ -624,7 +740,7 @@ class RechnungTest {
     final Rechnung rechnung = gestellt();
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.STORNIERT, STORNIERT_AM))
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.STORNIERT, null, STORNIERT_AM))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 
@@ -731,7 +847,7 @@ class RechnungTest {
   void stornorechnungZu_givenABezahlteOrAbgeschriebeneRechnung_thenRejected(
       final Rechnungszustand zustand) {
     // Given
-    final Rechnung ursprung = gestellt().mitZustand(zustand, GESTELLT_AM);
+    final Rechnung ursprung = gestellt().mitZustand(zustand, null, GESTELLT_AM);
 
     // When / Then
     assertThatThrownBy(() -> stornorechnungZu(ursprung))
@@ -774,6 +890,7 @@ class RechnungTest {
             null,
             null,
             stornorechnung.stornoZuId(),
+            null,
             null,
             null,
             null);
@@ -829,6 +946,7 @@ class RechnungTest {
             5L,
             "Grund",
             null,
+            null,
             null);
 
     // When
@@ -838,7 +956,7 @@ class RechnungTest {
             mitVerweis.gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM),
             mitVerweis
                 .gestellt("R26-0004", NEUNZEHN, 10, EMPFAENGER, ABSENDER, GESTELLT_AM)
-                .mitZustand(Rechnungszustand.BEZAHLT, GESTELLT_AM),
+                .mitZustand(Rechnungszustand.BEZAHLT, null, GESTELLT_AM),
             mitVerweis.geloescht(31L, GESTELLT_AM));
 
     // Then
@@ -1004,7 +1122,7 @@ class RechnungTest {
     final List<Rechnung> uebergaenge =
         List.of(
             gestellt.mitDokument("rechnung/11/abc.pdf"),
-            gestellt.mitZustand(Rechnungszustand.BEZAHLT, STORNIERT_AM),
+            gestellt.mitZustand(Rechnungszustand.BEZAHLT, null, STORNIERT_AM),
             gestellt.storniert("Falscher Kunde", STORNIERT_AM),
             gestellt.durch(30L));
 

@@ -131,7 +131,7 @@ class NachgetrageneRechnungTest {
     assertThat(
             List.of(
                 rechnung.geaendert(FIRMA_ID, "RE-1", RECHNUNGSDATUM, NETTO, BRUTTO, SPAETER),
-                rechnung.mitZustand(Rechnungszustand.BEZAHLT, SPAETER),
+                rechnung.mitZustand(Rechnungszustand.BEZAHLT, null, SPAETER),
                 rechnung.mitDokument("neu.pdf", SPAETER),
                 rechnung.ohneDokument(SPAETER)))
         .allSatisfy(
@@ -181,7 +181,7 @@ class NachgetrageneRechnungTest {
     assertThat(
             List.of(
                 geloescht.geaendert(FIRMA_ID, "RE-1", RECHNUNGSDATUM, NETTO, BRUTTO, SPAETER),
-                geloescht.mitZustand(Rechnungszustand.BEZAHLT, SPAETER),
+                geloescht.mitZustand(Rechnungszustand.BEZAHLT, null, SPAETER),
                 geloescht.mitDokument("neu.pdf", SPAETER),
                 geloescht.ohneDokument(SPAETER),
                 geloescht.durch(3L)))
@@ -249,7 +249,7 @@ class NachgetrageneRechnungTest {
   void mitZustand_fromGestelltToBezahlt_thenBezahltAndKeepsEverythingElse() {
     // When
     final NachgetrageneRechnung bezahlt =
-        rechnung(Rechnungszustand.GESTELLT).mitZustand(Rechnungszustand.BEZAHLT, SPAETER);
+        rechnung(Rechnungszustand.GESTELLT).mitZustand(Rechnungszustand.BEZAHLT, null, SPAETER);
 
     // Then — nur der Zustand und der Zeitpunkt der letzten Aenderung ruecken vor.
     assertThat(bezahlt)
@@ -270,10 +270,71 @@ class NachgetrageneRechnungTest {
   }
 
   @Test
+  void mitZustand_givenBezahltWithADate_thenTheRechnungCarriesThePaymentDate() {
+    // Given — Plan #587, E7.
+    final LocalDate zahlung = LocalDate.of(2026, 3, 1);
+
+    // When
+    final NachgetrageneRechnung bezahlt =
+        rechnung(Rechnungszustand.GESTELLT).mitZustand(Rechnungszustand.BEZAHLT, zahlung, SPAETER);
+
+    // Then
+    assertThat(bezahlt.bezahltAm()).isEqualTo(zahlung);
+  }
+
+  @Test
+  void mitZustand_backToGestellt_thenThePaymentDateIsRemoved() {
+    // Given — #507, Kriterium 14.
+    final NachgetrageneRechnung bezahlt =
+        rechnung(Rechnungszustand.GESTELLT)
+            .mitZustand(Rechnungszustand.BEZAHLT, LocalDate.of(2026, 3, 1), SPAETER);
+
+    // When / Then
+    assertThat(bezahlt.mitZustand(Rechnungszustand.GESTELLT, null, SPAETER).bezahltAm()).isNull();
+  }
+
+  @Test
+  void mitZustand_givenADateWithAbgeschrieben_thenRejected() {
+    // Given
+    final NachgetrageneRechnung rechnung = rechnung(Rechnungszustand.GESTELLT);
+    final LocalDate zahlung = LocalDate.of(2026, 3, 1);
+
+    // When / Then — kein stilles Verwerfen (E7).
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.ABGESCHRIEBEN, zahlung, SPAETER))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("BEZAHLT");
+  }
+
+  @Test
+  void bezahlteRechnung_givenChangesDocumentAuthorAndDeletion_thenThePaymentDateStays() {
+    // Given — geaendert laesst das Zahlungsdatum stehen; die uebrigen Kopien tragen es weiter.
+    final LocalDate zahlung = LocalDate.of(2026, 3, 1);
+    final NachgetrageneRechnung bezahlt =
+        rechnung(Rechnungszustand.GESTELLT).mitZustand(Rechnungszustand.BEZAHLT, zahlung, SPAETER);
+
+    // When / Then
+    assertThat(
+            List.of(
+                bezahlt.geaendert(FIRMA_ID, "RE-10", RECHNUNGSDATUM, NETTO, BRUTTO, SPAETER),
+                bezahlt.mitDokument(SCHLUESSEL, SPAETER),
+                bezahlt.ohneDokument(SPAETER),
+                bezahlt.durch(URHEBER),
+                bezahlt.geloescht(URHEBER, SPAETER)))
+        .extracting(NachgetrageneRechnung::bezahltAm)
+        .containsOnly(zahlung);
+  }
+
+  @Test
+  void neueRechnung_thenHasNoPaymentDate() {
+    // Given / When / Then
+    assertThat(rechnung(Rechnungszustand.BEZAHLT).bezahltAm()).isNull();
+  }
+
+  @Test
   void mitZustand_fromBezahltToGestellt_thenGestellt() {
     assertThat(
             rechnung(Rechnungszustand.BEZAHLT)
-                .mitZustand(Rechnungszustand.GESTELLT, SPAETER)
+                .mitZustand(Rechnungszustand.GESTELLT, null, SPAETER)
                 .zustand())
         .isEqualTo(Rechnungszustand.GESTELLT);
   }
@@ -282,7 +343,7 @@ class NachgetrageneRechnungTest {
   void mitZustand_fromGestelltToAbgeschrieben_thenAbgeschrieben() {
     assertThat(
             rechnung(Rechnungszustand.GESTELLT)
-                .mitZustand(Rechnungszustand.ABGESCHRIEBEN, SPAETER)
+                .mitZustand(Rechnungszustand.ABGESCHRIEBEN, null, SPAETER)
                 .zustand())
         .isEqualTo(Rechnungszustand.ABGESCHRIEBEN);
   }
@@ -291,7 +352,7 @@ class NachgetrageneRechnungTest {
   void mitZustand_fromAbgeschriebenToGestellt_thenGestellt() {
     assertThat(
             rechnung(Rechnungszustand.ABGESCHRIEBEN)
-                .mitZustand(Rechnungszustand.GESTELLT, SPAETER)
+                .mitZustand(Rechnungszustand.GESTELLT, null, SPAETER)
                 .zustand())
         .isEqualTo(Rechnungszustand.GESTELLT);
   }
@@ -302,7 +363,7 @@ class NachgetrageneRechnungTest {
     final NachgetrageneRechnung rechnung = rechnung(Rechnungszustand.BEZAHLT);
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.ABGESCHRIEBEN, SPAETER))
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.ABGESCHRIEBEN, null, SPAETER))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 
@@ -312,7 +373,7 @@ class NachgetrageneRechnungTest {
     final NachgetrageneRechnung rechnung = rechnung(Rechnungszustand.ABGESCHRIEBEN);
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.BEZAHLT, SPAETER))
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.BEZAHLT, null, SPAETER))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 
@@ -325,7 +386,7 @@ class NachgetrageneRechnungTest {
     final NachgetrageneRechnung rechnung = rechnung(zustand);
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(zustand, SPAETER))
+    assertThatThrownBy(() -> rechnung.mitZustand(zustand, null, SPAETER))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 
@@ -335,7 +396,7 @@ class NachgetrageneRechnungTest {
     final NachgetrageneRechnung rechnung = rechnung(Rechnungszustand.GESTELLT);
 
     // When / Then
-    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.ENTWURF, SPAETER))
+    assertThatThrownBy(() -> rechnung.mitZustand(Rechnungszustand.ENTWURF, null, SPAETER))
         .isInstanceOf(RechnungszustandPasstNicht.class);
   }
 

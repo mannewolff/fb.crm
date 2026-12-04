@@ -66,6 +66,7 @@ class JpaNachgetrageneRechnungRepository implements NachgetrageneRechnungReposit
         zeile.getVersion(),
         zeile.getGeaendertVon(),
         zeile.getGeloeschtAm(),
-        zeile.getGeloeschtVon());
+        zeile.getGeloeschtVon(),
+        zeile.getBezahltAm());
   }
 }
