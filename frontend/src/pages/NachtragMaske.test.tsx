@@ -38,6 +38,7 @@ const NACHTRAG = {
   zustand: 'GESTELLT',
   dokument: false,
   version: 3,
+  bezahltAm: null,
 };
 
 /** Die Adresse, an der sich ablesen laesst, wohin die Maske gefuehrt hat. */

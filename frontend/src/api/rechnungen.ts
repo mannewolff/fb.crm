@@ -73,6 +73,15 @@ export interface RechnungZeile {
   readonly nachgetragen: boolean;
   /** Ob ein Dokument herunterzuladen ist — fuer beide Arten genau dann, wenn eines hinterlegt ist (E18). */
   readonly dokument: boolean;
+  /**
+   * Der Tag der Faelligkeit (`YYYY-MM-DD`), oder `null` bei Entwurf, Stornorechnung und
+   * nachgetragener Rechnung — vom Server gerechnet (Plan #587, E3).
+   */
+  readonly faelligAm: string | null;
+  /** Ob die Rechnung heute nach deutscher Zeit ueberfaellig ist; die Ansicht rechnet es nicht nach. */
+  readonly ueberfaellig: boolean;
+  /** Der Tag, an dem das Geld kam (`YYYY-MM-DD`), oder `null` (Plan #587, E7). */
+  readonly bezahltAm: string | null;
 }
 
 /** Alle Rechnungen, neueste zuerst — das Gegenstueck zu `RechnungenUebersichtResponse`. */
@@ -216,6 +225,17 @@ export interface Rechnung {
    * mit 0. Wie eine gestellte Rechnung gestellt ist, sagt allein {@link steuerbefreiung}.
    */
   readonly kleinunternehmer: boolean;
+  /**
+   * Der Tag der Faelligkeit (`YYYY-MM-DD`): Rechnungsdatum plus festgeschriebenes Zahlungsziel,
+   * vom Server gerechnet; `null` bei Entwurf und Stornorechnung (Plan #587, E3).
+   */
+  readonly faelligAm: string | null;
+  /** Ob die Rechnung heute nach deutscher Zeit ueberfaellig ist — der Server sagt es, nicht die Ansicht. */
+  readonly ueberfaellig: boolean;
+  /** Seit wie vielen Tagen sie ueberfaellig ist, oder `null`, solange `ueberfaellig` falsch ist. */
+  readonly tageUeberfaellig: number | null;
+  /** Der Tag, an dem das Geld kam (`YYYY-MM-DD`), oder `null` (Plan #587, E7). */
+  readonly bezahltAm: string | null;
 }
 
 /**
@@ -408,6 +428,10 @@ export function parseRechnung(wert: unknown): Rechnung {
     steuerhinweis: textOderNull(rechnung.steuerhinweis),
     einstellungssatzInHundertsteln: ganzeHundertstel(rechnung.einstellungssatzInHundertsteln),
     kleinunternehmer: jaNein(rechnung.kleinunternehmer),
+    faelligAm: textOderNull(rechnung.faelligAm),
+    ueberfaellig: jaNein(rechnung.ueberfaellig),
+    tageUeberfaellig: zahlOderNull(rechnung.tageUeberfaellig),
+    bezahltAm: textOderNull(rechnung.bezahltAm),
   };
 }
 
@@ -423,6 +447,9 @@ function parseUebersichtZeile(wert: unknown): RechnungZeile {
     zustand: rechnungszustand(zeile.zustand),
     nachgetragen: jaNein(zeile.nachgetragen),
     dokument: jaNein(zeile.dokument),
+    faelligAm: textOderNull(zeile.faelligAm),
+    ueberfaellig: jaNein(zeile.ueberfaellig),
+    bezahltAm: textOderNull(zeile.bezahltAm),
   };
 }
 
@@ -582,6 +609,20 @@ export function rechnungStellen(id: number, version: number): Promise<Rechnung> 
 }
 
 /**
+ * Der Rumpf eines Zustandswechsels, fuer beide Rechnungsarten derselbe (Plan #587, E4).
+ *
+ * Das Zahlungsdatum steht nur darin, wenn es gesetzt ist: Bei jedem Ziel ausser „bezahlt" muss es
+ * fehlen, sonst weist der Server am Feld ab — ein `bezahltAm: null` im Rumpf waere dieselbe
+ * Auskunft in einer Form, die die Schnittstelle nicht braucht.
+ */
+export function zustandsrumpf(
+  zustand: Rechnungszustand,
+  bezahltAm: string | undefined,
+): { readonly zustand: Rechnungszustand; readonly bezahltAm?: string } {
+  return bezahltAm === undefined ? { zustand } : { zustand, bezahltAm };
+}
+
+/**
  * Stellt die gestellte Rechnung auf bezahlt, abgeschrieben oder zurueck auf gestellt (Issue #253).
  *
  * Ein Weg fuer alle drei Ziele, wie im Backend: Das Ziel geht im Rumpf hinaus, und die Antwort traegt
@@ -589,15 +630,18 @@ export function rechnungStellen(id: number, version: number): Promise<Rechnung> 
  * Uebergang kommt als 409 zurueck; welcher zulaessig ist, entscheidet der Server, nicht diese Datei.
  *
  * @param version der Stand, auf dem der Wechsel beruht
+ * @param bezahltAm das Zahlungsdatum (`YYYY-MM-DD`) beim Ziel „bezahlt" (Plan #587, E4); sonst
+ *     weggelassen
  */
 export function setzeRechnungszustand(
   id: number,
   version: number,
   zustand: Rechnungszustand,
+  bezahltAm?: string,
 ): Promise<Rechnung> {
   return apiJson(
     `${pfad(id)}/zustand`,
-    { methode: 'PUT', rumpf: { zustand }, version },
+    { methode: 'PUT', rumpf: zustandsrumpf(zustand, bezahltAm), version },
     parseRechnung,
   );
 }

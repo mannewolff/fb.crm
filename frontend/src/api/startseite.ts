@@ -157,6 +157,10 @@ export interface OffeneRechnungszeile {
   readonly rechnungDatum: string;
   /** Der Nettobetrag in ganzen Cent. */
   readonly nettoInCent: number;
+  /** Der Tag der Faelligkeit, oder `null` bei der nachgetragenen Rechnung (Plan #587, E12). */
+  readonly faelligAm: string | null;
+  /** Ob die Rechnung heute ueberfaellig ist; die Ansicht kennzeichnet die Zeile daran. */
+  readonly ueberfaellig: boolean;
 }
 
 /**
@@ -170,7 +174,12 @@ export interface OffeneRechnungen {
   readonly nettoInCent: number;
   /** Die Zahl dieser Rechnungen — eine Anzahl, kein Betrag. */
   readonly anzahl: number;
-  /** Diese Rechnungen selbst, aelteste zuerst; leer, wo nichts offen ist. */
+  /**
+   * „Davon überfällig": die Summe der ueberfaelligen unter ihnen, netto und in ganzen Cent; 0 ohne
+   * eine solche. Der Stand von heute nach deutscher Zeit, vom Server gerechnet (Plan #587, E12).
+   */
+  readonly ueberfaelligNettoInCent: number;
+  /** Diese Rechnungen selbst, ueberfaellige zuerst; leer, wo nichts offen ist. */
   readonly rechnungen: readonly OffeneRechnungszeile[];
 }
 
@@ -289,6 +298,8 @@ function parseOffeneRechnungszeile(wert: unknown): OffeneRechnungszeile {
     firmaName: text(zeile.firmaName),
     rechnungDatum: text(zeile.rechnungDatum),
     nettoInCent: inHundertsteln(zeile.netto),
+    faelligAm: textOderNull(zeile.faelligAm),
+    ueberfaellig: jaNein(zeile.ueberfaellig),
   };
 }
 
@@ -297,6 +308,7 @@ function parseOffeneRechnungen(wert: unknown): OffeneRechnungen {
   return {
     nettoInCent: inHundertsteln(kennzahl.netto),
     anzahl: zahl(kennzahl.anzahl),
+    ueberfaelligNettoInCent: inHundertsteln(kennzahl.ueberfaelligNetto),
     rechnungen: liste(kennzahl.rechnungen).map(parseOffeneRechnungszeile),
   };
 }

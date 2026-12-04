@@ -57,6 +57,10 @@ const RECHNUNG = {
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
   kleinunternehmer: false,
+  faelligAm: null,
+  ueberfaellig: false,
+  tageUeberfaellig: null,
+  bezahltAm: null,
 };
 
 /** Eine nachgetragene Rechnung, wie das Backend sie schreibt (Issue #270). */
@@ -71,6 +75,7 @@ const NACHTRAG = {
   zustand: 'GESTELLT',
   dokument: false,
   version: 0,
+  bezahltAm: null,
 };
 
 /** Die Firmenwahl der Nachtrags-Maske: alle Firmen, auch stillgelegte. */

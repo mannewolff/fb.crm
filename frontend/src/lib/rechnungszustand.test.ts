@@ -2,6 +2,7 @@ import {
   IconBan,
   IconCircleCheck,
   IconCircleX,
+  IconClockExclamation,
   IconFileInvoice,
   IconPencil,
 } from '@tabler/icons-react';
@@ -14,6 +15,7 @@ import {
   alsRechnungszustand,
   istGestellt,
   rechnungszustandBild,
+  ueberfaelligBild,
 } from './rechnungszustand';
 import type { Rechnungszustand } from './rechnungszustand';
 
@@ -27,6 +29,21 @@ describe('rechnungszustandBild', () => {
     ['STORNORECHNUNG', 'Stornorechnung', 'rose', IconBan],
   ])('gibt zu %s Wort, Toenung und Symbol', (zustand, wort, toenung, symbol) => {
     expect(rechnungszustandBild(zustand)).toEqual({ wort, toenung, symbol });
+  });
+});
+
+describe('ueberfaelligBild (Plan #587, E11; #507, Kriterium 5)', () => {
+  it('traegt das Wort „Überfällig" in Rosé mit eigenem Symbol', () => {
+    expect(ueberfaelligBild()).toEqual({
+      wort: 'Überfällig',
+      toenung: 'rose',
+      symbol: IconClockExclamation,
+    });
+  });
+
+  it('unterscheidet sich im Symbol von „Abgeschrieben" — die Farbe allein traegt nichts', () => {
+    expect(ueberfaelligBild().symbol).not.toBe(rechnungszustandBild('ABGESCHRIEBEN').symbol);
+    expect(ueberfaelligBild().wort).not.toBe(rechnungszustandBild('GESTELLT').wort);
   });
 });
 

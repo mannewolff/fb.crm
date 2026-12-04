@@ -1275,6 +1275,10 @@ describe('AngebotPage — „Rechnung schreiben" (Issue #187, Kriterium 3)', () 
     steuerhinweis: null,
     einstellungssatzInHundertsteln: 1900,
     kleinunternehmer: false,
+    faelligAm: null,
+    ueberfaellig: false,
+    tageUeberfaellig: null,
+    bezahltAm: null,
   };
 
   /** Die Wege eines bestellten Angebots mit einer Teilabrechnung. */

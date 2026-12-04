@@ -43,6 +43,10 @@ const GESTELLT = {
   steuerhinweis: null,
   einstellungssatzInHundertsteln: 1900,
   kleinunternehmer: false,
+  faelligAm: null,
+  ueberfaellig: false,
+  tageUeberfaellig: null,
+  bezahltAm: null,
 };
 
 const STORNIERT = {
