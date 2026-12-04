@@ -9,10 +9,18 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.TreeMap;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.apache.pdfbox.text.TextPosition;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.mwolff.fbcrm.common.Anschrift;
@@ -20,6 +28,7 @@ import org.mwolff.fbcrm.common.Einheit;
 import org.mwolff.fbcrm.rechnung.application.RechnungDruckdaten.Druckposition;
 import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
+import org.mwolff.fbcrm.rechnung.infrastructure.EchterDrucker;
 
 /**
  * Der Satz der Rechnung gegen die verbindliche Vorlage {@code docs/vorlage-rechnung.pdf}.
@@ -1008,6 +1017,48 @@ class RechnungslayoutTest {
     return angebotsdaten(EMPFAENGER, gueltigBis, titel, beschreibung);
   }
 
+  /**
+   * Die Zeichen der ersten Seite, wie sie im PDF stehen, je Grundlinie zu einer Zeile gefasst — von
+   * oben nach unten, in jeder Zeile von links nach rechts.
+   */
+  private static List<List<TextPosition>> gedruckteZeilen(final byte[] pdf) throws IOException {
+    try (PDDocument dokument = Loader.loadPDF(pdf)) {
+      final Zeichenleser leser = new Zeichenleser();
+      leser.setStartPage(1);
+      leser.setEndPage(1);
+      leser.getText(dokument);
+      final Map<Float, List<TextPosition>> zeilen = new TreeMap<>();
+      leser.gelesen.forEach(
+          zeichen ->
+              zeilen
+                  .computeIfAbsent(zeichen.getYDirAdj(), grundlinie -> new ArrayList<>())
+                  .add(zeichen));
+      return zeilen.values().stream()
+          .map(
+              zeile ->
+                  zeile.stream()
+                      .sorted(Comparator.comparingDouble(TextPosition::getXDirAdj))
+                      .toList())
+          .toList();
+    }
+  }
+
+  private static String zeilentext(final List<TextPosition> zeile) {
+    return zeile.stream().map(TextPosition::getUnicode).collect(Collectors.joining());
+  }
+
+  /** Sammelt jedes gezeichnete Zeichen, auch den Leerraum zwischen den Woertern. */
+  private static final class Zeichenleser extends PDFTextStripper {
+
+    private final List<TextPosition> gelesen = new ArrayList<>();
+
+    @Override
+    protected void processTextPosition(final TextPosition zeichen) {
+      gelesen.add(zeichen);
+      super.processTextPosition(zeichen);
+    }
+  }
+
   /** Die geschaetzte Breite einer Zeile in Groesse 11, nach der Regel der Positionstabelle. */
   @Test
   void setze_givenAngebotskopfMitGueltigBis_thenNenntDasDokumentNummerUndBeideDaten() {
@@ -1101,6 +1152,34 @@ class RechnungslayoutTest {
             zeile -> assertThat(zeile.x() + Druckbreite.punkte(zeile)).isLessThanOrEqualTo(503));
     assertThat(String.join(" ", titelzeilen.stream().map(Druckelement.Text::text).toList()))
         .isEqualTo(LANGER_TITEL);
+  }
+
+  @Test
+  void drucke_givenEinenTitelMit200Zeichen_thenStehtJedesGedruckteZeichenImSatzspiegel()
+      throws IOException {
+    // Given — der gesetzte Titel, gedruckt vom echten Drucker mit den eingebetteten Schriften.
+    final byte[] pdf =
+        EchterDrucker.pdfBox()
+            .drucke(Rechnungslayout.setze(angebotsdaten(null, LANGER_TITEL, null)), null);
+
+    // When — die Zeichen, wie ein Aussenstehender sie aus dem PDF liest, je Grundlinie eine Zeile;
+    // weder der Satz noch seine Tabelle der Zeichenbreiten rechnet hier mit (Issue #625).
+    final List<List<TextPosition>> titelzeilen =
+        gedruckteZeilen(pdf).stream()
+            .filter(zeile -> zeilentext(zeile).startsWith("Beratung"))
+            .toList();
+
+    // Then — mehrere Zeilen, zusammen genau der Titel, und jedes Zeichen steht zwischen der linken
+    // Kante 71 und der Tabellenkante 503.
+    assertThat(titelzeilen).hasSizeGreaterThan(1);
+    assertThat(String.join(" ", titelzeilen.stream().map(RechnungslayoutTest::zeilentext).toList()))
+        .isEqualTo(LANGER_TITEL);
+    assertThat(titelzeilen.stream().flatMap(List::stream).toList())
+        .allSatisfy(
+            zeichen -> {
+              assertThat(zeichen.getXDirAdj()).isGreaterThanOrEqualTo(71f);
+              assertThat(zeichen.getXDirAdj() + zeichen.getWidthDirAdj()).isLessThanOrEqualTo(503f);
+            });
   }
 
   @Test
