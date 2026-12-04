@@ -351,14 +351,18 @@ describe('FirmaPage — Stilllegen und Wiederaktivieren der Firma', () => {
 
     renderSeite();
     await screen.findByRole('heading', { level: 1, name: 'Beispiel GmbH' });
-    const vorher = fetchMock.mock.calls.length;
 
     await waehle(nutzer, 'Aktionen für Beispiel GmbH', 'Stilllegen');
     const dialog = await screen.findByRole('dialog');
     expect(dialog).toHaveAccessibleName('Stilllegen: Beispiel GmbH');
     await nutzer.click(within(dialog).getByRole('button', { name: 'Abbrechen' }));
 
-    expect(fetchMock).toHaveBeenCalledTimes(vorher);
+    // Gezaehlt wird der Weg des Stilllegens, nicht jeder Aufruf: Die Karten der Seite (Angebote,
+    // Verlauf, Wiedervorlage) laden nach der Ueberschrift noch nach, und ihre Aufrufe duerfen den
+    // Fall nicht kippen.
+    expect(
+      fetchMock.mock.calls.filter(([weg]) => weg === '/api/firmen/7/stilllegen'),
+    ).toHaveLength(0);
     expect(within(kopfkarte()).getByText('Aktiv')).toBeInTheDocument();
   });
 
