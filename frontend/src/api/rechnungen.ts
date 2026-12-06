@@ -82,6 +82,11 @@ export interface RechnungZeile {
   readonly ueberfaellig: boolean;
   /** Der Tag, an dem das Geld kam (`YYYY-MM-DD`), oder `null` (Plan #587, E7). */
   readonly bezahltAm: string | null;
+  /**
+   * Der Tag der letzten Zahlungserinnerung (`YYYY-MM-DD`), oder `null` — der Server setzt ihn nur
+   * an ueberfaelligen Zeilen (Plan #597, E11); die Ansicht rechnet nichts.
+   */
+  readonly erinnertAm: string | null;
 }
 
 /** Alle Rechnungen, neueste zuerst — das Gegenstueck zu `RechnungenUebersichtResponse`. */
@@ -450,6 +455,7 @@ function parseUebersichtZeile(wert: unknown): RechnungZeile {
     faelligAm: textOderNull(zeile.faelligAm),
     ueberfaellig: jaNein(zeile.ueberfaellig),
     bezahltAm: textOderNull(zeile.bezahltAm),
+    erinnertAm: textOderNull(zeile.erinnertAm),
   };
 }
 

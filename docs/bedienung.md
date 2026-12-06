@@ -986,6 +986,11 @@ Rechnung später bezahlt, abgeschrieben oder storniert wird; die Taste gibt es d
 Rechnung selbst bleibt unverändert: Zustand, Beträge, Rechnungsdokument und Fälligkeit bleiben, wie
 sie sind, und die Rechnung bleibt überfällig seit ihrer ursprünglichen Fälligkeit.
 
+In der Übersicht „Rechnungen" steht bei einer überfälligen Rechnung mit Zahlungserinnerung unter
+dem Kennzeichen „Überfällig" die kleine Zeile „erinnert am" mit dem Datum der letzten Erinnerung.
+Bei einer Rechnung, die nicht überfällig ist, steht dort nichts, auch wenn sie früher erinnert
+wurde; eine eigene Spalte gibt es nicht.
+
 Fehlen in den eigenen Angaben Name, Anschrift oder Bankverbindung, entsteht keine Erinnerung; fb.crm
 nennt unter „Für die Zahlungserinnerung fehlen noch Angaben:" jede fehlende Angabe und führt zu
 „Eigene Angaben". Scheitert das Erzeugen aus einem anderen Grund, sagt eine Meldung das, und man

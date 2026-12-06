@@ -226,6 +226,20 @@ function Zeile({ rechnung }: { readonly rechnung: RechnungZeile }) {
           <RechnungszustandChip zustand={rechnung.zustand} ueberfaellig={rechnung.ueberfaellig} />
           {rechnung.nachgetragen ? <NachgetragenChip /> : null}
         </Box>
+        {rechnung.erinnertAm === null ? null : (
+          <Typography
+            variant="caption"
+            component="div"
+            className={ZAHLEN_KLASSE}
+            sx={(theme) => ({
+              marginTop: '4px',
+              whiteSpace: 'nowrap',
+              color: theme.vars.palette.kupferwolke.textMatt,
+            })}
+          >
+            erinnert am {tagWort(rechnung.erinnertAm)}
+          </Typography>
+        )}
       </Box>
       <Box component="td" sx={{ textAlign: 'right' }}>
         {rechnung.dokument ? (

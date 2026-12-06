@@ -29,6 +29,7 @@ const GESTELLT = {
   faelligAm: null,
   ueberfaellig: false,
   bezahltAm: null,
+  erinnertAm: null,
 };
 
 /** Ein Entwurf — ohne Nummer, denn sie entsteht erst mit dem Stellen. */
@@ -45,6 +46,7 @@ const ENTWURF = {
   faelligAm: null,
   ueberfaellig: false,
   bezahltAm: null,
+  erinnertAm: null,
 };
 
 /**
@@ -65,6 +67,7 @@ const NACHGETRAGEN = {
   faelligAm: null,
   ueberfaellig: false,
   bezahltAm: null,
+  erinnertAm: null,
 };
 
 /** Die stornierte Rechnung: Sie bleibt mit Nummer, Betrag und Dokument stehen (Plan #514, E2). */
@@ -897,6 +900,52 @@ describe('RechnungenPage — Fälligkeit und Zahlungsdatum (#507, Kriterien 4, 5
     expect(zelle.querySelector('svg.tabler-icon-clock-exclamation')).not.toBeNull();
     expect(within(offen).getByText('Gestellt')).toBeInTheDocument();
     expect(within(offen).queryByText('Überfällig')).not.toBeInTheDocument();
+  });
+
+  it('Szenario: Zweite Erinnerung zwei Wochen später', async () => {
+    fetchNachPfad({
+      [WEG_LISTE]: json(200, {
+        rechnungen: [{ ...UEBERFAELLIG, nummer: 'RE-2026-0042', erinnertAm: '2026-12-02' }],
+      }),
+    });
+
+    renderSeite();
+
+    const [zeile] = await tafelzeilen();
+    const zustand = within(zeile).getAllByRole('cell')[ZELLE_ZUSTAND];
+    expect(within(zustand).getByText('Überfällig')).toBeInTheDocument();
+    expect(within(zustand).getByText('erinnert am 02.12.2026')).toBeInTheDocument();
+    // Die Zeile steht unter dem Kennzeichen, nicht davor.
+    expect(zustand.textContent).toMatch(/Überfällig.*erinnert am 02\.12\.2026/u);
+    // Eine eigene Spalte gibt es nicht (#511, Kriterium 12).
+    expect(
+      screen.queryByRole('columnheader', { name: /erinnert am/iu }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('Szenario: Rechnung wird nach der Erinnerung bezahlt', async () => {
+    // Der Server liefert `erinnertAm` nur an ueberfaelligen Zeilen (Plan #597, E11).
+    fetchNachPfad({
+      [WEG_LISTE]: json(200, {
+        rechnungen: [{ ...BEZAHLT_MIT_DATUM, nummer: 'RE-2026-0042', erinnertAm: null }],
+      }),
+    });
+
+    renderSeite();
+
+    const [zeile] = await tafelzeilen();
+    expect(within(zeile).getByText('Bezahlt')).toBeInTheDocument();
+    expect(within(zeile).queryByText(/erinnert am/u)).not.toBeInTheDocument();
+  });
+
+  it('nennt ohne Erinnerung unter „Überfällig" nichts', async () => {
+    fetchNachPfad({ [WEG_LISTE]: json(200, { rechnungen: [UEBERFAELLIG] }) });
+
+    renderSeite();
+
+    const [zeile] = await tafelzeilen();
+    expect(within(zeile).getByText('Überfällig')).toBeInTheDocument();
+    expect(within(zeile).queryByText(/erinnert am/u)).not.toBeInTheDocument();
   });
 
   it('waehlt „Alle" vor und zeigt alle Zeilen (Kriterium 6)', async () => {

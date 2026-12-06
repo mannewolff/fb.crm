@@ -1600,6 +1600,7 @@ describe('RechnungPage — stornieren (#509; Plan #514, E11, E12)', () => {
       faelligAm: null,
       ueberfaellig: false,
       bezahltAm: null,
+      erinnertAm: null,
     };
   }
 

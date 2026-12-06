@@ -607,7 +607,7 @@ describe('Szenarien des Fachplans (E16)', () => {
     expect(bearbeiten).toMatch(/erst\s+mit\s+„Zurück\s+auf\s+gestellt"\s+zurück/u);
   });
 
-  it('Szenario: Zahlungserinnerung (#511, Kriterien 1 bis 11, 14 bis 17; Plan #597, E12)', () => {
+  it('Szenario: Zahlungserinnerung (#511, Kriterien 1 bis 12, 14 bis 17; Plan #597, E11, E12)', () => {
     const rechnungen = abschnitt('bedienung', 'Rechnungen');
     const namen = rechnungen
       .split('\n')
@@ -634,6 +634,11 @@ describe('Szenarien des Fachplans (E16)', () => {
     expect(text).toMatch(/„Ansehen"[\s\S]*„Herunterladen"/u);
     expect(text).toMatch(/weder\s+ändern\s+noch\s+löschen/u);
     expect(text).toMatch(/Rechnung\s+selbst\s+bleibt\s+unverändert/u);
+    // „erinnert am" in der Übersicht (#511, Kriterium 12; Plan #597, E11).
+    expect(text).toMatch(
+      /überfälligen\s+Rechnung\s+mit\s+Zahlungserinnerung\s+unter\s+dem\s+Kennzeichen\s+„Überfällig"\s+die\s+kleine\s+Zeile\s+„erinnert\s+am"\s+mit\s+dem\s+Datum\s+der\s+letzten\s+Erinnerung/u,
+    );
+    expect(text).toMatch(/nicht\s+überfällig\s+ist,\s+steht\s+dort\s+nichts/u);
 
     expect(
       unterabschnitt(abschnitt('bedienung', 'Mitarbeitende und Rollen'), 'Was jede Rolle darf'),

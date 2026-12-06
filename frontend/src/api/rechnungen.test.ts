@@ -198,6 +198,7 @@ const UEBERSICHT_ZEILE = {
   faelligAm: '2026-10-15',
   ueberfaellig: false,
   bezahltAm: null,
+  erinnertAm: null,
 };
 
 const UEBERSICHT_ZEILE_VERENGT = {
@@ -213,6 +214,7 @@ const UEBERSICHT_ZEILE_VERENGT = {
   faelligAm: '2026-10-15',
   ueberfaellig: false,
   bezahltAm: null,
+  erinnertAm: null,
 };
 
 /** Eine Zeile der Wahl „Neue Rechnung". */
@@ -515,6 +517,26 @@ describe('parseRechnungenUebersicht', () => {
     expect(parseRechnungenUebersicht({ rechnungen: [UEBERSICHT_ZEILE] })).toEqual({
       rechnungen: [UEBERSICHT_ZEILE_VERENGT],
     });
+  });
+
+  it('liest „erinnert am" einer ueberfaelligen Zeile (Plan #597, E11)', () => {
+    expect(
+      parseRechnungenUebersicht({
+        rechnungen: [{ ...UEBERSICHT_ZEILE, ueberfaellig: true, erinnertAm: '2026-12-02' }],
+      }).rechnungen[0],
+    ).toEqual({ ...UEBERSICHT_ZEILE_VERENGT, ueberfaellig: true, erinnertAm: '2026-12-02' });
+  });
+
+  it('liest eine Zeile ohne Erinnerung als `erinnertAm: null`', () => {
+    expect(
+      parseRechnungenUebersicht({ rechnungen: [UEBERSICHT_ZEILE] }).rechnungen[0].erinnertAm,
+    ).toBeNull();
+  });
+
+  it('weist ein „erinnert am" ab, das kein Text ist', () => {
+    expect(() =>
+      parseRechnungenUebersicht({ rechnungen: [{ ...UEBERSICHT_ZEILE, erinnertAm: 42 }] }),
+    ).toThrow();
   });
 
   it('liest den Bruttobetrag einer Zeile mit Minus (Plan #514, E16)', () => {
