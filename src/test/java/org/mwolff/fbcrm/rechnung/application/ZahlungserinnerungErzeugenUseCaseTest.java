@@ -267,6 +267,7 @@ class ZahlungserinnerungErzeugenUseCaseTest {
     assertThat(ergebnis.wiederholt()).isFalse();
     assertThat(ergebnis.erinnerung().id()).isEqualTo(ERINNERUNG);
     assertThat(ergebnis.erinnerung().erstelltAm()).isEqualTo(JETZT);
+    assertThat(ergebnis.dateiname()).isEqualTo("Zahlungserinnerung-RE-2026-0042-2026-11-18.pdf");
   }
 
   @Test
@@ -412,6 +413,7 @@ class ZahlungserinnerungErzeugenUseCaseTest {
     // Then — dieselbe Erinnerung, als Wiederholung gekennzeichnet; kein zweiter Druck
     assertThat(ergebnis.erinnerung()).isEqualTo(vorhanden(RECHNUNG));
     assertThat(ergebnis.wiederholt()).isTrue();
+    assertThat(ergebnis.dateiname()).isEqualTo("Zahlungserinnerung-RE-2026-0042-2026-11-18.pdf");
     nichtsEntstanden();
     verifyNoInteractions(eigeneAngaben);
   }

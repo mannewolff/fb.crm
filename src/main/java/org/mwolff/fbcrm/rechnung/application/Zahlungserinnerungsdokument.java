@@ -37,9 +37,20 @@ public record Zahlungserinnerungsdokument(String dateiname, long groesse, InputS
   public static Zahlungserinnerungsdokument von(
       final String rechnungsnummer, final LocalDate datum, final byte[] inhalt) {
     return new Zahlungserinnerungsdokument(
-        Belegdateiname.fuer(
-            VORSATZ, rechnungsnummer + "-" + DateTimeFormatter.ISO_LOCAL_DATE.format(datum)),
-        inhalt.length,
-        new ByteArrayInputStream(inhalt));
+        dateiname(rechnungsnummer, datum), inhalt.length, new ByteArrayInputStream(inhalt));
+  }
+
+  /**
+   * Der Dateiname einer Erinnerung — derselbe in der Liste wie beim Herunterladen (#511, Kriterium
+   * 7).
+   *
+   * @param rechnungsnummer die Nummer der Rechnung, an der die Erinnerung haengt
+   * @param datum das Datum der Erinnerung
+   * @return {@code Zahlungserinnerung-<Rechnungsnummer>-<JJJJ-MM-TT>.pdf}, gesaeubert wie bei
+   *     Rechnung und Angebot
+   */
+  public static String dateiname(final String rechnungsnummer, final LocalDate datum) {
+    return Belegdateiname.fuer(
+        VORSATZ, rechnungsnummer + "-" + DateTimeFormatter.ISO_LOCAL_DATE.format(datum));
   }
 }

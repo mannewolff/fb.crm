@@ -43,15 +43,23 @@ public class ZahlungserinnerungenLesenUseCase {
   }
 
   /**
-   * Die Erinnerungen einer Rechnung, die neueste zuerst (#511, Kriterium 8).
+   * Die Erinnerungen einer Rechnung, die neueste zuerst (#511, Kriterium 8), je mit dem Namen,
+   * unter dem ihr Dokument hinausgeht (Plan #597, E4).
    *
    * @param rechnungId Kennung der Rechnung
    * @return die Erinnerungen, leer ohne Erinnerung
    * @throws RechnungNichtGefunden wenn es die Rechnung nicht gibt
    */
-  public List<Zahlungserinnerung> liste(final long rechnungId) {
-    rechnung(rechnungId);
-    return erinnerungen.findeZu(rechnungId);
+  public List<Zahlungserinnerungseintrag> liste(final long rechnungId) {
+    final Rechnung rechnung = rechnung(rechnungId);
+    // Eine Erinnerung entsteht nur an einer gestellten Rechnung, und die traegt ihre Nummer; ein
+    // Entwurf ohne Nummer hat keine Erinnerung, und nach seiner Nummer wird nie gefragt.
+    return erinnerungen.findeZu(rechnungId).stream()
+        .map(
+            erinnerung ->
+                Zahlungserinnerungseintrag.von(
+                    erinnerung, Objects.requireNonNull(rechnung.nummer())))
+        .toList();
   }
 
   /**

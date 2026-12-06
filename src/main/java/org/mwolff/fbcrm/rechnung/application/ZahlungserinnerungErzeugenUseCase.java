@@ -117,7 +117,7 @@ public class ZahlungserinnerungErzeugenUseCase {
         rechnungen.findByIdMitSperre(rechnungId).orElseThrow(RechnungNichtGefunden::new);
     final Optional<Zahlungserinnerung> frueher = erinnerungen.findeZuAnfrage(anfrageId);
     if (frueher.isPresent()) {
-      return wiederholt(frueher.get(), rechnungId);
+      return wiederholt(frueher.get(), rechnung, rechnungId);
     }
     Rechnungsvergleich.pruefe(rechnung, version, konto);
 
@@ -132,18 +132,20 @@ public class ZahlungserinnerungErzeugenUseCase {
 
     final byte[] pdf = drucke(druckdaten(rechnung, absender, faelligkeit, heute));
     final String schluessel = dokumente.lege(rechnungId, pdf);
-    return new Erzeugt(
+    return Erzeugt.von(
         erinnerungen.lege(
             new Zahlungserinnerung(null, rechnungId, jetzt, konto, schluessel, anfrageId)),
-        false);
+        false,
+        rechnung);
   }
 
   /* E2: derselbe Schluessel an derselben Rechnung ist die Wiederholung, an einer anderen nicht. */
-  private static Erzeugt wiederholt(final Zahlungserinnerung frueher, final long rechnungId) {
+  private static Erzeugt wiederholt(
+      final Zahlungserinnerung frueher, final Rechnung rechnung, final long rechnungId) {
     if (frueher.rechnungId() != rechnungId) {
       throw new AnfrageGehoertZuAndererRechnung();
     }
-    return new Erzeugt(frueher, true);
+    return Erzeugt.von(frueher, true, rechnung);
   }
 
   /*
@@ -197,6 +199,18 @@ public class ZahlungserinnerungErzeugenUseCase {
    * @param erinnerung die abgelegte Erinnerung
    * @param wiederholt {@code true}, wenn sie schon unter demselben Schluessel abgelegt war und
    *     nicht neu entstanden ist (E2)
+   * @param dateiname der Name, unter dem ihr Dokument hinausgeht (E4)
    */
-  public record Erzeugt(Zahlungserinnerung erinnerung, boolean wiederholt) {}
+  public record Erzeugt(Zahlungserinnerung erinnerung, boolean wiederholt, String dateiname) {
+
+    /* An einer Rechnung mit Erinnerung steht die Nummer fest — sie ist gestellt. */
+    private static Erzeugt von(
+        final Zahlungserinnerung erinnerung, final boolean wiederholt, final Rechnung rechnung) {
+      return new Erzeugt(
+          erinnerung,
+          wiederholt,
+          Zahlungserinnerungsdokument.dateiname(
+              Objects.requireNonNull(rechnung.nummer()), erinnerung.datum()));
+    }
+  }
 }

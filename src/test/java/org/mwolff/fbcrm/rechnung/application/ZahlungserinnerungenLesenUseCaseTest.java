@@ -81,16 +81,34 @@ class ZahlungserinnerungenLesenUseCaseTest {
     when(erinnerungen.findeZu(RECHNUNG)).thenReturn(List.of(neueste, aeltere));
 
     // When
-    final List<Zahlungserinnerung> liste = useCase.liste(RECHNUNG);
+    final List<Zahlungserinnerungseintrag> liste = useCase.liste(RECHNUNG);
 
-    // Then
-    assertThat(liste).containsExactly(neueste, aeltere);
+    // Then — je mit dem Namen ihres Dokuments, dem Tag nach deutscher Zeit
+    assertThat(liste)
+        .containsExactly(
+            new Zahlungserinnerungseintrag(
+                neueste, "Zahlungserinnerung-RE-2026-0042-2026-11-18.pdf"),
+            new Zahlungserinnerungseintrag(
+                aeltere, "Zahlungserinnerung-RE-2026-0042-2026-11-18.pdf"));
   }
 
   @Test
   void liste_aRechnungWithoutErinnerung_thenEmpty() {
     // Given
     when(rechnungen.findById(RECHNUNG)).thenReturn(Optional.of(rechnung()));
+    when(erinnerungen.findeZu(RECHNUNG)).thenReturn(List.of());
+
+    // When / Then
+    assertThat(useCase.liste(RECHNUNG)).isEmpty();
+  }
+
+  @Test
+  void liste_anEntwurfWithoutNummer_thenEmptyWithoutAskingForTheNummer() {
+    // Given — ein Entwurf hat weder Nummer noch Erinnerung
+    when(rechnungen.findById(RECHNUNG))
+        .thenReturn(
+            Optional.of(
+                Rechnungsdoppel.entwurf(RECHNUNG, List.of(Rechnungsdoppel.beratung("10.00")))));
     when(erinnerungen.findeZu(RECHNUNG)).thenReturn(List.of());
 
     // When / Then
@@ -111,7 +129,9 @@ class ZahlungserinnerungenLesenUseCaseTest {
     when(erinnerungen.findeZu(RECHNUNG)).thenReturn(List.of(abgelegt));
 
     // When / Then
-    assertThat(useCase.liste(RECHNUNG)).containsExactly(abgelegt);
+    assertThat(useCase.liste(RECHNUNG))
+        .extracting(Zahlungserinnerungseintrag::erinnerung)
+        .containsExactly(abgelegt);
   }
 
   @Test
