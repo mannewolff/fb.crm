@@ -240,7 +240,7 @@ public class AngebotsdokumentUseCase {
     final BigDecimal netto = angebot.summe();
     final BigDecimal steuer = Geldrechnung.betrag(netto, satz.steuersatz().movePointLeft(2));
     return new RechnungDruckdaten(
-        RechnungStellenUseCase.absenderAus(eigene),
+        HeutigerAbsender.aus(eigene),
         RechnungStellenUseCase.empfaengerAus(firma, ansprechpartnerVon(angebot)),
         nummer,
         angebot.angebotDatum(),

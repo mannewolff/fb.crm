@@ -3,6 +3,7 @@ package org.mwolff.fbcrm.rechnung.application;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.assertj.core.api.Assertions.entry;
 
 import java.util.List;
 import org.jspecify.annotations.Nullable;
@@ -504,5 +505,77 @@ class BelegpflichtangabenTest {
         umsatzsteuerId,
         voll.iban(),
         voll.kontoinhaber());
+  }
+
+  @Test
+  void pruefeFuerErinnerung_givenVollstaendigeAngaben_thenNothingIsThrown() {
+    assertThatCode(() -> Belegpflichtangaben.pruefeFuerErinnerung(Rechnungsdoppel.eigeneAngaben()))
+        .doesNotThrowAnyException();
+  }
+
+  @Test
+  void
+      pruefeFuerErinnerung_withoutNameStrasseAndIban_thenExactlyTheseThreeWithTheMeldungOfTheErinnerung() {
+    // Given — eine leere Strasse zaehlt wie eine fehlende.
+    final EigeneAngaben voll = Rechnungsdoppel.eigeneAngaben();
+    final EigeneAngaben eigene =
+        new EigeneAngaben(
+            null,
+            voll.berufsbezeichnung(),
+            new Anschrift("", "28199", "Bremen", "DE"),
+            voll.email(),
+            voll.telefon(),
+            voll.webadresse(),
+            voll.steuernummer(),
+            voll.umsatzsteuerId(),
+            null,
+            voll.bic(),
+            voll.kontoinhaber(),
+            voll.bisherigeBankverbindung());
+
+    // When
+    final ErinnerungsangabenFehlen fehler =
+        catchThrowableOfType(
+            ErinnerungsangabenFehlen.class, () -> Belegpflichtangaben.pruefeFuerErinnerung(eigene));
+
+    // Then
+    final List<String> meldung = List.of("Diese Angabe ist fuer eine Zahlungserinnerung noetig.");
+    assertThat(Belegpflichtangaben.ERINNERUNGSANGABE_FEHLT).isEqualTo(meldung.getFirst());
+    assertThat(fehler.felder())
+        .containsExactly(entry("name", meldung), entry("strasse", meldung), entry("iban", meldung));
+  }
+
+  @Test
+  void pruefeFuerErinnerung_withoutEveryAngabe_thenAllSixInTheOrderOfTheMask() {
+    // Given
+    final EigeneAngaben leer =
+        new EigeneAngaben(
+            " ",
+            null,
+            new Anschrift(null, null, null, "DE"),
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            null,
+            "MLP Bank Heidelberg");
+
+    // When
+    final ErinnerungsangabenFehlen fehler =
+        catchThrowableOfType(
+            ErinnerungsangabenFehlen.class, () -> Belegpflichtangaben.pruefeFuerErinnerung(leer));
+
+    // Then — ohne Steuerangabe; der alte Freitext der Bankverbindung zaehlt nicht.
+    assertThat(fehler.felder().keySet())
+        .containsExactly("name", "strasse", "plz", "ort", "iban", "kontoinhaber");
+  }
+
+  @Test
+  void pruefeFuerErinnerung_withoutSteuernummerAndUmsatzsteuerId_thenNothingIsThrown() {
+    assertThatCode(() -> Belegpflichtangaben.pruefeFuerErinnerung(mitSteuer(null, null)))
+        .doesNotThrowAnyException();
   }
 }

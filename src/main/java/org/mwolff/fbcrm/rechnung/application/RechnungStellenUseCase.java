@@ -3,7 +3,6 @@ package org.mwolff.fbcrm.rechnung.application;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
-import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.angebot.application.AngebotNichtGefunden;
 import org.mwolff.fbcrm.angebot.domain.Angebot;
@@ -16,7 +15,6 @@ import org.mwolff.fbcrm.firma.application.FirmaNichtGefunden;
 import org.mwolff.fbcrm.firma.domain.Firma;
 import org.mwolff.fbcrm.firma.domain.FirmaRepository;
 import org.mwolff.fbcrm.rechnung.domain.Abrechnungsstand;
-import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
 import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 import org.mwolff.fbcrm.rechnung.domain.Briefbogen;
 import org.mwolff.fbcrm.rechnung.domain.BriefbogenRepository;
@@ -279,7 +277,7 @@ public class RechnungStellenUseCase {
                   satz.steuersatz(),
                   satz.zahlungszielTage(),
                   empfaengerAus(firma, null),
-                  absenderAus(eigene),
+                  HeutigerAbsender.aus(eigene),
                   jetzt,
                   wirksam)
               .durch(konto));
@@ -353,27 +351,5 @@ public class RechnungStellenUseCase {
         ansprechpartner,
         anschrift.land(),
         firma.umsatzsteuerId());
-  }
-
-  /*
-   * Der Name ist an den eigenen Angaben @Nullable, weil sie nach und nach entstehen; auf einem
-   * Beleg steht er fest. Dass er da ist, hat Belegpflichtangaben unmittelbar davor geprueft — beim
-   * Angebotsdokument Angebotspflichtangaben (Plan #578, E12).
-   */
-  static Belegabsender absenderAus(final EigeneAngaben eigene) {
-    return new Belegabsender(
-        Objects.requireNonNull(eigene.name()),
-        eigene.berufsbezeichnung(),
-        eigene.anschrift(),
-        eigene.email(),
-        eigene.telefon(),
-        eigene.steuernummer(),
-        eigene.umsatzsteuerId(),
-        // Die Bankzeile entsteht aus den Feldern; der alte Freitext bleibt alten Rechnungen (E16).
-        null,
-        eigene.webadresse(),
-        eigene.iban(),
-        eigene.bic(),
-        eigene.kontoinhaber());
   }
 }

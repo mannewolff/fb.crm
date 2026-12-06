@@ -48,6 +48,10 @@ final class Belegpflichtangaben {
   /** Was der Anwender an einem fehlenden Feld liest. */
   static final String ANGABE_FEHLT = "Diese Angabe ist fuer eine Rechnung noetig.";
 
+  /** Was der Anwender an einem fehlenden Feld fuer die Zahlungserinnerung liest (Plan #597, E8). */
+  static final String ERINNERUNGSANGABE_FEHLT =
+      "Diese Angabe ist fuer eine Zahlungserinnerung noetig.";
+
   /** Was er liest, wenn weder Steuernummer noch Umsatzsteuer-Identifikationsnummer steht. */
   static final String STEUERANGABE_FEHLT =
       "Fuer eine Rechnung ist die Steuernummer oder die Umsatzsteuer-Identifikationsnummer noetig.";
@@ -119,6 +123,33 @@ final class Belegpflichtangaben {
     }
   }
 
+  /**
+   * Prueft die eigenen Angaben fuer eine Zahlungserinnerung und wirft, wenn eine Pflichtangabe
+   * fehlt (#511, Kriterium 16; Plan #597, E8).
+   *
+   * <p>Pflicht sind Name, Anschrift und Bankverbindung unter denselben Feldnamen wie beim Stellen,
+   * eine Steuerangabe nicht: Die Erinnerung ist kein neuer Beleg. Die Pruefung laeuft vor {@link
+   * HeutigerAbsender#aus}, damit ein fehlender Name als Liste gemeldet wird statt am Bau des
+   * Absenders zu scheitern.
+   *
+   * @param eigene die eigenen Angaben, wie sie jetzt gelten
+   * @throws ErinnerungsangabenFehlen wenn mindestens eine Pflichtangabe fehlt; die Ausnahme nennt
+   *     alle
+   */
+  static void pruefeFuerErinnerung(final EigeneAngaben eigene) {
+    final Map<String, List<String>> fehlend = new LinkedHashMap<>();
+    final Anschrift anschrift = eigene.anschrift();
+    sammle(fehlend, "name", eigene.name(), ERINNERUNGSANGABE_FEHLT);
+    sammle(fehlend, "strasse", anschrift.strasse(), ERINNERUNGSANGABE_FEHLT);
+    sammle(fehlend, "plz", anschrift.plz(), ERINNERUNGSANGABE_FEHLT);
+    sammle(fehlend, "ort", anschrift.ort(), ERINNERUNGSANGABE_FEHLT);
+    sammle(fehlend, "iban", eigene.iban(), ERINNERUNGSANGABE_FEHLT);
+    sammle(fehlend, "kontoinhaber", eigene.kontoinhaber(), ERINNERUNGSANGABE_FEHLT);
+    if (!fehlend.isEmpty()) {
+      throw new ErinnerungsangabenFehlen(fehlend);
+    }
+  }
+
   /*
    * Die Pflichtangaben des Absenders — eine Stelle fuer die eigenen Angaben und ihre Kopie. Mit
    * Pflicht zur USt-IdNr. steht ihre Meldung dort, wo sonst die Oder-Meldung stuende (E9).
@@ -147,8 +178,16 @@ final class Belegpflichtangaben {
 
   private static void sammle(
       final Map<String, List<String>> fehlend, final String feld, final @Nullable String wert) {
+    sammle(fehlend, feld, wert, ANGABE_FEHLT);
+  }
+
+  private static void sammle(
+      final Map<String, List<String>> fehlend,
+      final String feld,
+      final @Nullable String wert,
+      final String meldung) {
     if (fehlt(wert)) {
-      fehlend.put(feld, List.of(ANGABE_FEHLT));
+      fehlend.put(feld, List.of(meldung));
     }
   }
 
