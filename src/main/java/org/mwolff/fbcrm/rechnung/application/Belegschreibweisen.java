@@ -20,9 +20,10 @@ import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
  * keine Luecke:</b> Eine Zeile aus freiwilligen Angaben besteht nur aus den gefuellten, und ist
  * keine gefuellt, entsteht keine Zeile — {@code null} statt einer Zeile aus Trennern.
  *
- * <p>Auch die festen Saetze des Belegs stehen hier — Anrede, Einleitung, Zahlungsziel und Gruss —,
- * dazu Ort und Datum: Auf dem Briefbogen bleiben sie, wie sie auf der Kupferwolke sind (fachliche
- * Quelle #361, Geklaerter Stand 10), und ein zweiter Wortlaut wuerde an einer Stelle altern.
+ * <p>Auch die festen Saetze des Belegs stehen hier — Anrede, Einleitung, Zahlungsziel, Gruss und
+ * der Text der Zahlungserinnerung —, dazu Ort und Datum: Auf dem Briefbogen bleiben sie, wie sie
+ * auf der Kupferwolke sind (fachliche Quelle #361, Geklaerter Stand 10), und ein zweiter Wortlaut
+ * wuerde an einer Stelle altern.
  *
  * <p>Oeffentlich ist allein die {@link #bankzeile(Belegabsender) Bankzeile}: Die Rechnungsansicht
  * zeigt sie im selben Wortlaut wie das Dokument (Plan #461, E16).
@@ -218,6 +219,29 @@ public final class Belegschreibweisen {
       return "Bitte überweisen Sie den Betrag sofort";
     }
     return "Bitte überweisen Sie den Betrag innerhalb von " + zahlungszielTage + " Tagen";
+  }
+
+  /**
+   * Der feste Text der Zahlungserinnerung zwischen Anrede und Gruss (Plan #597, E9; #511, Kriterium
+   * 4). Die Bankverbindung nennt er nie; sie steht allein in der Steuer- und Bankzeile.
+   *
+   * @param bezug Rechnung, Betrag und Frist der Erinnerung
+   * @return der Text, in dem die Layouts ihn umbrechen
+   */
+  static String erinnerungstext(final Erinnerungsbezug bezug) {
+    return "die Rechnung "
+        + bezug.rechnungsnummer()
+        + " vom "
+        + DATUM.format(bezug.rechnungsdatum())
+        + " über "
+        + betrag(bezug.brutto())
+        + " war am "
+        + DATUM.format(bezug.faelligkeit())
+        + " fällig. Ein Zahlungseingang ist bisher nicht verzeichnet."
+        + " Bitte überweisen Sie den Betrag bis zum "
+        + DATUM.format(bezug.zahlungsfrist())
+        + ". Sollten Sie inzwischen gezahlt haben, betrachten Sie dieses Schreiben bitte als"
+        + " gegenstandslos.";
   }
 
   /**

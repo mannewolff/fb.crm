@@ -434,4 +434,39 @@ class BelegschreibweisenTest {
     // When / Then
     assertThat(Belegschreibweisen.empfaengerzeilenOben(ohneStrasse)).containsExactly("Alpen GmbH");
   }
+
+  // --- Die Zahlungserinnerung (Plan #597, E9; #511, Kriterien 4 und 5) ---
+
+  private static Erinnerungsbezug erinnerung(final LocalDate erinnerungsdatum) {
+    return Erinnerungsbezug.von(
+        "RE-2026-0042",
+        LocalDate.of(2026, 10, 1),
+        LocalDate.of(2026, 10, 15),
+        new BigDecimal("1190.00"),
+        erinnerungsdatum);
+  }
+
+  @Test
+  void erinnerungstext_givenEineUeberfaelligeRechnung_thenLautetErWieInKriteriumVier() {
+    // When
+    final String text = Belegschreibweisen.erinnerungstext(erinnerung(LocalDate.of(2026, 11, 18)));
+
+    // Then
+    assertThat(text)
+        .isEqualTo(
+            "die Rechnung RE-2026-0042 vom 01.10.2026 über 1.190,00 € war am 15.10.2026 fällig."
+                + " Ein Zahlungseingang ist bisher nicht verzeichnet."
+                + " Bitte überweisen Sie den Betrag bis zum 25.11.2026."
+                + " Sollten Sie inzwischen gezahlt haben, betrachten Sie dieses Schreiben bitte als"
+                + " gegenstandslos.");
+  }
+
+  @Test
+  void erinnerungstext_givenEineFristUeberDasMonatsende_thenNenntErDasDatumImNaechstenMonat() {
+    // When
+    final String text = Belegschreibweisen.erinnerungstext(erinnerung(LocalDate.of(2026, 11, 28)));
+
+    // Then
+    assertThat(text).contains("Bitte überweisen Sie den Betrag bis zum 05.12.2026.");
+  }
 }

@@ -43,6 +43,12 @@ import org.mwolff.fbcrm.rechnung.domain.Belegabsender;
  * die Beschreibung, beide auf die Breite der Tabelle umbrochen; die Tabelle beginnt im gewohnten
  * Abstand unter der letzten Zeile, nach einer langen Beschreibung auch erst auf einer Folgeseite.
  * Wie bei der Stornorechnung fehlen Einleitungssatz und Zahlungsziel.
+ *
+ * <p><b>Die Zahlungserinnerung</b> traegt einen {@link Erinnerungsbezug} (Plan #597, E5): Kopf,
+ * Absenderzeile, Anschrift und Fuss bleiben, Ort und Datum nennen den Tag der Erinnerung. Der Titel
+ * heisst „Zahlungserinnerung", es folgen die Anrede, ab der Zeile des Einleitungssatzes der feste
+ * Text auf die Breite der Tabelle umbrochen, im Abstand des Zahlungsziels Gruss und Name. Tabelle,
+ * Summen, Einleitungssatz und Zahlungsziel fehlen; die Bankverbindung steht allein im Fuss.
  */
 /*
  * PMD.TooManyMethods: Der Satz eines ganzen Dokuments ist eine lange Folge von Schritten, und jeder
@@ -227,7 +233,12 @@ public final class Rechnungslayout {
     randstreifen(tabelle.seite());
     kopf();
     anschrift();
-    schluss(tabelle.setze(daten, einleitung()));
+    final @Nullable Erinnerungsbezug erinnerung = daten.erinnerung();
+    if (erinnerung == null) {
+      schluss(tabelle.setze(daten, einleitung()));
+    } else {
+      zahlungserinnerung(erinnerung);
+    }
     fuss();
     return List.copyOf(elemente);
   }
@@ -351,6 +362,19 @@ public final class Rechnungslayout {
   }
 
   /**
+   * Titel, Anrede, der feste Text, Gruss und Name der Zahlungserinnerung (Plan #597, E5): der Text
+   * ab der Zeile des Einleitungssatzes auf die Breite der Tabelle umbrochen, der Gruss im Abstand
+   * des Zahlungsziels unter seiner letzten Zeile.
+   */
+  private void zahlungserinnerung(final Erinnerungsbezug erinnerung) {
+    links(TITEL, Schrift.FETT, GROESSE_TEXT, DUNKEL, "Zahlungserinnerung");
+    links(ANREDE_OBEN, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, Belegschreibweisen.ANREDE);
+    final int unterDemText =
+        lauftext(Belegschreibweisen.erinnerungstext(erinnerung), Schrift.NORMAL, EINLEITUNG_OBEN);
+    gruss(tabelle.platzFuer(unterDemText + ZEILE - ABSTAND_GRUSS, ABSTAND_NAME));
+  }
+
+  /**
    * Ein umbrochener Lauftext, der ueber die Seite laufen darf.
    *
    * @return die Grundlinie, an der eine weitere Zeile stuende
@@ -381,9 +405,13 @@ public final class Rechnungslayout {
           Belegschreibweisen.zahlungssatz(daten.zahlungszielTage()));
       hoehe -= ABSTAND_GRUSS;
     }
+    gruss(hoehe);
+  }
+
+  /** Der Gruss an seiner Grundlinie und der Name darunter. */
+  private void gruss(final int hoehe) {
     links(hoehe, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, Belegschreibweisen.GRUSS);
-    hoehe -= ABSTAND_NAME;
-    links(hoehe, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, daten.absender().name());
+    links(hoehe - ABSTAND_NAME, Schrift.NORMAL, GROESSE_TEXT, DUNKEL, daten.absender().name());
   }
 
   /** Der Fuss steht auf jeder Seite; er entsteht, wenn feststeht, wie viele es sind. */

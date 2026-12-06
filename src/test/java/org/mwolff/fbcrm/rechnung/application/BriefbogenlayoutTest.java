@@ -11,6 +11,9 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.IntStream;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.pdmodel.PDDocument;
+import org.apache.pdfbox.text.PDFTextStripper;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 import org.mwolff.fbcrm.common.Anschrift;
@@ -22,6 +25,7 @@ import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
 import org.mwolff.fbcrm.rechnung.domain.Briefbogen;
 import org.mwolff.fbcrm.rechnung.domain.Briefpapierblatt;
 import org.mwolff.fbcrm.rechnung.domain.Randmasse;
+import org.mwolff.fbcrm.rechnung.infrastructure.EchterDrucker;
 
 /**
  * Der Satz der Rechnung auf dem eigenen Briefpapier (Plan #363, E10, E11, E12, E14).
@@ -1022,5 +1026,159 @@ class BriefbogenlayoutTest {
         .isEqualTo(text(elemente, "Franz Mustermann GmbH").y() - 13);
     assertThat(text(elemente, "Muster-Str. 24").y())
         .isEqualTo(text(elemente, "Franz Mustermann GmbH").y() - 26);
+  }
+
+  // --- Die Zahlungserinnerung (Plan #597, E5, E6, E9; #511, Kriterien 3, 4 und 6) ---
+
+  private static final Erinnerungsbezug ERINNERUNG =
+      Erinnerungsbezug.von(
+          "RE-2026-0042",
+          LocalDate.of(2026, 10, 1),
+          LocalDate.of(2026, 10, 15),
+          new BigDecimal("1190.00"),
+          LocalDate.of(2026, 11, 18));
+
+  /** Die Zahlungserinnerung vom 18.11.2026 zur Rechnung RE-2026-0042. */
+  private static RechnungDruckdaten erinnerungsdaten() {
+    return RechnungDruckdaten.zahlungserinnerung(
+        ABSENDER, EMPFAENGER, LocalDate.of(2026, 11, 18), ERINNERUNG);
+  }
+
+  /** Die Zeilen zwischen Anrede und Gruss: der umbrochene Text der Erinnerung. */
+  private static List<Druckelement.Text> erinnerungszeilen(final List<Druckelement> elemente) {
+    final List<Druckelement.Text> texte = texte(elemente);
+    final List<String> inhalte = inhalte(elemente);
+    return texte.subList(
+        inhalte.indexOf("Sehr geehrte Damen und Herren,") + 1,
+        inhalte.indexOf("Mit freundlichen Grüßen"));
+  }
+
+  @Test
+  void setze_givenEineErinnerung_thenStehenTitelAnredeTextGrussUndNameUntereinander() {
+    // When — bei der Vorgabe beginnt der Inhalt bei 563, der Titel steht 54 Punkte darunter.
+    final List<Druckelement> elemente = Briefbogenlayout.setze(erinnerungsdaten(), bogen(VORGABE));
+
+    // Then
+    assertThat(text(elemente, "Bremen, 18.11.2026").y()).isEqualTo(563);
+    assertThat(text(elemente, "Zahlungserinnerung"))
+        .extracting(
+            Druckelement.Text::x,
+            Druckelement.Text::y,
+            Druckelement.Text::schrift,
+            Druckelement.Text::farbe)
+        .containsExactly(71, 509, Schrift.FETT, SCHWARZ);
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(482);
+    final List<Druckelement.Text> zeilen = erinnerungszeilen(elemente);
+    assertThat(zeilen).hasSizeGreaterThan(1);
+    assertThat(zeilen)
+        .extracting(Druckelement.Text::y)
+        .containsExactlyElementsOf(
+            IntStream.range(0, zeilen.size()).mapToObj(stelle -> 458 - 13 * stelle).toList());
+    final int gruss = text(elemente, "Mit freundlichen Grüßen").y();
+    assertThat(gruss).isEqualTo(zeilen.getLast().y() - 42);
+    assertThat(
+            texte(elemente).stream()
+                .filter(gesetzt -> gesetzt.text().equals("Max Mustermann"))
+                .map(Druckelement.Text::y)
+                .toList())
+        .containsExactly(gruss - 16);
+  }
+
+  @Test
+  void setze_givenEineErinnerung_thenStehtDerTextVollstaendigUndJedeZeileImSatzspiegel() {
+    // When
+    final List<Druckelement> elemente = Briefbogenlayout.setze(erinnerungsdaten(), bogen(VORGABE));
+
+    // Then — gemessen mit der Schrift, die der Drucker einbettet, zwischen 71 und der Kante 503.
+    final List<Druckelement.Text> zeilen = erinnerungszeilen(elemente);
+    assertThat(String.join(" ", zeilen.stream().map(Druckelement.Text::text).toList()))
+        .isEqualTo(Belegschreibweisen.erinnerungstext(ERINNERUNG));
+    assertThat(zeilen)
+        .allSatisfy(
+            zeile -> {
+              assertThat(zeile.x()).isEqualTo(71);
+              assertThat(zeile.x() + Druckbreite.punkte(zeile)).isLessThanOrEqualTo(503);
+            });
+  }
+
+  @Test
+  void drucke_givenEineErinnerung_thenNenntDerExtrahierteTextTitelUndDenGanzenText()
+      throws IOException {
+    // Given
+    final byte[] pdf =
+        EchterDrucker.pdfBox()
+            .drucke(Briefbogenlayout.setze(erinnerungsdaten(), bogen(VORGABE)), null);
+
+    // When — der Text, wie ein Aussenstehender ihn aus dem PDF liest.
+    final String gelesen;
+    try (PDDocument dokument = Loader.loadPDF(pdf)) {
+      gelesen = new PDFTextStripper().getText(dokument).replaceAll("\\s+", " ");
+    }
+
+    // Then
+    assertThat(gelesen)
+        .contains("Zahlungserinnerung")
+        .contains(Belegschreibweisen.erinnerungstext(ERINNERUNG));
+  }
+
+  @Test
+  void setze_givenEineErinnerung_thenWederTabelleNochSummenNochEinleitungNochZahlungsziel() {
+    // When
+    final List<Druckelement> elemente = Briefbogenlayout.setze(erinnerungsdaten(), bogen(VORGABE));
+
+    // Then — der Briefbogen setzt ohne Tabelle keine einzige Linie.
+    assertThat(inhalte(elemente))
+        .noneMatch(inhalt -> inhalt.startsWith("Rechnung "))
+        .noneMatch(inhalt -> inhalt.equals("Anzahl") || inhalt.equals("Position"))
+        .noneMatch(inhalt -> inhalt.startsWith("Gesamtbetrag"))
+        .noneMatch(inhalt -> inhalt.contains("Mehrwertsteuer"))
+        .noneMatch(inhalt -> inhalt.startsWith("Für meine Leistungen"))
+        .noneMatch(inhalt -> inhalt.startsWith("Bitte überweisen Sie den Betrag innerhalb"))
+        .noneMatch(inhalt -> inhalt.equals("Bitte überweisen Sie den Betrag sofort"));
+    assertThat(elemente).noneMatch(Druckelement.Linie.class::isInstance);
+    assertThat(seiten(elemente)).isEqualTo(1);
+  }
+
+  @Test
+  void setze_givenEineErinnerungUndSteuerBankzeileAn_thenStehtDieIbanNurInDieserZeile() {
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(erinnerungsdaten(), bogen(true, true, VORGABE));
+
+    // Then — die Zeile 4 mm ueber dem unteren Rand, sonst nirgends eine IBAN.
+    assertThat(texte(elemente))
+        .filteredOn(gesetzt -> gesetzt.text().contains("IBAN"))
+        .extracting(Druckelement.Text::y, Druckelement.Text::groesse, Druckelement.Text::text)
+        .containsExactly(
+            tuple(
+                68,
+                8,
+                "USt-IdNr. DE 01010101010 · Bankverbindung: MLP Bank Heidelberg · IBAN DE00 1234"));
+  }
+
+  @Test
+  void setze_givenEineErinnerungUndSteuerBankzeileAus_thenStehtNirgendsEineBankverbindung() {
+    // When
+    final List<Druckelement> elemente =
+        Briefbogenlayout.setze(erinnerungsdaten(), bogen(true, false, VORGABE));
+
+    // Then — die Bankverbindung steht dann auf dem Briefpapier, im Text nie (#511, Kriterium 6).
+    assertThat(inhalte(elemente))
+        .isNotEmpty()
+        .noneMatch(inhalt -> inhalt.contains("IBAN") || inhalt.contains("Bank"))
+        .noneMatch(inhalt -> inhalt.contains("USt-IdNr."));
+  }
+
+  @Test
+  void setze_givenEineErinnerung_thenStehenAbsenderzeileUndAnschriftWieAufDerRechnung() {
+    // When
+    final List<Druckelement> erinnerung =
+        Briefbogenlayout.setze(erinnerungsdaten(), bogen(VORGABE));
+    final List<Druckelement> rechnung = Briefbogenlayout.setze(daten(1), bogen(VORGABE));
+
+    // Then — Absenderzeile und Anschriftfeld nach DIN 5008 stehen gleich.
+    assertThat(texte(erinnerung).stream().filter(gesetzt -> gesetzt.y() > 563).toList())
+        .isNotEmpty()
+        .isEqualTo(texte(rechnung).stream().filter(gesetzt -> gesetzt.y() > 563).toList());
   }
 }

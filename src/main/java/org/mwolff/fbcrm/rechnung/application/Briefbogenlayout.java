@@ -36,6 +36,12 @@ import org.mwolff.fbcrm.rechnung.domain.Randmasse;
  * Einleitungssatz und Zahlungsziel; eine lange Beschreibung laeuft auf die Folgeseite, und die
  * Tabelle beginnt unter ihr.
  *
+ * <p><b>Die Zahlungserinnerung</b> (Plan #597, E5) setzt der Briefbogen wie die Kupferwolke:
+ * Anschrift wie beim Rechnungsdokument, Ort und Datum mit dem Tag der Erinnerung, der Titel
+ * „Zahlungserinnerung", Anrede, der feste Text auf die Breite der Tabelle umbrochen, Gruss und Name
+ * — ohne Tabelle, Summen, Einleitungssatz und Zahlungsziel. Die Bankverbindung steht allein in der
+ * Steuer- und Bankzeile und folgt deren Schalter (E6).
+ *
  * <p><b>Was fehlt, hinterlaesst keine Luecke</b>, wie bei der Kupferwolke. Fehlt der eigene Name —
  * im Probedruck moeglich, auf einer gestellten Rechnung nicht —, fallen Absenderzeile und
  * Namenszeile weg, und unter dem Gruss bleibt keine Hoehe fuer ihn reserviert (E14).
@@ -219,7 +225,13 @@ public final class Briefbogenlayout {
   private List<Druckelement> gesetzt() {
     anschrift();
     final int beginn = BLATT_HOEHE - Randmasse.inPunkten(bogen.raender().inhaltOben());
-    schluss(tabelle.setze(daten, einleitung(beginn)));
+    ortUndDatum(beginn);
+    final @Nullable Erinnerungsbezug erinnerung = daten.erinnerung();
+    if (erinnerung == null) {
+      schluss(tabelle.setze(daten, einleitung(beginn)));
+    } else {
+      zahlungserinnerung(erinnerung, beginn - ABSTAND_TITEL);
+    }
     steuerBankZeilen();
     return List.copyOf(elemente);
   }
@@ -268,8 +280,19 @@ public final class Briefbogenlayout {
     stapel(nachOben - ABSATZ, Belegschreibweisen.empfaengerzeilenUnten(daten));
   }
 
+  /** Ort und Datum am rechten Rand, auf der Grundlinie des eingestellten Beginns des Inhalts. */
+  private void ortUndDatum(final int beginn) {
+    final int rechts = BLATT_BREITE - Randmasse.inPunkten(bogen.raender().rechts());
+    text(
+        rechts,
+        beginn,
+        GROESSE_KLEIN,
+        Ausrichtung.RECHTS,
+        Belegschreibweisen.ortUndDatum(daten.absender().anschrift().ort(), daten.rechnungDatum()));
+  }
+
   /**
-   * Ort und Datum am rechten Rand, darunter Titel, Anrede und Einleitungssatz am linken.
+   * Titel, Anrede und Einleitungssatz am linken Rand, unter Ort und Datum.
    *
    * <p>Bei einer Stornorechnung (Plan #514, E8) heisst der Titel „Stornorechnung", unter ihm steht
    * die Zeile des Bezugs, und die Anrede rueckt um diese Zeile nach unten. Der Einleitungssatz
@@ -279,13 +302,6 @@ public final class Briefbogenlayout {
    * @return die Hoehe der oberen Linie der Tabelle
    */
   private int einleitung(final int beginn) {
-    final int rechts = BLATT_BREITE - Randmasse.inPunkten(bogen.raender().rechts());
-    text(
-        rechts,
-        beginn,
-        GROESSE_KLEIN,
-        Ausrichtung.RECHTS,
-        Belegschreibweisen.ortUndDatum(daten.absender().anschrift().ort(), daten.rechnungDatum()));
     final @Nullable Angebotskopf angebot = daten.angebot();
     if (angebot != null) {
       return angebotseinleitung(angebot, beginn - ABSTAND_TITEL);
@@ -355,6 +371,34 @@ public final class Briefbogenlayout {
   }
 
   /**
+   * Titel, Anrede, der feste Text, Gruss und Name der Zahlungserinnerung (Plan #597, E5): der Text
+   * im Abstand des Einleitungssatzes auf die Breite der Tabelle umbrochen, der Gruss im Abstand des
+   * Zahlungsziels unter seiner letzten Zeile.
+   *
+   * @param titel die Grundlinie des Titels
+   */
+  private void zahlungserinnerung(final Erinnerungsbezug erinnerung, final int titel) {
+    elemente.add(
+        new Druckelement.Text(
+            tabelle.seite(),
+            links,
+            titel,
+            Schrift.FETT,
+            GROESSE_TEXT,
+            SCHWARZ,
+            Ausrichtung.LINKS,
+            "Zahlungserinnerung"));
+    final int anrede = titel - ABSTAND_ANREDE;
+    text(links, anrede, GROESSE_TEXT, Ausrichtung.LINKS, Belegschreibweisen.ANREDE);
+    final int unterDemText =
+        lauftext(
+            Belegschreibweisen.erinnerungstext(erinnerung),
+            Schrift.NORMAL,
+            anrede - ABSTAND_EINLEITUNG);
+    gruss(tabelle.platzFuer(unterDemText + ZEILE - ABSTAND_GRUSS, unterDemGruss()));
+  }
+
+  /**
    * Ein umbrochener Lauftext am linken Rand, der ueber die Seite laufen darf.
    *
    * @return die Grundlinie, an der eine weitere Zeile stuende
@@ -383,7 +427,7 @@ public final class Briefbogenlayout {
    */
   private void schluss(final int tabelleUnten) {
     final boolean mitZahlungsziel = daten.stornobezug() == null && daten.angebot() == null;
-    final int tiefe = (mitZahlungsziel ? ABSTAND_GRUSS : 0) + (name == null ? 0 : ABSTAND_NAME);
+    final int tiefe = (mitZahlungsziel ? ABSTAND_GRUSS : 0) + unterDemGruss();
     int hoehe = tabelle.platzFuer(tabelleUnten - ABSTAND_NACH_TABELLE, tiefe);
     if (mitZahlungsziel) {
       text(
@@ -394,6 +438,16 @@ public final class Briefbogenlayout {
           Belegschreibweisen.zahlungssatz(daten.zahlungszielTage()));
       hoehe -= ABSTAND_GRUSS;
     }
+    gruss(hoehe);
+  }
+
+  /** Wie weit der Schluss unter den Gruss reicht: um den Namen, wenn es ihn gibt (E14). */
+  private int unterDemGruss() {
+    return name == null ? 0 : ABSTAND_NAME;
+  }
+
+  /** Der Gruss an seiner Grundlinie und — wenn es ihn gibt — der Name darunter. */
+  private void gruss(final int hoehe) {
     text(links, hoehe, GROESSE_TEXT, Ausrichtung.LINKS, Belegschreibweisen.GRUSS);
     if (name != null) {
       text(links, hoehe - ABSTAND_NAME, GROESSE_TEXT, Ausrichtung.LINKS, name);

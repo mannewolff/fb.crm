@@ -1274,4 +1274,146 @@ class RechnungslayoutTest {
                 elemente, "Franz Mustermann GmbH", "z. Hd. Frau Anna Huber", "Muster-Str. 24"))
         .containsExactly(639, 626, 613);
   }
+
+  // --- Die Zahlungserinnerung (Plan #597, E5, E6, E9; #511, Kriterien 3, 4 und 6) ---
+
+  private static final Erinnerungsbezug ERINNERUNG =
+      Erinnerungsbezug.von(
+          "RE-2026-0042",
+          LocalDate.of(2026, 10, 1),
+          LocalDate.of(2026, 10, 15),
+          new BigDecimal("1190.00"),
+          LocalDate.of(2026, 11, 18));
+
+  /** Die Zahlungserinnerung vom 18.11.2026 zur Rechnung RE-2026-0042. */
+  private static RechnungDruckdaten erinnerungsdaten() {
+    return RechnungDruckdaten.zahlungserinnerung(
+        ABSENDER, EMPFAENGER, LocalDate.of(2026, 11, 18), ERINNERUNG);
+  }
+
+  /** Die Zeilen zwischen Anrede und Gruss: der umbrochene Text der Erinnerung. */
+  private static List<Druckelement.Text> erinnerungszeilen(final List<Druckelement> elemente) {
+    final List<Druckelement.Text> texte = texte(elemente);
+    final List<String> inhalte = inhalte(elemente);
+    return texte.subList(
+        inhalte.indexOf("Sehr geehrte Damen und Herren,") + 1,
+        inhalte.indexOf("Mit freundlichen Grüßen"));
+  }
+
+  @Test
+  void setze_givenEineErinnerung_thenStehenTitelAnredeTextGrussUndNameUntereinander() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(erinnerungsdaten());
+
+    // Then — Titel an der Stelle des Rechnungstitels, Ort und Datum mit dem Datum der Erinnerung,
+    // der Text ab der Zeile des Einleitungssatzes, der Gruss im Abstand des Zahlungsziels unter
+    // seiner letzten Zeile, der Name darunter.
+    assertThat(text(elemente, "Zahlungserinnerung"))
+        .extracting(Druckelement.Text::x, Druckelement.Text::y, Druckelement.Text::schrift)
+        .containsExactly(71, 550, Schrift.FETT);
+    assertThat(text(elemente, "Bremen, 18.11.2026").y()).isEqualTo(604);
+    assertThat(text(elemente, "Sehr geehrte Damen und Herren,").y()).isEqualTo(523);
+    final List<Druckelement.Text> zeilen = erinnerungszeilen(elemente);
+    assertThat(zeilen).hasSizeGreaterThan(1);
+    assertThat(zeilen)
+        .extracting(Druckelement.Text::y)
+        .containsExactlyElementsOf(
+            IntStream.range(0, zeilen.size()).mapToObj(stelle -> 499 - 13 * stelle).toList());
+    final int gruss = text(elemente, "Mit freundlichen Grüßen").y();
+    assertThat(gruss).isEqualTo(zeilen.getLast().y() - 42);
+    assertThat(
+            text(
+                    elemente,
+                    gesetzt -> gesetzt.text().equals("Max Mustermann") && gesetzt.groesse() == 11)
+                .y())
+        .isEqualTo(gruss - 16);
+  }
+
+  @Test
+  void setze_givenEineErinnerung_thenStehtDerTextVollstaendigUndJedeZeileImSatzspiegel() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(erinnerungsdaten());
+
+    // Then — gemessen mit der Schrift, die der Drucker einbettet, zwischen 71 und der Kante 503.
+    final List<Druckelement.Text> zeilen = erinnerungszeilen(elemente);
+    assertThat(String.join(" ", zeilen.stream().map(Druckelement.Text::text).toList()))
+        .isEqualTo(Belegschreibweisen.erinnerungstext(ERINNERUNG));
+    assertThat(zeilen)
+        .allSatisfy(
+            zeile -> {
+              assertThat(zeile.x()).isEqualTo(71);
+              assertThat(zeile.schrift()).isEqualTo(Schrift.NORMAL);
+              assertThat(zeile.x() + Druckbreite.punkte(zeile)).isLessThanOrEqualTo(503);
+            });
+  }
+
+  @Test
+  void drucke_givenEineErinnerung_thenNenntDerExtrahierteTextTitelUndDenGanzenText()
+      throws IOException {
+    // Given
+    final byte[] pdf =
+        EchterDrucker.pdfBox().drucke(Rechnungslayout.setze(erinnerungsdaten()), null);
+
+    // When — der Text, wie ein Aussenstehender ihn aus dem PDF liest.
+    final String gelesen;
+    try (PDDocument dokument = Loader.loadPDF(pdf)) {
+      gelesen = new PDFTextStripper().getText(dokument).replaceAll("\\s+", " ");
+    }
+
+    // Then
+    assertThat(gelesen)
+        .contains("Zahlungserinnerung")
+        .contains(Belegschreibweisen.erinnerungstext(ERINNERUNG))
+        .contains("Sehr geehrte Damen und Herren,")
+        .contains("Mit freundlichen Grüßen");
+  }
+
+  @Test
+  void setze_givenEineErinnerung_thenWederTabelleNochSummenNochEinleitungNochZahlungsziel() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(erinnerungsdaten());
+
+    // Then — nur die Linien von Kopf, Absenderzeile und Fuss; keine Zeile der Tabelle.
+    assertThat(inhalte(elemente))
+        .noneMatch(inhalt -> inhalt.startsWith("Rechnung "))
+        .noneMatch(inhalt -> inhalt.equals("Anzahl") || inhalt.equals("Position"))
+        .noneMatch(inhalt -> inhalt.startsWith("Gesamtbetrag"))
+        .noneMatch(inhalt -> inhalt.contains("Mehrwertsteuer"))
+        .noneMatch(inhalt -> inhalt.startsWith("Für meine Leistungen"))
+        .noneMatch(inhalt -> inhalt.startsWith("Bitte überweisen Sie den Betrag innerhalb"))
+        .noneMatch(inhalt -> inhalt.equals("Bitte überweisen Sie den Betrag sofort"));
+    assertThat(linien(elemente)).extracting(Druckelement.Linie::vonY).containsExactly(686, 656, 69);
+    assertThat(seiten(elemente)).containsExactly(1);
+  }
+
+  @Test
+  void setze_givenEineErinnerung_thenTraegtDerFussSteuerUndBankzeileUndDerTextKeineIban() {
+    // When
+    final List<Druckelement> elemente = Rechnungslayout.setze(erinnerungsdaten());
+
+    // Then — die Bankverbindung steht allein im Fuss unter seiner Linie bei 69.
+    assertThat(inhalte(elemente))
+        .contains(
+            "USt-IdNr. DE 01010101010",
+            "Bankverbindung: MLP Bank Heidelberg · IBAN DE00 xxxx xxxx xxxx xxxx xx");
+    assertThat(texte(elemente))
+        .filteredOn(gesetzt -> gesetzt.text().contains("IBAN"))
+        .isNotEmpty()
+        .allSatisfy(gesetzt -> assertThat(gesetzt.y()).isLessThan(69));
+  }
+
+  @Test
+  void setze_givenEineErinnerung_thenStehenAbsenderzeileUndEmpfaengerWieAufDerRechnung() {
+    // When
+    final List<Druckelement> erinnerung = Rechnungslayout.setze(erinnerungsdaten());
+    final List<Druckelement> rechnung = Rechnungslayout.setze(vorlageDaten());
+
+    // Then — Kopf, Absenderzeile und Anschrift ueber dem Titel stehen gleich; nur Ort und Datum
+    // bei 604 tragen das Datum der Erinnerung.
+    final Predicate<Druckelement.Text> ueberDemTitel =
+        gesetzt -> gesetzt.y() > 550 && gesetzt.y() != 604;
+    assertThat(texte(erinnerung).stream().filter(ueberDemTitel).toList())
+        .isNotEmpty()
+        .isEqualTo(texte(rechnung).stream().filter(ueberDemTitel).toList());
+  }
 }

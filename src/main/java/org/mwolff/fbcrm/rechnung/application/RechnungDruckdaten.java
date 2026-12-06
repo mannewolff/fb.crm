@@ -42,6 +42,10 @@ import org.mwolff.fbcrm.rechnung.domain.Belegempfaenger;
  *     (Plan #578, E8); ist er gesetzt, traegt der Beleg die Ueberschrift „Angebot" mit diesen
  *     Angaben, keinen Einleitungssatz und keinen Satz zum Zahlungsziel, und der Ansprechpartner des
  *     Empfaengers steht unter der Firma
+ * @param erinnerung bei einer Zahlungserinnerung Rechnung, Betrag und Frist, auf die sie sich
+ *     bezieht, sonst {@code null} (Plan #597, E5); ist sie gesetzt, traegt der Beleg den Titel
+ *     „Zahlungserinnerung", Anrede, den festen Text und den Gruss, aber keine Positionen, keine
+ *     Summen, keinen Einleitungssatz und keinen Satz zum Zahlungsziel
  */
 public record RechnungDruckdaten(
     Belegabsender absender,
@@ -59,11 +63,113 @@ public record RechnungDruckdaten(
     @Nullable String steuerhinweis,
     @Nullable String kundenUmsatzsteuerId,
     @Nullable String eigeneUmsatzsteuerIdBeimHinweis,
-    @Nullable Angebotskopf angebot) {
+    @Nullable Angebotskopf angebot,
+    @Nullable Erinnerungsbezug erinnerung) {
 
   /** Nimmt die Positionen als Kopie: Der Aufrufer darf seine Liste danach weiterverwenden. */
   public RechnungDruckdaten {
     positionen = List.copyOf(positionen);
+  }
+
+  /**
+   * Ein Beleg, der keine Zahlungserinnerung ist — so bauen ihn alle Stellen, die eine Rechnung oder
+   * ein Angebot setzen (Plan #597, E5).
+   *
+   * @param absender eigene Angaben
+   * @param empfaenger Firma und Anschrift
+   * @param nummer die Rechnungsnummer
+   * @param rechnungDatum Datum der Rechnung
+   * @param leistungszeitraum Zeitraum der Leistung als Text, oder {@code null}
+   * @param positionen die Positionen in ihrer Reihenfolge
+   * @param netto Netto-Summe
+   * @param steuersatz Steuersatz in Prozent
+   * @param steuer Steuer auf die Netto-Summe
+   * @param brutto Brutto-Summe
+   * @param zahlungszielTage Zahlungsziel in Tagen
+   * @param stornobezug Nummer und Datum der aufgehobenen Rechnung, oder {@code null}
+   * @param steuerhinweis der Hinweis ohne Mehrwertsteuer, oder {@code null}
+   * @param kundenUmsatzsteuerId die gedruckte USt-IdNr. des Kunden, oder {@code null}
+   * @param eigeneUmsatzsteuerIdBeimHinweis die eigene USt-IdNr. beim Hinweis, oder {@code null}
+   * @param angebot Gueltigkeit, Titel und Beschreibung eines Angebots, oder {@code null}
+   */
+  /*
+   * Sechzehn Parameter, weil der Beleg sechzehn Angaben ohne die Erinnerung traegt; der
+   * Konstruktor erspart jeder Stelle, die eine Rechnung oder ein Angebot setzt, die leere Angabe
+   * (Plan #597, E5).
+   */
+  @SuppressWarnings("PMD.ExcessiveParameterList")
+  public RechnungDruckdaten(
+      final Belegabsender absender,
+      final Belegempfaenger empfaenger,
+      final String nummer,
+      final LocalDate rechnungDatum,
+      final @Nullable String leistungszeitraum,
+      final List<Druckposition> positionen,
+      final BigDecimal netto,
+      final BigDecimal steuersatz,
+      final BigDecimal steuer,
+      final BigDecimal brutto,
+      final int zahlungszielTage,
+      final @Nullable Stornobezug stornobezug,
+      final @Nullable String steuerhinweis,
+      final @Nullable String kundenUmsatzsteuerId,
+      final @Nullable String eigeneUmsatzsteuerIdBeimHinweis,
+      final @Nullable Angebotskopf angebot) {
+    this(
+        absender,
+        empfaenger,
+        nummer,
+        rechnungDatum,
+        leistungszeitraum,
+        positionen,
+        netto,
+        steuersatz,
+        steuer,
+        brutto,
+        zahlungszielTage,
+        stornobezug,
+        steuerhinweis,
+        kundenUmsatzsteuerId,
+        eigeneUmsatzsteuerIdBeimHinweis,
+        angebot,
+        null);
+  }
+
+  /**
+   * Die Druckdaten einer Zahlungserinnerung (Plan #597, E5): ohne Positionen, mit dem Datum der
+   * Erinnerung als Datum des Belegs — es steht bei Ort und Datum — und der Nummer der Rechnung, auf
+   * die sie sich bezieht; eine eigene Nummer hat sie nicht (#511, Kriterium 7). Die Summen tragen
+   * den Bruttobetrag der Rechnung, gedruckt wird er nur im Text.
+   *
+   * @param absender eigene Angaben, wie sie am Tag der Erinnerung gelten
+   * @param empfaenger Firma und Anschrift, wie sie an der Rechnung festgeschrieben sind
+   * @param datum das Datum der Erinnerung
+   * @param erinnerung Rechnung, Betrag und Frist
+   * @return die Druckdaten der Erinnerung
+   */
+  public static RechnungDruckdaten zahlungserinnerung(
+      final Belegabsender absender,
+      final Belegempfaenger empfaenger,
+      final LocalDate datum,
+      final Erinnerungsbezug erinnerung) {
+    return new RechnungDruckdaten(
+        absender,
+        empfaenger,
+        erinnerung.rechnungsnummer(),
+        datum,
+        null,
+        List.of(),
+        erinnerung.brutto(),
+        BigDecimal.ZERO,
+        BigDecimal.ZERO,
+        erinnerung.brutto(),
+        0,
+        null,
+        null,
+        null,
+        null,
+        null,
+        erinnerung);
   }
 
   /**
