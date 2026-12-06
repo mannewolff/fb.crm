@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApiError, apiBlob, apiJson, apiOhneInhalt, beiVerboten } from './client';
+import { ApiError, apiBlob, apiJson, apiJsonMitStatus, apiOhneInhalt, beiVerboten } from './client';
 import { blobText } from '../test/blobText';
 
 /** Gibt den Wert unveraendert zurueck — fuer Faelle, in denen nicht der Parser geprueft wird. */
@@ -317,6 +317,57 @@ describe('Version als If-Match (Plan #415, E2)', () => {
     await apiJson('/api/firmen/7', { methode: 'PUT', rumpf: { a: 1 } }, durchreichen);
 
     expect(fetchMock.mock.calls[0][1]?.headers).toEqual({ 'Content-Type': 'application/json' });
+  });
+});
+
+describe('Schluessel als Idempotency-Key (Plan #597, E4)', () => {
+  it('legt den Schluessel neben der Version vor', async () => {
+    const fetchMock = fetchLiefert(() => problemAntwort(201, {}));
+
+    await apiJson(
+      '/api/rechnungen/3/zahlungserinnerungen',
+      { methode: 'POST', version: 5, schluessel: 'abc' },
+      durchreichen,
+    );
+
+    expect(fetchMock.mock.calls[0][1]?.headers).toEqual({
+      'If-Match': '"5"',
+      'Idempotency-Key': 'abc',
+    });
+  });
+
+  it('legt den Schluessel auch ohne Version und Rumpf vor', async () => {
+    const fetchMock = fetchLiefert(() => problemAntwort(201, {}));
+
+    await apiJson('/api/x', { methode: 'POST', schluessel: 'abc' }, durchreichen);
+
+    expect(fetchMock.mock.calls[0][1]?.headers).toEqual({ 'Idempotency-Key': 'abc' });
+  });
+
+  it('schickt ohne Schluessel keinen Kopf', async () => {
+    const fetchMock = fetchLiefert(() => problemAntwort(200, {}));
+
+    await apiJson('/api/x', { methode: 'POST' }, durchreichen);
+
+    expect(fetchMock.mock.calls[0][1]?.headers).toBeUndefined();
+  });
+});
+
+describe('apiJsonMitStatus', () => {
+  it('reicht den verengten Rumpf samt Status heraus', async () => {
+    fetchLiefert(() => problemAntwort(201, { a: 1 }));
+
+    const antwort = await apiJsonMitStatus('/api/x', { methode: 'POST' }, durchreichen);
+
+    expect(antwort).toEqual({ wert: { a: 1 }, status: 201 });
+  });
+
+  it('wirft bei einer Fehlerantwort einen ApiError', async () => {
+    fetchLiefert(() => problemAntwort(409, { detail: 'Geändert.' }));
+
+    await expect(apiJsonMitStatus('/api/x', { methode: 'POST' }, durchreichen)).rejects.toThrow(
+      new ApiError(409, 'Geändert.', {}),
+    );
   });
 });
 

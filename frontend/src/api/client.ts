@@ -81,6 +81,14 @@ export interface Anfrage {
    * frei (#411, Kriterium 7).
    */
   readonly version?: number;
+  /**
+   * Die Absicht eines Klicks — geht als `Idempotency-Key` hinaus (Plan #597, E4).
+   *
+   * Kommt dieselbe Absicht zweimal an, etwa nach einem wiederholten Klick, legt der Server nur
+   * einmal ab und antwortet beim zweiten Mal mit dem schon abgelegten Ergebnis. Ohne Schluessel geht
+   * kein Kopf hinaus.
+   */
+  readonly schluessel?: string;
 }
 
 function istObjekt(wert: unknown): wert is Record<string, unknown> {
@@ -172,6 +180,15 @@ function mitBedingung(anfrage: Anfrage): Nutzlast {
   return { ...last, headers: { ...last.headers, 'If-Match': `"${String(anfrage.version)}"` } };
 }
 
+/** Die Nutzlast samt Bedingung und, wenn die Anfrage einen traegt, dem Schluessel ihrer Absicht. */
+function mitKoepfen(anfrage: Anfrage): Nutzlast {
+  const last = mitBedingung(anfrage);
+  if (anfrage.schluessel === undefined) {
+    return last;
+  }
+  return { ...last, headers: { ...last.headers, 'Idempotency-Key': anfrage.schluessel } };
+}
+
 /** Der Rueckruf fuer eine Abweisung durch die Rolle — oder keiner. */
 let beiVerbotenRueckruf: (() => void) | null = null;
 
@@ -192,7 +209,7 @@ async function anfragen(pfad: string, anfrage: Anfrage): Promise<Response> {
   const antwort = await fetch(pfad, {
     method: anfrage.methode,
     credentials: 'same-origin',
-    ...mitBedingung(anfrage),
+    ...mitKoepfen(anfrage),
     signal: anfrage.signal,
   });
   if (!antwort.ok) {
@@ -213,6 +230,25 @@ export async function apiJson<T>(
 ): Promise<T> {
   const antwort = await anfragen(pfad, anfrage);
   return parse(await antwort.json());
+}
+
+/** Ein verengter Rumpf samt dem Status, mit dem er kam. */
+export interface MitStatus<T> {
+  readonly wert: T;
+  readonly status: number;
+}
+
+/**
+ * Wie {@link apiJson}, reicht aber den Status mit heraus — fuer einen Weg, dessen Erfolg zwei
+ * Bedeutungen kennt: 201 fuer neu angelegt, 200 fuer schon abgelegt (Plan #597, E4).
+ */
+export async function apiJsonMitStatus<T>(
+  pfad: string,
+  anfrage: Anfrage,
+  parse: (wert: unknown) => T,
+): Promise<MitStatus<T>> {
+  const antwort = await anfragen(pfad, anfrage);
+  return { wert: parse(await antwort.json()), status: antwort.status };
 }
 
 /** Ruft auf, wo die Antwort keinen Inhalt traegt (204). */

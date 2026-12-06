@@ -1,25 +1,18 @@
 import Alert from '@mui/material/Alert';
 import Box from '@mui/material/Box';
-import Button from '@mui/material/Button';
-import Dialog from '@mui/material/Dialog';
-import DialogActions from '@mui/material/DialogActions';
-import DialogContent from '@mui/material/DialogContent';
-import DialogTitle from '@mui/material/DialogTitle';
-import Typography from '@mui/material/Typography';
-import type { Theme } from '@mui/material/styles';
-import { IconDownload, IconX } from '@tabler/icons-react';
-import { useEffect, useId, useState } from 'react';
-import type { ReactNode } from 'react';
+import { useState } from 'react';
 
-import { anlageInhalt, anlageInhaltPfad } from '../api/anlagen';
+import { anlageInhaltPfad } from '../api/anlagen';
 import type { Anlage, Vorschauart } from '../api/anlagen';
-import { ICONTASTE, KARTE_INNENABSTAND, RADIUS_RUND } from '../theme';
-import TastenSymbol from './TastenSymbol';
-import { weichSx } from './WeicheTaste';
+import Dokumentvorschau, { Vorschaufenster } from './Dokumentvorschau';
 
 /**
  * Das Vorschaufenster einer Anlage: ein Bild oder ein PDF ueber der Angebotsansicht
  * (Issue #148, Kriterium 15; Plan #150, E6, E7, E11).
+ *
+ * <b>Fenster, Laden und Objekt-URL stehen in {@link Dokumentvorschau}</b> (Plan #597, E12): Ein PDF
+ * zeigt diese Komponente ueber `Dokumentvorschau`, ein Bild ueber denselben Rahmen
+ * ({@link Vorschaufenster}). Was folgt, gilt dort unveraendert.
  *
  * <b>Der Inhaltsweg wird nicht eingebettet.</b> Er antwortet mit `Content-Disposition: attachment`,
  * `Content-Security-Policy: sandbox` und `X-Frame-Options: DENY` — ein Rahmen darauf zeigte nichts,
@@ -29,7 +22,8 @@ import { weichSx } from './WeicheTaste';
  *
  * <b>Die Art setzt das Frontend, nicht die Antwort.</b> Der `Content-Type` des Inhaltswegs folgt
  * der am Inhalt erkannten Vorschauart und ist kein Versprechen ueber die Bytes (`apiBlob`). Welche
- * Art die Objekt-URL bekommt, entscheidet darum {@link ANZEIGE_ART} — der Betrachter des Browsers
+ * Art die Objekt-URL bekommt, entscheidet darum {@link BILD_ART} bzw. fuer ein PDF
+ * {@link Dokumentvorschau} — der Betrachter des Browsers
  * folgt ihr, und ein PDF soll als PDF geoeffnet werden, nicht als das, was die Antwort behauptet.
  * Gesetzt wird sie mit `slice`: Das gibt denselben Inhalt unter neuer Art heraus, ohne ihn zu
  * kopieren.
@@ -68,66 +62,37 @@ export interface AnlageVorschauProps {
   readonly onSchliessen: () => void;
 }
 
-const LAEDT = 'Die Datei wird geladen …';
-const AUSFALL = 'Die Datei ist gerade nicht zu erreichen. Bitte später erneut versuchen.';
 const BILD_AUSFALL = 'Das Bild lässt sich nicht anzeigen.';
 
-/** Die Art, unter der der Inhalt angezeigt wird — je Vorschauart eine, fest im Frontend. */
-const ANZEIGE_ART: Readonly<Record<Vorschauart, string>> = {
+/** Die Art, unter der ein Bild angezeigt wird — je Vorschauart eine, fest im Frontend. */
+const BILD_ART: Readonly<Record<Exclude<Vorschauart, 'PDF'>, string>> = {
   PNG: 'image/png',
   JPEG: 'image/jpeg',
   GIF: 'image/gif',
   WEBP: 'image/webp',
-  PDF: 'application/pdf',
 };
 
 /**
- * Die Hoehe des Inhaltsbereichs — fest, damit das Fenster beim Wechsel der Anlage nicht springt.
+ * Das geladene Bild — mit eigener Meldung, wenn der Browser es nicht darstellen kann.
  *
- * Ein Anteil der Sichthoehe mit Deckel: Auf einem kleinen Schirm bleibt Platz fuer Titel und
- * Tastenleiste, auf einem grossen waechst das Fenster nicht ins Unangenehme.
+ * Eine eigene Komponente, damit der Ausfall des Bildes am Bild haengt und nicht am Fenster.
  */
-const INHALT_HOEHE = 'min(72vh, 720px)';
-
-/** Die Gestalt der Schliessen-Taste (Vorlage `.icontaste` Z. 67–68). */
-function icontasteSx(theme: Theme) {
-  return {
-    width: ICONTASTE,
-    height: ICONTASTE,
-    flex: 'none',
-    borderRadius: `${RADIUS_RUND}px`,
-    border: 0,
-    cursor: 'pointer',
-    display: 'grid',
-    placeItems: 'center',
-    color: theme.vars.palette.kupferwolke.textMatt,
-    background: theme.vars.palette.kupferwolke.flaecheWeich,
-    transition: 'background .15s ease, color .15s ease',
-    '&:hover': {
-      background: theme.vars.palette.kupferwolke.toenung.pfirsich.flaeche,
-      color: theme.vars.palette.kupferwolke.toenung.pfirsich.schrift,
-    },
-  };
-}
-
-/** Was das Fenster ueber den Inhalt weiss. Die URL haengt am Stand, nicht neben ihm. */
-type Inhalt =
-  | { readonly stand: 'laedt' }
-  | { readonly stand: 'ausfall' }
-  | { readonly stand: 'da'; readonly url: string };
-
-/**
- * Der Abrufversuch als Ergebnis: der Inhalt oder `null` fuer einen Ausfall.
- *
- * Ein Ergebnis und kein Setzen von Zustand — so gibt es im Effekt genau eine Stelle, die nach dem
- * Abbau nichts mehr schreibt (CLAUDE-react.md, Race-Conditions).
- */
-async function holen(angebotId: number, anlageId: number): Promise<Blob | null> {
-  try {
-    return await anlageInhalt(angebotId, anlageId);
-  } catch {
-    return null;
+function Bild({ url, name }: { readonly url: string; readonly name: string }) {
+  const [ausfall, setzeAusfall] = useState(false);
+  if (ausfall) {
+    return <Alert severity="error">{BILD_AUSFALL}</Alert>;
   }
+  return (
+    <Box
+      component="img"
+      src={url}
+      alt={name}
+      onError={() => {
+        setzeAusfall(true);
+      }}
+      sx={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+    />
+  );
 }
 
 export default function AnlageVorschau({
@@ -135,112 +100,27 @@ export default function AnlageVorschau({
   anlage,
   onSchliessen,
 }: AnlageVorschauProps) {
-  const titelId = useId();
-  const [inhalt, setzeInhalt] = useState<Inhalt>({ stand: 'laedt' });
-  const [bildAusfall, setzeBildAusfall] = useState(false);
-
   const { id: anlageId, dateiName, vorschauArt } = anlage;
+  const pfad = anlageInhaltPfad(angebotId, anlageId);
 
-  useEffect(() => {
-    let aktuell = true;
-    let angelegt: string | null = null;
-    void holen(angebotId, anlageId).then((bytes) => {
-      // Nach dem Abbau legt dieser Lauf keine Objekt-URL mehr an — sie bliebe sonst ungenutzt
-      // und ungeloescht im Speicher des Browsers liegen.
-      if (!aktuell) {
-        return;
-      }
-      if (bytes === null) {
-        setzeInhalt({ stand: 'ausfall' });
-        return;
-      }
-      // `slice` gibt denselben Inhalt unter neuer Art heraus, ohne die Bytes zu kopieren.
-      angelegt = URL.createObjectURL(bytes.slice(0, bytes.size, ANZEIGE_ART[vorschauArt]));
-      setzeInhalt({ stand: 'da', url: angelegt });
-    });
-    return () => {
-      aktuell = false;
-      if (angelegt !== null) {
-        URL.revokeObjectURL(angelegt);
-      }
-    };
-  }, [angebotId, anlageId, vorschauArt]);
-
-  let ansicht: ReactNode;
-  if (inhalt.stand === 'laedt') {
-    ansicht = (
-      <Typography
-        sx={(theme) => ({ fontSize: 12.5, color: theme.vars.palette.kupferwolke.textSchwach })}
-      >
-        {LAEDT}
-      </Typography>
-    );
-  } else if (inhalt.stand === 'ausfall') {
-    ansicht = <Alert severity="error">{AUSFALL}</Alert>;
-  } else if (vorschauArt === 'PDF') {
-    ansicht = (
-      <Box
-        component="iframe"
-        src={inhalt.url}
-        title={dateiName}
-        sx={{ width: '100%', height: '100%', border: 0 }}
-      />
-    );
-  } else if (bildAusfall) {
-    ansicht = <Alert severity="error">{BILD_AUSFALL}</Alert>;
-  } else {
-    ansicht = (
-      <Box
-        component="img"
-        src={inhalt.url}
-        alt={dateiName}
-        onError={() => {
-          setzeBildAusfall(true);
-        }}
-        sx={{ maxWidth: '100%', maxHeight: '100%', objectFit: 'contain' }}
+  if (vorschauArt === 'PDF') {
+    return (
+      <Dokumentvorschau
+        pfad={pfad}
+        titel={dateiName}
+        dateiname={dateiName}
+        onSchliessen={onSchliessen}
       />
     );
   }
-
   return (
-    <Dialog open onClose={onSchliessen} fullWidth maxWidth="lg" aria-labelledby={titelId}>
-      <Box
-        sx={{ display: 'flex', alignItems: 'center', gap: '12px', padding: `20px 20px 4px ${String(KARTE_INNENABSTAND)}px` }}
-      >
-        <DialogTitle
-          id={titelId}
-          sx={{ flex: '1 1 auto', padding: 0, fontSize: 16, wordBreak: 'break-word' }}
-        >
-          {dateiName}
-        </DialogTitle>
-        <Box
-          component="button"
-          type="button"
-          aria-label="Schließen"
-          onClick={onSchliessen}
-          sx={icontasteSx}
-        >
-          <IconX size={18} stroke={1.8} aria-hidden />
-        </Box>
-      </Box>
-      <DialogContent
-        sx={{ height: INHALT_HOEHE, display: 'grid', placeItems: 'center', overflow: 'hidden' }}
-      >
-        {ansicht}
-      </DialogContent>
-      <DialogActions sx={{ padding: '4px 24px 20px' }}>
-        <Button
-          component="a"
-          href={anlageInhaltPfad(angebotId, anlageId)}
-          download
-          sx={weichSx}
-        >
-          <TastenSymbol>
-            <IconDownload size={16} stroke={1.8} />
-          </TastenSymbol>
-          Herunterladen
-        </Button>
-      </DialogActions>
-    </Dialog>
+    <Vorschaufenster
+      pfad={pfad}
+      titel={dateiName}
+      dateiname={dateiName}
+      art={BILD_ART[vorschauArt]}
+      onSchliessen={onSchliessen}
+      zeige={(url) => <Bild url={url} name={dateiName} />}
+    />
   );
 }
