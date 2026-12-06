@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -17,13 +17,16 @@ import { afterEach, describe, expect, it } from 'vitest';
  * ihn `npm run dev` startet, und angefragt wird ueber echtes HTTP. Weil Vite fuer eine
  * gesperrte Datei, die es nicht gibt, auf die SPA-Seite zurueckfaellt (200), fragt der Test
  * nur Dateien an, die es gibt: `.claude/workflow.config.json` liegt im Repository und damit in
- * jedem Klon, das Board-Token nur auf einem eingerichteten Rechner.
+ * jedem Klon. Das Board-Token liegt nur auf einem eingerichteten Rechner, im Build-Dienst
+ * fehlt es. Darum legt der Test eine Attrappe gleichen Namens unter `.claude/` an: Er laeuft
+ * so auf jedem Rechner denselben Weg, und das echte Token wird nie angefragt.
  */
 const FRONTEND = join(dirname(fileURLToPath(import.meta.url)), '..');
 const WURZEL = join(FRONTEND, '..');
 
-const KIT_KONFIG = join(WURZEL, '.claude', 'workflow.config.json');
-const BOARD_TOKEN = join(WURZEL, '.claude', 'toolbox.cli', 'tbx.token');
+const KIT_ZUSTAND = join(WURZEL, '.claude');
+const KIT_KONFIG = join(KIT_ZUSTAND, 'workflow.config.json');
+const ATTRAPPE_INHALT = 'attrappe-kein-echtes-token-0123456789';
 
 const GESPERRT = 403;
 const ERLAUBT = 200;
@@ -45,6 +48,7 @@ const OHNE_VORAB_BAU: Plugin = {
 
 let laufend: ViteDevServer | undefined;
 let zwischenablage: string | undefined;
+let attrappe: string | undefined;
 
 afterEach(async () => {
   await laufend?.close();
@@ -53,7 +57,24 @@ afterEach(async () => {
     rmSync(zwischenablage, { recursive: true, force: true });
     zwischenablage = undefined;
   }
+  if (attrappe !== undefined) {
+    rmSync(attrappe, { recursive: true, force: true });
+    attrappe = undefined;
+  }
 });
+
+/**
+ * Legt unter `.claude/` ein eigenes Verzeichnis mit `toolbox.cli/tbx.token` an und liefert den
+ * Pfad der Datei. `.claude/*` ist von Git ausgenommen; `afterEach` raeumt das Verzeichnis ab.
+ */
+function legeTokenAttrappeAn(): string {
+  attrappe = mkdtempSync(join(KIT_ZUSTAND, 'dateizugriff-test-'));
+  const ordner = join(attrappe, 'toolbox.cli');
+  mkdirSync(ordner);
+  const datei = join(ordner, 'tbx.token');
+  writeFileSync(datei, ATTRAPPE_INHALT);
+  return datei;
+}
 
 /** Startet den Dev-Server aus der Projektkonfiguration und liefert seine Basis-URL. */
 async function starteDevServer(zusatz: InlineConfig = {}): Promise<string> {
@@ -104,18 +125,18 @@ describe('Dev-Server: Dateizugriff ueber HTTP (Issue #627)', () => {
     ZEITRAHMEN_MS,
   );
 
-  it.skipIf(!existsSync(BOARD_TOKEN))(
-    'liefert das Board-Token unter .claude/toolbox.cli/ nicht aus',
+  it(
+    'liefert ein Board-Token in einem Unterverzeichnis von .claude/ nicht aus',
     async () => {
+      const token = legeTokenAttrappeAn();
       const basis = await starteDevServer();
 
-      // Nur der Status wird verglichen: Ein fehlgeschlagener Vergleich mit dem Inhalt
-      // schriebe das Token in die Testausgabe.
       for (const anhang of ['', '?raw', '?import&raw']) {
-        const antwort = await fetch(basis + ueberFs(BOARD_TOKEN) + anhang);
-        await antwort.body?.cancel();
+        const antwort = await fetch(basis + ueberFs(token) + anhang);
+        const text = await antwort.text();
 
         expect(antwort.status, `Anfrage mit "${anhang}"`).toBe(GESPERRT);
+        expect(text).not.toContain(ATTRAPPE_INHALT);
       }
     },
     ZEITRAHMEN_MS,
