@@ -11,6 +11,7 @@ import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import {
   IconBan,
+  IconBellRinging,
   IconCircleCheck,
   IconCircleX,
   IconDeviceFloppy,
@@ -39,6 +40,8 @@ import type {
   Rechnungsmaskenzeile,
   Rechnungsverweis,
 } from '../api/rechnungen';
+import { zahlungserinnerungen, zahlungserinnerungErzeugen } from '../api/zahlungserinnerungen';
+import type { Zahlungserinnerung } from '../api/zahlungserinnerungen';
 import { useRechte } from '../auth/rechte';
 import AktionsMenue from '../components/AktionsMenue';
 import Bereitschaftsrahmen from '../components/Bereitschaftsrahmen';
@@ -58,6 +61,7 @@ import Ueberschreitungshinweis from '../components/Ueberschreitungshinweis';
 import TastenSymbol from '../components/TastenSymbol';
 import WeicheTaste from '../components/WeicheTaste';
 import Zahlungsdialog from '../components/Zahlungsdialog';
+import Zahlungserinnerungen from '../components/Zahlungserinnerungen';
 import { rechnungssummen, ueberschreitung } from '../lib/abrechnung';
 import type { Rechnungssummen } from '../lib/abrechnung';
 import {
@@ -188,6 +192,18 @@ import { ABSTAND_BUEHNE, RADIUS_RUND, TASTE_INNENABSTAND, ZAHLEN_KLASSE } from '
  * Mensch konnte sie hier nicht eingeben. Die <b>gestellte</b> Rechnung liest allein ihre
  * festgeschriebene Wahl; `KLEINUNTERNEHMER` steht dort als „Ohne Mehrwertsteuer — Kleinunternehmer
  * (§ 19 UStG)" und heisst nicht „Grund" (E2).
+ *
+ * <b>„Zahlungserinnerung erzeugen" steht neben „Herunterladen"</b> (#511, Kriterien 1, 2, 8, 14 bis
+ * 16; Plan #597, E2, E8, E12): nur an einer ueberfaelligen Rechnung — das sagt der Server mit
+ * `ueberfaellig`, die Ansicht rechnet es nicht nach — und nur mit Schreibrecht. Jede Absicht traegt
+ * einen eigenen Schluessel: beim ersten Klick gebildet, bei der Wiederholung nach einem Fehlschlag
+ * behalten, nach dem Erfolg neu gebildet; die Taste ist gesperrt, solange die Anfrage laeuft. So legt
+ * ein doppelt angekommener Klick genau eine Erinnerung ab. Die Karte {@link Zahlungserinnerungen}
+ * steht unter der Kopfkarte, fuer jede Rolle; die Seite liest ihre Liste einmal und setzt danach den
+ * Eintrag aus der Antwort vorn ein, statt neu zu laden. Eine Abweisung auf altem Stand erscheint als
+ * {@link Konfliktmeldung}, fehlende eigene Angaben als {@link Pflichtangaben} mit eigenem Satz und
+ * ohne Verweis zur Firma — der Empfaenger ist festgeschrieben —, jede andere mit der Meldung des
+ * Servers.
  */
 
 const NICHT_GEFUNDEN = 'Diese Rechnung gibt es nicht.';
@@ -224,6 +240,12 @@ const ABSCHREIBEN_FRAGE =
   'Die Forderung gilt damit als uneinbringlich. Die Rechnung bleibt mit Nummer und Dokument bestehen, und der Schritt lässt sich zurücknehmen.';
 const AUSFALL_ZUSTAND = 'Der Zustand wurde nicht geändert. Bitte später erneut versuchen.';
 const AUSFALL_STORNIEREN = 'Die Rechnung wurde nicht storniert. Bitte später erneut versuchen.';
+const ERINNERN = 'Zahlungserinnerung erzeugen';
+const AUSFALL_ERINNERN =
+  'Die Zahlungserinnerung konnte nicht erzeugt werden. Bitte erneut versuchen.';
+const AUSFALL_ERINNERUNGEN = 'Die Zahlungserinnerungen sind gerade nicht zu erreichen.';
+/** Der Satz ueber der Liste fehlender Angaben beim Erzeugen einer Zahlungserinnerung (E8). */
+const PFLICHTANGABEN_ERINNERUNG = 'Für die Zahlungserinnerung fehlen noch Angaben:';
 
 /** Die Grenzen der Felder — dieselben wie in `RechnungRequest` und `RechnungPositionRequest`. */
 const ZEITRAUM_LAENGE = 100;
@@ -1045,6 +1067,12 @@ function Rechnungsansicht() {
   const [abweisung, setzeAbweisung] = useState<unknown>(null);
   // Die eigenen Werte nach „Neu laden", bis „Verwerfen" gewaehlt wird (#411, Kriterium 3).
   const [eigene, setzeEigene] = useState<readonly EigeneEingabe[] | null>(null);
+  // Die Zahlungserinnerungen der Rechnung; `null`, solange die Liste nicht zu lesen war (E12).
+  const [erinnerungen, setzeErinnerungen] = useState<readonly Zahlungserinnerung[] | null>([]);
+  // Der Schluessel der laufenden Absicht; `null`, bis der naechste Klick einen bildet (E2).
+  const [absicht, setzeAbsicht] = useState<string | null>(null);
+  // Die eigenen Angaben, die der Zahlungserinnerung fehlen (E8).
+  const [fehlendFuerErinnerung, setzeFehlendFuerErinnerung] = useState<FieldErrors | null>(null);
   useKopfPfad(
     [ZU_RECHNUNGEN],
     stand.art === 'daten' ? ueberschriftZu(stand.rechnung) : 'Rechnung',
@@ -1066,6 +1094,23 @@ function Rechnungsansicht() {
         setzeStand(nichtGefunden(ursache) ? { art: 'unbekannt' } : { art: 'ausfall' });
       });
   }, [kennung]);
+
+  // Erinnerungen gibt es nur an einer gestellten Rechnung; der Entwurf fragt gar nicht erst.
+  const gestellteId =
+    stand.art === 'daten' && istGestellt(stand.rechnung.zustand) ? stand.rechnung.id : null;
+
+  useEffect(() => {
+    if (gestellteId === null) {
+      return;
+    }
+    // Die Liste steht nicht in der Lesesicht der Rechnung (E4) und kommt darum auf eigenem Weg —
+    // einmal je Rechnung; danach setzt das Erzeugen seinen Eintrag selbst ein (E12).
+    void zahlungserinnerungen(gestellteId)
+      .then(setzeErinnerungen)
+      .catch(() => {
+        setzeErinnerungen(null);
+      });
+  }, [gestellteId]);
 
   const reihen = alsReihen(zeilen);
 
@@ -1191,6 +1236,7 @@ function Rechnungsansicht() {
    */
   const umstellen = async (rechnung: Rechnung, ziel: Rechnungszustand) => {
     setzeFehler(null);
+    setzeFehlendFuerErinnerung(null);
     setzeAbweisung(null);
     setzeLaeuft(true);
     try {
@@ -1214,6 +1260,7 @@ function Rechnungsansicht() {
   const bezahlen = async (rechnung: Rechnung, bezahltAm: string) => {
     const neu = await setzeRechnungszustand(rechnung.id, rechnung.version, 'BEZAHLT', bezahltAm);
     setzeFehler(null);
+    setzeFehlendFuerErinnerung(null);
     setzeAbweisung(null);
     uebernimm(neu);
   };
@@ -1222,6 +1269,7 @@ function Rechnungsansicht() {
   const storniert = (neu: Rechnung) => {
     setzeFehler(null);
     setzeFehlende(null);
+    setzeFehlendFuerErinnerung(null);
     setzeAbweisung(null);
     uebernimm(neu);
   };
@@ -1235,6 +1283,7 @@ function Rechnungsansicht() {
   const stornoAbgewiesen = (ursache: unknown, rechnung: Rechnung) => {
     setzeFehler(null);
     setzeFehlende(null);
+    setzeFehlendFuerErinnerung(null);
     setzeAbweisung(null);
     const felder = feldMeldungen(ursache);
     if (istBearbeitungskonflikt(ursache)) {
@@ -1283,9 +1332,51 @@ function Rechnungsansicht() {
       setzeEigeneFehler({});
       setzeFeldFehler({});
       setzeFehlende(null);
+      setzeFehlendFuerErinnerung(null);
       setzeGespeichert(false);
     } catch {
       setzeFehler(AUSFALL_NEU_LADEN);
+    } finally {
+      setzeLaeuft(false);
+    }
+  };
+
+  /**
+   * Erzeugt eine Zahlungserinnerung auf dem gezeigten Stand der Rechnung (#511, Kriterien 2, 8, 15,
+   * 16; Plan #597, E2, E8, E12).
+   *
+   * Der Schluessel gehoert zur Absicht, nicht zum Klick: Scheitert die Anfrage, geht die Wiederholung
+   * mit demselben hinaus — kam die erste doch an, legt der Server keine zweite ab. Erst nach dem
+   * Erfolg ist die Absicht erledigt, und der naechste Klick bildet einen neuen. Der Eintrag der
+   * Antwort kommt vorn in die Karte, bei einer schon abgelegten Erinnerung (200) nur, wenn sie dort
+   * noch fehlt. War die Liste beim Oeffnen nicht zu lesen, liest die Seite sie nach dem Erzeugen neu,
+   * statt eine Karte mit nur dem neuen Eintrag zu zeigen.
+   */
+  const erinnern = async (rechnung: Rechnung) => {
+    const schluessel = absicht ?? crypto.randomUUID();
+    setzeAbsicht(schluessel);
+    setzeFehler(null);
+    setzeFehlendFuerErinnerung(null);
+    setzeAbweisung(null);
+    setzeLaeuft(true);
+    try {
+      const { erinnerung } = await zahlungserinnerungErzeugen(rechnung.id, rechnung.version, schluessel);
+      setzeAbsicht(null);
+      if (erinnerungen === null) {
+        // Die Liste war nicht zu lesen; der neue Eintrag allein gaebe eine vollstaendige Karte vor.
+        setzeErinnerungen(await zahlungserinnerungen(rechnung.id).catch(() => null));
+      } else if (!erinnerungen.some((eintrag) => eintrag.id === erinnerung.id)) {
+        setzeErinnerungen([erinnerung, ...erinnerungen]);
+      }
+    } catch (ursache) {
+      const felder = feldMeldungen(ursache);
+      if (istBearbeitungskonflikt(ursache)) {
+        abgewiesen(ursache, rechnung);
+      } else if (Object.keys(felder).length > 0) {
+        setzeFehlendFuerErinnerung(felder);
+      } else {
+        setzeFehler(serverMeldung(ursache, AUSFALL_ERINNERN));
+      }
     } finally {
       setzeLaeuft(false);
     }
@@ -1456,6 +1547,17 @@ function Rechnungsansicht() {
         sx={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}
       >
         {zustandstasten(rechnung)}
+        {rechnung.ueberfaellig && darfFachlichSchreiben ? (
+          <WeicheTaste
+            onClick={() => {
+              void erinnern(rechnung);
+            }}
+            disabled={laeuft}
+            symbol={<IconBellRinging size={SYMBOL_TASTE} stroke={1.8} />}
+          >
+            {ERINNERN}
+          </WeicheTaste>
+        ) : null}
         <Button component="a" href={rechnungDokumentPfad(rechnung.id)} download sx={kupferSx}>
           <TastenSymbol>
             <IconDownload size={SYMBOL_TASTE} stroke={1.8} />
@@ -1619,6 +1721,15 @@ function Rechnungsansicht() {
         {fehler === null ? null : <Alert severity="error">{fehler}</Alert>}
         {gleichzeitig}
         {fehlende === null ? null : <RechnungPflichtangaben felder={fehlende} rechnung={rechnung} />}
+        {fehlendFuerErinnerung === null ? null : (
+          // Ohne Firma: Der Empfaenger ist festgeschrieben, zu ergaenzen sind nur die eigenen
+          // Angaben (E8).
+          <Pflichtangaben
+            ueberschrift={PFLICHTANGABEN_ERINNERUNG}
+            felder={fehlendFuerErinnerung}
+            testId="erinnerung-pflichtangaben"
+          />
+        )}
       </>
     );
     return (
@@ -1631,6 +1742,11 @@ function Rechnungsansicht() {
         >
           <Angaben rechnung={rechnung} />
         </Karte>
+        {erinnerungen === null ? (
+          <Alert severity="error">{AUSFALL_ERINNERUNGEN}</Alert>
+        ) : (
+          <Zahlungserinnerungen rechnungId={rechnung.id} erinnerungen={erinnerungen} />
+        )}
         <Karte titel="Angaben zur Rechnung">
           <Rechnungsangaben rechnung={rechnung} />
         </Karte>

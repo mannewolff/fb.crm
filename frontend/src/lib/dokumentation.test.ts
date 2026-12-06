@@ -607,6 +607,45 @@ describe('Szenarien des Fachplans (E16)', () => {
     expect(bearbeiten).toMatch(/erst\s+mit\s+„Zurück\s+auf\s+gestellt"\s+zurück/u);
   });
 
+  it('Szenario: Zahlungserinnerung (#511, Kriterien 1 bis 11, 14 bis 17; Plan #597, E12)', () => {
+    const rechnungen = abschnitt('bedienung', 'Rechnungen');
+    const namen = rechnungen
+      .split('\n')
+      .filter((zeile) => zeile.startsWith('### '))
+      .map((zeile) => zeile.slice(4));
+    // Der Unterabschnitt steht unmittelbar vor „Eine gestellte Rechnung ändert sich nicht mehr".
+    expect(namen.indexOf('Zahlungserinnerung')).toBeGreaterThanOrEqual(0);
+    expect(namen.indexOf('Eine gestellte Rechnung ändert sich nicht mehr')).toBe(
+      namen.indexOf('Zahlungserinnerung') + 1,
+    );
+
+    const text = unterabschnitt(rechnungen, 'Zahlungserinnerung');
+    expect(text).toMatch(/„Zahlungserinnerung\s+erzeugen"/u);
+    expect(text).toMatch(/nur\s+an\s+(?:einer\s+)?überfälligen\s+Rechnung/u);
+    expect(text).toMatch(/C-Level\s+und\s+Employee/u);
+    expect(text).toMatch(/Empfänger/u);
+    expect(text).toMatch(/Fälligkeit/u);
+    expect(text).toMatch(/Bruttobetrag/u);
+    expect(text).toMatch(/7\s+Tage/u);
+    expect(text).toMatch(/Briefpapier/u);
+    expect(text).toMatch(/Bankzeile|Steuer-\s+und\s+Bankzeile/u);
+    expect(text).toMatch(/keine\s+eigene\s+Nummer/u);
+    expect(text).toMatch(/Karte\s+„Zahlungserinnerungen"/u);
+    expect(text).toMatch(/„Ansehen"[\s\S]*„Herunterladen"/u);
+    expect(text).toMatch(/weder\s+ändern\s+noch\s+löschen/u);
+    expect(text).toMatch(/Rechnung\s+selbst\s+bleibt\s+unverändert/u);
+
+    expect(
+      unterabschnitt(abschnitt('bedienung', 'Mitarbeitende und Rollen'), 'Was jede Rolle darf'),
+    ).toMatch(/ReadOnly\s+erzeugt\s+keine\s+Zahlungserinnerung/u);
+
+    const gleichzeitig = abschnitt('bedienung', 'Gleichzeitig arbeiten');
+    expect(gleichzeitig).toMatch(/An\s+einer\s+Rechnung\s+gilt\s+es[^\n]*(?:\n[^\n-][^\n]*)*„Zahlungserinnerung\s+erzeugen"/u);
+    expect(unterabschnitt(gleichzeitig, 'Rechnung')).toMatch(
+      /„Zahlungserinnerung\s+erzeugen"[^.]*abgewiesen/u,
+    );
+  });
+
   it.each(['Rechnung', 'Nachgetragene Rechnung'])(
     'Szenario: Unter „Gleichzeitig arbeiten" › „%s" steht die Abweisung beim Markieren als bezahlt im Dialog (#507, Kriterium 18)',
     (name) => {

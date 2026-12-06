@@ -6,7 +6,14 @@ import { afterEach, describe, expect, it, test, vi } from 'vitest';
 import RechnungenPage from './RechnungenPage';
 import RechnungPage from './RechnungPage';
 import { KopfPfadProvider } from '../components/KopfPfad';
-import { alsJson, fetchNachPfad, json, leer, problem } from '../test/fetchNachPfad';
+import {
+  alsJson,
+  fetchNachPfad as fetchNurNachPfad,
+  json,
+  leer,
+  problem,
+} from '../test/fetchNachPfad';
+import type { Routen } from '../test/fetchNachPfad';
 import { alsRolle } from '../test/rechteDoppel';
 import { renderMitTheme } from '../test/render';
 
@@ -29,6 +36,23 @@ const WEG_AENDERN = 'PUT /api/rechnungen/4';
 const WEG_LOESCHEN = 'DELETE /api/rechnungen/4';
 const WEG_STELLEN = 'POST /api/rechnungen/4/stellen';
 const WEG_ZUSTAND = 'PUT /api/rechnungen/4/zustand';
+const WEG_ERINNERUNGEN = 'GET /api/rechnungen/4/zahlungserinnerungen';
+const WEG_ERINNERN = 'POST /api/rechnungen/4/zahlungserinnerungen';
+
+/**
+ * Das fetch-Doppel der Seite: Die Liste der Zahlungserinnerungen antwortet ohne eigene Angabe leer.
+ *
+ * Die Seite fragt beim Aufbau neben der Rechnung auch nach ihren Erinnerungen (Plan #597, E12).
+ * Proben, die davon nichts wissen wollen, nennen den Weg darum nicht selbst; wer ihn braucht,
+ * ueberschreibt ihn.
+ */
+function fetchNachPfad(routen: Routen) {
+  return fetchNurNachPfad({
+    [WEG_ERINNERUNGEN]: json(200, []),
+    'GET /api/rechnungen/8/zahlungserinnerungen': json(200, []),
+    ...routen,
+  });
+}
 
 /** Eine Position mit 160 angebotenen Stunden zu 120,00, noch nichts abgerechnet. */
 const ZEILE_STUNDEN = {
@@ -2523,5 +2547,409 @@ describe('RechnungPage — Fälligkeit und Zahlungsdatum (#507, Kriterien 7, 11 
     expect(
       screen.queryByRole('button', { name: 'Als bezahlt markieren' }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe('RechnungPage — Zahlungserinnerung (#511, Kriterien 1, 2, 8, 11, 14 bis 16; Plan #597, E2, E8, E12)', () => {
+  /**
+   * Die Rechnung der Szenarien: `RE-2026-0042` vom 01.10.2026 über 1.190,00 €, fällig am
+   * 15.10.2026 und seitdem überfällig — Kennzeichen und Zahl sagt der Server.
+   */
+  const UEBERFAELLIG = {
+    ...GESTELLT,
+    nummer: 'RE-2026-0042',
+    rechnungDatum: '2026-10-01',
+    netto: 1000,
+    steuer: 190,
+    brutto: 1190,
+    faelligAm: '2026-10-15',
+    ueberfaellig: true,
+    tageUeberfaellig: 34,
+  };
+
+  /** Dieselbe Rechnung, nachdem eine Kollegin sie als bezahlt markiert hat. */
+  const INZWISCHEN_BEZAHLT = {
+    ...UEBERFAELLIG,
+    zustand: 'BEZAHLT',
+    version: 6,
+    ueberfaellig: false,
+    tageUeberfaellig: null,
+    bezahltAm: '2026-11-17',
+  };
+
+  /** Die Erinnerung vom 18.11.2026, 10:15 deutscher Zeit (die Tests laufen in `Europe/Berlin`). */
+  const ERINNERUNG = {
+    id: 21,
+    erstelltAm: '2026-11-18T09:15:00Z',
+    datum: '2026-11-18',
+    dateiname: 'Zahlungserinnerung-RE-2026-0042-2026-11-18.pdf',
+  };
+  const ERINNERUNG_WORT = '18.11.2026, 10:15';
+
+  /** Eine zweite Erinnerung desselben Tages, eine Stunde spaeter. */
+  const ZWEITE = {
+    ...ERINNERUNG,
+    id: 22,
+    erstelltAm: '2026-11-18T10:15:00Z',
+  };
+
+  const ERZEUGEN = 'Zahlungserinnerung erzeugen';
+  const ERSATZ = 'Die Zahlungserinnerung konnte nicht erzeugt werden. Bitte erneut versuchen.';
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+  /** Die Taste „Zahlungserinnerung erzeugen", oder `null`, wenn es sie nicht gibt. */
+  function erzeugenTaste(): HTMLElement | null {
+    return screen.queryByRole('button', { name: ERZEUGEN });
+  }
+
+  /** Die Ueberschrift der Karte „Zahlungserinnerungen", oder `null` ohne Karte. */
+  function karte(): HTMLElement | null {
+    return screen.queryByRole('heading', { name: /^Zahlungserinnerungen/u });
+  }
+
+  /** Die Eintraege der Karte. */
+  function eintraege(): HTMLElement[] {
+    return screen.queryAllByTestId('zahlungserinnerung');
+  }
+
+  /** Die Schluessel aller Anfragen zum Erzeugen, in ihrer Reihenfolge. */
+  function schluessel(fetchMock: ReturnType<typeof fetchNachPfad>): (string | undefined)[] {
+    const [methode, pfad] = WEG_ERINNERN.split(' ');
+    return fetchMock.mock.calls
+      .filter(([ziel, init]) => ziel === pfad && init?.method === methode)
+      .map(([, init]) => (init?.headers as Record<string, string> | undefined)?.['Idempotency-Key']);
+  }
+
+  /** Oeffnet die Seite und wartet, bis die Rechnung da ist. */
+  async function oeffnen() {
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: 'Rechnung RE-2026-0042' });
+  }
+
+  test('Szenario: Erste Zahlungserinnerung zu einer überfälligen Rechnung', async () => {
+    // Employee, die Rechnung ist gestellt und seit dem 15.10.2026 überfällig; heute ist der 18.11.
+    alsRolle('EMPLOYEE');
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERN]: json(201, ERINNERUNG),
+    });
+
+    await oeffnen();
+    expect(karte()).not.toBeInTheDocument();
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    // Die Karte zeigt den Eintrag vom 18.11.2026, ohne dass die Seite neu geladen hat.
+    expect(await screen.findByRole('heading', { name: /^Zahlungserinnerungen/u })).toBeInTheDocument();
+    expect(eintraege()).toHaveLength(1);
+    expect(eintraege()[0]).toHaveTextContent(ERINNERUNG_WORT);
+    expect(
+      within(eintraege()[0]).getByRole('link', { name: `Herunterladen: Zahlungserinnerung vom ${ERINNERUNG_WORT}` }),
+    ).toHaveAttribute('href', '/api/rechnungen/4/zahlungserinnerungen/21/dokument');
+    // Die Rechnung einmal gelesen, die Liste einmal gelesen und einmal erzeugt — kein Neuladen.
+    expect(fetchMock.mock.calls.filter(([ziel]) => ziel === '/api/rechnungen/4')).toHaveLength(1);
+    expect(
+      fetchMock.mock.calls.filter(([ziel]) => ziel === '/api/rechnungen/4/zahlungserinnerungen'),
+    ).toHaveLength(2);
+
+    // Die Rechnung bleibt „Gestellt" und überfällig seit dem 15.10.2026.
+    expect(within(screen.getByTestId('rechnung-angaben')).getByText('Gestellt')).toBeInTheDocument();
+    const angaben = screen.getByTestId('rechnung-stammdaten');
+    expect(angaben).toHaveTextContent('Fällig am15.10.2026');
+    expect(within(angaben).getByText('Überfällig')).toBeInTheDocument();
+    // Erzeugt wird auf dem gezeigten Stand der Rechnung.
+    expect(vorgelegteStaende(fetchMock, WEG_ERINNERN)).toEqual(['"5"']);
+  });
+
+  test('Szenario: Noch nicht überfällig', async () => {
+    // Gestellt und heute fällig — überfällig ist sie erst morgen.
+    fetchNachPfad({
+      [WEG]: json(200, { ...UEBERFAELLIG, ueberfaellig: false, tageUeberfaellig: null }),
+    });
+
+    await oeffnen();
+
+    expect(screen.getByRole('link', { name: 'Herunterladen' })).toBeInTheDocument();
+    expect(erzeugenTaste()).not.toBeInTheDocument();
+  });
+
+  test('Szenario: ReadOnly sieht, erzeugt aber nicht', async () => {
+    alsRolle('READ_ONLY');
+    fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERUNGEN]: json(200, [ERINNERUNG]),
+    });
+
+    await oeffnen();
+
+    expect(await screen.findByRole('heading', { name: /^Zahlungserinnerungen/u })).toBeInTheDocument();
+    expect(
+      screen.getByRole('link', { name: `Herunterladen: Zahlungserinnerung vom ${ERINNERUNG_WORT}` }),
+    ).toHaveAttribute('download', ERINNERUNG.dateiname);
+    expect(erzeugenTaste()).not.toBeInTheDocument();
+  });
+
+  test('Szenario: Inzwischen bezahlt', async () => {
+    // Die Seite ist offen; Anna markiert die Rechnung inzwischen als bezahlt.
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({
+      [WEG]: nacheinander(json(200, UEBERFAELLIG), json(200, INZWISCHEN_BEZAHLT)),
+      [WEG_ERINNERN]: abweisung('Anna'),
+    });
+
+    await oeffnen();
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    // Es entsteht keine Erinnerung, und die Meldung nennt Anna.
+    const meldung = await screen.findByRole('alert');
+    expect(meldung).toHaveTextContent('Nicht ausgeführt');
+    expect(meldung).toHaveTextContent('Anna hat diesen Eintrag inzwischen geändert (10:42).');
+    expect(karte()).not.toBeInTheDocument();
+    expect(vorgelegteStaende(fetchMock, WEG_ERINNERN)).toEqual(['"5"']);
+
+    // Nach „Neu laden" steht die Rechnung als bezahlt da, ohne Taste zum Erzeugen.
+    await nutzer.click(within(meldung).getByRole('button', { name: 'Neu laden' }));
+    expect(
+      await within(screen.getByTestId('rechnung-angaben')).findByText('Bezahlt'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(erzeugenTaste()).not.toBeInTheDocument();
+    expect(karte()).not.toBeInTheDocument();
+  });
+
+  it('zeigt vorhandene Erinnerungen beim Öffnen und setzt die neue vorn ein, ohne neu zu laden (Kriterien 2, 8)', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERUNGEN]: json(200, [ERINNERUNG]),
+      [WEG_ERINNERN]: json(201, ZWEITE),
+    });
+
+    await oeffnen();
+    await screen.findByRole('heading', { name: /^Zahlungserinnerungen/u });
+    expect(eintraege()).toHaveLength(1);
+
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    await waitFor(() => {
+      expect(eintraege()).toHaveLength(2);
+    });
+    expect(eintraege()[0]).toHaveTextContent('18.11.2026, 11:15');
+    expect(eintraege()[1]).toHaveTextContent(ERINNERUNG_WORT);
+    expect(
+      fetchMock.mock.calls.filter(([ziel]) => ziel === '/api/rechnungen/4/zahlungserinnerungen'),
+    ).toHaveLength(2);
+  });
+
+  it('setzt bei 200 keinen zweiten Eintrag ein, wenn die Erinnerung schon in der Karte steht (E2)', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERUNGEN]: json(200, [ERINNERUNG]),
+      [WEG_ERINNERN]: json(200, ERINNERUNG),
+    });
+
+    await oeffnen();
+    await screen.findByRole('heading', { name: /^Zahlungserinnerungen/u });
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: ERZEUGEN })).toBeEnabled();
+    });
+    expect(eintraege()).toHaveLength(1);
+  });
+
+  it('setzt bei 200 die Erinnerung ein, wenn sie in der Karte noch fehlt (E2)', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({ [WEG]: json(200, UEBERFAELLIG), [WEG_ERINNERN]: json(200, ERINNERUNG) });
+
+    await oeffnen();
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    await screen.findByRole('heading', { name: /^Zahlungserinnerungen/u });
+    expect(eintraege()).toHaveLength(1);
+  });
+
+  it('sperrt die Taste, solange die Anfrage läuft (Kriterium 8, E2)', async () => {
+    const nutzer = userEvent.setup();
+    const halt = haltenderWeg();
+    fetchNachPfad({ [WEG]: json(200, UEBERFAELLIG), [WEG_ERINNERN]: halt.weg });
+
+    await oeffnen();
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    expect(screen.getByRole('button', { name: ERZEUGEN })).toBeDisabled();
+    halt.freigeben(json(201, ERINNERUNG));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: ERZEUGEN })).toBeEnabled();
+    });
+  });
+
+  it('behält den Schlüssel bei der Wiederholung nach einem Fehler und bildet nach dem Erfolg einen neuen (E2)', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERN]: nacheinander(
+        problem(500, 'Ein unerwarteter Fehler ist aufgetreten.'),
+        json(201, ERINNERUNG),
+        json(201, ZWEITE),
+      ),
+    });
+
+    await oeffnen();
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+    await screen.findByText('Ein unerwarteter Fehler ist aufgetreten.');
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+    await waitFor(() => {
+      expect(eintraege()).toHaveLength(1);
+    });
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+    await waitFor(() => {
+      expect(eintraege()).toHaveLength(2);
+    });
+
+    const [erster, zweiter, dritter] = schluessel(fetchMock);
+    expect(erster).toMatch(UUID);
+    expect(zweiter).toBe(erster);
+    expect(dritter).toMatch(UUID);
+    expect(dritter).not.toBe(erster);
+    // Der Fehler gilt dem Versuch davor und steht nach dem Erfolg nicht mehr da.
+    expect(screen.queryByText('Ein unerwarteter Fehler ist aufgetreten.')).not.toBeInTheDocument();
+  });
+
+  it('nennt fehlende eigene Angaben als Liste, ohne Verweis zur Firma (Kriterium 16, E8)', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERN]: problem(422, 'Fuer die Zahlungserinnerung fehlen Pflichtangaben.', {
+        name: ['Diese Angabe ist fuer eine Zahlungserinnerung noetig.'],
+        iban: ['Diese Angabe ist fuer eine Zahlungserinnerung noetig.'],
+      }),
+    });
+
+    await oeffnen();
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    const liste = await screen.findByTestId('erinnerung-pflichtangaben');
+    expect(liste).toHaveTextContent('Für die Zahlungserinnerung fehlen noch Angaben:');
+    expect(liste).not.toHaveTextContent('Stornieren');
+    const punkte = within(liste).getAllByRole('listitem');
+    expect(punkte.map((punkt) => punkt.textContent)).toEqual([
+      'Name — Diese Angabe ist fuer eine Zahlungserinnerung noetig.',
+      'IBAN — Diese Angabe ist fuer eine Zahlungserinnerung noetig.',
+    ]);
+    expect(within(liste).getByRole('link', { name: 'Eigene Angaben' })).toHaveAttribute(
+      'href',
+      '/eigene-angaben',
+    );
+    expect(within(liste).getAllByRole('link')).toHaveLength(1);
+    expect(karte()).not.toBeInTheDocument();
+  });
+
+  it('zeigt eine andere Abweisung mit der Meldung des Servers (Kriterium 16, E12)', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERN]: problem(409, 'Die Rechnung ist nicht überfällig.'),
+    });
+
+    await oeffnen();
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Die Rechnung ist nicht überfällig.');
+    expect(screen.queryByRole('button', { name: 'Neu laden' })).not.toBeInTheDocument();
+    expect(karte()).not.toBeInTheDocument();
+  });
+
+  it('meldet einen Ausfall des Netzes mit eigenem Satz und lässt erneut versuchen (Kriterium 16)', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERN]: () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+
+    await oeffnen();
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(ERSATZ);
+    expect(screen.getByRole('button', { name: ERZEUGEN })).toBeEnabled();
+  });
+
+  it('meldet, wenn die Liste der Erinnerungen nicht zu lesen ist', async () => {
+    fetchNachPfad({ [WEG]: json(200, UEBERFAELLIG), [WEG_ERINNERUNGEN]: problem(500, 'Fehler') });
+
+    await oeffnen();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Die Zahlungserinnerungen sind gerade nicht zu erreichen.',
+    );
+  });
+
+  it('liest nach dem Erzeugen die Liste neu, wenn sie beim Öffnen nicht zu lesen war', async () => {
+    const nutzer = userEvent.setup();
+    fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERUNGEN]: nacheinander(problem(500, 'Fehler'), json(200, [ZWEITE, ERINNERUNG])),
+      [WEG_ERINNERN]: json(201, ZWEITE),
+    });
+
+    await oeffnen();
+    await screen.findByText('Die Zahlungserinnerungen sind gerade nicht zu erreichen.');
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    await screen.findByRole('heading', { name: /^Zahlungserinnerungen/u });
+    expect(eintraege()).toHaveLength(2);
+    expect(
+      screen.queryByText('Die Zahlungserinnerungen sind gerade nicht zu erreichen.'),
+    ).not.toBeInTheDocument();
+  });
+
+  it('zeigt keine Karte mit nur dem neuen Eintrag, wenn die Liste weiter nicht zu lesen ist', async () => {
+    const nutzer = userEvent.setup();
+    const fetchMock = fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERUNGEN]: problem(500, 'Fehler'),
+      [WEG_ERINNERN]: json(201, ZWEITE),
+    });
+
+    await oeffnen();
+    await screen.findByText('Die Zahlungserinnerungen sind gerade nicht zu erreichen.');
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    await waitFor(() => {
+      expect(
+        fetchMock.mock.calls.filter(([ziel]) => ziel === '/api/rechnungen/4/zahlungserinnerungen'),
+      ).toHaveLength(3);
+    });
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: ERZEUGEN })).toBeEnabled();
+    });
+    expect(karte()).not.toBeInTheDocument();
+    expect(screen.getByText('Die Zahlungserinnerungen sind gerade nicht zu erreichen.')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['ein Entwurf', ENTWURF],
+    ['eine bezahlte Rechnung', INZWISCHEN_BEZAHLT],
+    ['eine abgeschriebene Rechnung', { ...INZWISCHEN_BEZAHLT, zustand: 'ABGESCHRIEBEN', bezahltAm: null }],
+  ])('bietet die Taste nicht an, wenn die Seite %s zeigt (Kriterium 1)', async (_fall, rechnung) => {
+    fetchNachPfad({ [WEG]: json(200, rechnung) });
+
+    renderSeite();
+    await screen.findByRole('table', { name: 'Positionen' });
+
+    expect(erzeugenTaste()).not.toBeInTheDocument();
+  });
+
+  it('zeigt an einer bezahlten Rechnung die früheren Erinnerungen weiter (Kriterium 11)', async () => {
+    fetchNachPfad({
+      [WEG]: json(200, INZWISCHEN_BEZAHLT),
+      [WEG_ERINNERUNGEN]: json(200, [ERINNERUNG]),
+    });
+
+    await oeffnen();
+
+    expect(await screen.findByRole('heading', { name: /^Zahlungserinnerungen/u })).toBeInTheDocument();
+    expect(erzeugenTaste()).not.toBeInTheDocument();
   });
 });

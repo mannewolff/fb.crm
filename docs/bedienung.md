@@ -76,8 +76,9 @@ Abschnitt zeigt, was dann geschieht und wie man weitermacht. Bisher gilt das an 
   Angebots bei „Status weiter", „Status zurück", „Abschließen", „Wieder öffnen", „Stornieren",
   „Storno zurücknehmen" und „Angebotsdokument erzeugen", dazu beim Bearbeiten und Löschen eines
   Kommentars, beim Löschen einer Anlage und beim Ändern und Erledigen der Wiedervorlage.
-- An einer Rechnung gilt es beim Speichern und Löschen des Entwurfs, bei „Rechnung stellen" und bei
-  „Als bezahlt markieren", „Abschreiben" und „Zurück auf gestellt".
+- An einer Rechnung gilt es beim Speichern und Löschen des Entwurfs, bei „Rechnung stellen", bei
+  „Als bezahlt markieren", „Abschreiben" und „Zurück auf gestellt" und bei „Zahlungserinnerung
+  erzeugen".
 - An einer nachgetragenen Rechnung gilt es in jedem Zustand beim Speichern in der Maske
   „Nachgetragene Rechnung bearbeiten", beim Ersetzen oder Entfernen ihres PDFs, beim Löschen und bei
   „Als bezahlt markieren", „Abschreiben" und „Zurück auf gestellt".
@@ -178,6 +179,12 @@ Auch „Stornieren" wird abgewiesen, wenn sich die Rechnung seit dem Öffnen ge�
 sie inzwischen bezahlt ist: Es entsteht keine Stornorechnung, keine Nummer ist verbraucht, die
 Meldung steht in der Rückfrage, und der eingegebene Grund bleibt stehen. Eine Änderung am Angebot
 weist das Stornieren nicht ab.
+Ebenso wird „Zahlungserinnerung erzeugen" wie jeder andere Schritt abgewiesen, wenn sich die Rechnung
+seit dem Öffnen geändert hat, etwa weil eine Kollegin sie inzwischen als bezahlt markiert hat: Es
+entsteht keine Zahlungserinnerung, und die Meldung über der Kopfkarte nennt, wer die Rechnung wann
+geändert hat. „Neu laden" zeigt den aktuellen Stand; ist die Rechnung noch überfällig, wählt man die
+Taste erneut. Wer dagegen inzwischen nur eine andere Zahlungserinnerung erzeugt hat, weist das
+eigene Erzeugen nicht ab: Dann entstehen zwei.
 
 „Entwurf löschen" löscht nur den Entwurf, den man gesehen hat: Hat ihn ein anderer seit dem Öffnen
 geändert, bleibt er stehen, und die Meldung nennt die Änderung. Ist der Entwurf inzwischen gelöscht
@@ -946,6 +953,44 @@ Zahlungsdatum; ihre Seite zeigt an seiner Stelle nichts.
 Das Zahlungsdatum wird nur angezeigt. An den Zahlen ändert sich nichts: Startseite, Forecast und
 Jahresabschlüsse rechnen weiter nach dem Rechnungsdatum, gleich welches Zahlungsdatum angegeben ist.
 
+### Zahlungserinnerung
+
+Ist eine gestellte Rechnung überfällig und das Geld noch nicht da, schreibt fb.crm dem Kunden eine
+freundliche Zahlungserinnerung als PDF.
+
+1. Die Seite der Rechnung öffnen. Die Taste „Zahlungserinnerung erzeugen" steht neben
+   „Herunterladen", aber nur an einer überfälligen Rechnung und nur für C-Level und Employee. Am
+   Fälligkeitstag selbst, an Entwürfen, an bezahlten, abgeschriebenen und stornierten Rechnungen,
+   an Stornorechnungen und an nachgetragenen Rechnungen gibt es sie nicht.
+2. „Zahlungserinnerung erzeugen" wählen. Eine Rückfrage gibt es nicht; solange fb.crm erzeugt, ist
+   die Taste gesperrt.
+3. Unter der Kopfkarte erscheint die Karte „Zahlungserinnerungen" mit dem neuen Eintrag, ohne dass
+   die Seite neu lädt. „Ansehen" zeigt das PDF in einem Fenster, „Herunterladen" lädt es herunter.
+
+Die Zahlungserinnerung trägt die Überschrift „Zahlungserinnerung" und das Datum von heute. Sie
+nennt den Absender aus den eigenen Angaben, wie sie heute gelten, den Empfänger so, wie er an der
+Rechnung festgeschrieben ist, Nummer und Datum der Rechnung, ihre Fälligkeit und ihren Bruttobetrag
+als offenen Betrag. Sie bittet um Zahlung bis zu einem Datum 7 Tage nach dem Datum der Erinnerung,
+auch wenn es auf ein Wochenende fällt. Der Text ist fest und nicht zu ändern; Anrede und Gruß sind
+dieselben wie auf dem Rechnungsdokument, und er sagt, dass die Erinnerung gegenstandslos ist, falls
+inzwischen gezahlt wurde. Positionen, Nettosumme und Steuer stehen nicht darin. Briefpapier und die
+Steuer- und Bankzeile gelten wie beim Rechnungsdokument, mit den Einstellungen und der
+Bankverbindung von heute. Die Zahlungserinnerung ist ein gewöhnliches PDF, keine E-Rechnung.
+
+Sie hat keine eigene Nummer und verbraucht keine Rechnungsnummer; ihr Dateiname nennt die Nummer der
+Rechnung und das Datum, etwa `Zahlungserinnerung-RE-2026-0042-2026-11-18.pdf`. Zu derselben Rechnung
+lässt sich mehrmals erinnern, auch am selben Tag: Jede Erinnerung steht als eigener Eintrag mit Datum
+und Uhrzeit in der Karte, die neueste zuoberst. Abgelegte Erinnerungen lassen sich weder ändern noch
+löschen, und jedes Herunterladen liefert dasselbe Dokument. Sie bleiben in der Karte, auch wenn die
+Rechnung später bezahlt, abgeschrieben oder storniert wird; die Taste gibt es dann nicht mehr. Die
+Rechnung selbst bleibt unverändert: Zustand, Beträge, Rechnungsdokument und Fälligkeit bleiben, wie
+sie sind, und die Rechnung bleibt überfällig seit ihrer ursprünglichen Fälligkeit.
+
+Fehlen in den eigenen Angaben Name, Anschrift oder Bankverbindung, entsteht keine Erinnerung; fb.crm
+nennt unter „Für die Zahlungserinnerung fehlen noch Angaben:" jede fehlende Angabe und führt zu
+„Eigene Angaben". Scheitert das Erzeugen aus einem anderen Grund, sagt eine Meldung das, und man
+wählt die Taste erneut.
+
 ### Eine gestellte Rechnung ändert sich nicht mehr
 
 Sie lässt sich weder bearbeiten noch löschen.
@@ -1182,7 +1227,8 @@ Person meldet sich danach wieder mit ihrer Adresse an.
   erfassen"; ReadOnly sieht die Wiedervorlage aber. Anlagen und Rechnungen lassen sich weiter
   ansehen und herunterladen. Auch „Angebotsdokument erzeugen" fehlt ReadOnly; vorhandene
   Angebotsdokumente lädt ReadOnly in der Karte „Anlagen" herunter. ReadOnly storniert keine Rechnung, sieht aber stornierte Rechnungen,
-  Stornorechnungen und den Grund.
+  Stornorechnungen und den Grund. ReadOnly erzeugt keine Zahlungserinnerung, sieht aber die Karte
+  „Zahlungserinnerungen" und lädt vorhandene Erinnerungen herunter.
 
 ### Der letzte C-Level
 
