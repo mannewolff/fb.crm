@@ -325,6 +325,7 @@ class RechnungControllerTest {
                         new Rechnungsverweis(URSPRUNG, "0001-2026", Webdoppel.RECHNUNGSDATUM)),
                     null,
                     false,
+                    null,
                     null),
                 new Rechnungslistenzeile(
                     false,
@@ -342,6 +343,7 @@ class RechnungControllerTest {
                         null),
                     LocalDate.of(2026, 10, 10),
                     false,
+                    null,
                     null)));
 
     // When / Then

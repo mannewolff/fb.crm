@@ -18,6 +18,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.Collection;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
+import org.mwolff.fbcrm.rechnung.domain.ZahlungserinnerungRepository;
 
 /**
  * Die Liste aller Rechnungen (#160, Kriterium 1).
@@ -68,6 +70,7 @@ class RechnungenUebersichtUseCaseTest {
   @Mock private AngebotRepository angebote;
   @Mock private FirmaRepository firmen;
   @Mock private RechnungseinstellungenRepository einstellungen;
+  @Mock private ZahlungserinnerungRepository erinnerungen;
 
   @Captor private ArgumentCaptor<Collection<Long>> gefragteFirmen;
 
@@ -77,7 +80,13 @@ class RechnungenUebersichtUseCaseTest {
   void baueDenAnwendungsfall() {
     useCase =
         new RechnungenUebersichtUseCase(
-            rechnungen, nachtraege, angebote, firmen, einstellungen, VOR_DER_FAELLIGKEIT);
+            rechnungen,
+            nachtraege,
+            angebote,
+            firmen,
+            einstellungen,
+            erinnerungen,
+            VOR_DER_FAELLIGKEIT);
   }
 
   private void gegebeneEinstellungen(final String steuersatz) {
@@ -396,6 +405,7 @@ class RechnungenUebersichtUseCaseTest {
             angebote,
             firmen,
             einstellungen,
+            erinnerungen,
             Clock.fixed(Instant.parse("2026-10-10T22:30:00Z"), ZoneOffset.UTC));
 
     // When
@@ -429,6 +439,7 @@ class RechnungenUebersichtUseCaseTest {
             angebote,
             firmen,
             einstellungen,
+            erinnerungen,
             Clock.fixed(Instant.parse("2026-10-10T21:30:00Z"), ZoneOffset.UTC));
 
     // When / Then
@@ -517,5 +528,144 @@ class RechnungenUebersichtUseCaseTest {
 
     // When / Then
     assertThatThrownBy(() -> useCase.rechnungen()).isInstanceOf(FirmaNichtGefunden.class);
+  }
+
+  /* Nach der Faelligkeit: Die gestellte vom 30. September ist am 10. Oktober faellig. */
+  private static final Clock NACH_DER_FAELLIGKEIT =
+      Clock.fixed(Instant.parse("2026-10-20T08:00:00Z"), ZoneOffset.UTC);
+
+  private List<Rechnungslistenzeile> nachDerFaelligkeit(final Rechnung rechnung) {
+    when(rechnungen.findAlle()).thenReturn(List.of(rechnung));
+    when(angebote.findAlle(Optional.empty())).thenReturn(List.of(Rechnungsdoppel.angebot()));
+    when(firmen.findAllById(any()))
+        .thenReturn(List.of(Rechnungsdoppel.firma(Rechnungsdoppel.FIRMA, "Adler AG")));
+    gegebeneEinstellungen("19.00");
+    return new RechnungenUebersichtUseCase(
+            rechnungen,
+            nachtraege,
+            angebote,
+            firmen,
+            einstellungen,
+            erinnerungen,
+            NACH_DER_FAELLIGKEIT)
+        .rechnungen();
+  }
+
+  private static Rechnung ueberfaellige() {
+    return Rechnungsdoppel.gestellt(3L, "R26-0003", List.of(Rechnungsdoppel.beratung("10.00")));
+  }
+
+  @Test
+  void rechnungen_forAnOverdueRechnungWithTwoErinnerungen_thenErinnertAmIsTheDayOfTheLast() {
+    // Given — E11: die Abfrage liefert je Rechnung schon den juengsten Zeitpunkt.
+    when(erinnerungen.letzteJeRechnung())
+        .thenReturn(Map.of(3L, Instant.parse("2026-10-15T09:00:00Z")));
+
+    // When
+    final List<Rechnungslistenzeile> zeilen = nachDerFaelligkeit(ueberfaellige());
+
+    // Then
+    assertThat(zeilen.getFirst().ueberfaellig()).isTrue();
+    assertThat(zeilen.getFirst().erinnertAm()).isEqualTo(LocalDate.of(2026, 10, 15));
+  }
+
+  @Test
+  void rechnungen_forAnOverdueRechnungWithoutErinnerung_thenErinnertAmIsNull() {
+    // Given — eine Erinnerung nur an einer anderen Rechnung.
+    when(erinnerungen.letzteJeRechnung())
+        .thenReturn(Map.of(99L, Instant.parse("2026-10-15T09:00:00Z")));
+
+    // When / Then
+    assertThat(nachDerFaelligkeit(ueberfaellige()).getFirst().erinnertAm()).isNull();
+  }
+
+  @Test
+  void rechnungen_forABezahlteRechnungWithAnEarlierErinnerung_thenErinnertAmIsNull() {
+    // Given — #511, Kriterium 12: nicht ueberfaellig, auch wenn frueher erinnert wurde.
+    when(erinnerungen.letzteJeRechnung())
+        .thenReturn(Map.of(3L, Instant.parse("2026-10-15T09:00:00Z")));
+    final Rechnung bezahlt =
+        ueberfaellige()
+            .mitZustand(
+                Rechnungszustand.BEZAHLT, LocalDate.of(2026, 10, 18), Rechnungsdoppel.ANGELEGT);
+
+    // When
+    final Rechnungslistenzeile zeile = nachDerFaelligkeit(bezahlt).getFirst();
+
+    // Then
+    assertThat(zeile.ueberfaellig()).isFalse();
+    assertThat(zeile.erinnertAm()).isNull();
+  }
+
+  @Test
+  void rechnungen_forANachgetrageneRechnung_thenErinnertAmIsNull() {
+    // Given — dieselbe Kennung im anderen Raum: Nachgetragene tragen nie eines (E11).
+    when(rechnungen.findAlle()).thenReturn(List.of());
+    when(nachtraege.findAlle())
+        .thenReturn(
+            List.of(
+                Rechnungsdoppel.nachgetragen(
+                    3L, "AR-3", LocalDate.of(2025, 1, 2), "100.00", "119.00", null)));
+    when(angebote.findAlle(Optional.empty())).thenReturn(List.of());
+    when(firmen.findAllById(any()))
+        .thenReturn(List.of(Rechnungsdoppel.firma(Rechnungsdoppel.FIRMA, "Adler AG")));
+    gegebeneEinstellungen("19.00");
+    when(erinnerungen.letzteJeRechnung())
+        .thenReturn(Map.of(3L, Instant.parse("2026-10-15T09:00:00Z")));
+
+    // When
+    final List<Rechnungslistenzeile> zeilen =
+        new RechnungenUebersichtUseCase(
+                rechnungen,
+                nachtraege,
+                angebote,
+                firmen,
+                einstellungen,
+                erinnerungen,
+                NACH_DER_FAELLIGKEIT)
+            .rechnungen();
+
+    // Then
+    assertThat(zeilen.getFirst().erinnertAm()).isNull();
+  }
+
+  @Test
+  void rechnungen_forAnErinnerungAt2330Utc_thenErinnertAmIsTheNextDayInGermanTime() {
+    // Given — 23:30 UTC am 15. Oktober ist der 16. nach deutscher Zeit.
+    when(erinnerungen.letzteJeRechnung())
+        .thenReturn(Map.of(3L, Instant.parse("2026-10-15T23:30:00Z")));
+
+    // When / Then
+    assertThat(nachDerFaelligkeit(ueberfaellige()).getFirst().erinnertAm())
+        .isEqualTo(LocalDate.of(2026, 10, 16));
+  }
+
+  @Test
+  void rechnungen_withSeveralRechnungen_thenLetzteJeRechnungIsReadExactlyOnce() {
+    // Given — E11: eine Abfrage fuer alle Zeilen, keine je Zeile.
+    when(rechnungen.findAlle())
+        .thenReturn(
+            List.of(
+                ueberfaellige(),
+                Rechnungsdoppel.gestellt(
+                    4L, "R26-0004", List.of(Rechnungsdoppel.beratung("20.00")))));
+    when(angebote.findAlle(Optional.empty())).thenReturn(List.of(Rechnungsdoppel.angebot()));
+    when(firmen.findAllById(any()))
+        .thenReturn(List.of(Rechnungsdoppel.firma(Rechnungsdoppel.FIRMA, "Adler AG")));
+    gegebeneEinstellungen("19.00");
+
+    // When
+    new RechnungenUebersichtUseCase(
+            rechnungen,
+            nachtraege,
+            angebote,
+            firmen,
+            einstellungen,
+            erinnerungen,
+            NACH_DER_FAELLIGKEIT)
+        .rechnungen();
+
+    // Then
+    verify(erinnerungen, times(1)).letzteJeRechnung();
   }
 }

@@ -59,6 +59,8 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
    *     nachgetragener Rechnung (Plan #587, E1, E9)
    * @param ueberfaellig ob die Rechnung heute nach deutscher Zeit ueberfaellig ist (E3)
    * @param bezahltAm der Tag, an dem das Geld kam, oder {@code null} (Plan #587, E7)
+   * @param erinnertAm der Tag der letzten Zahlungserinnerung, nur an einer ueberfaelligen Zeile,
+   *     sonst {@code null} (Plan #597, E11)
    */
   public record Zeile(
       long id,
@@ -75,7 +77,8 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
       @Nullable RechnungsverweisResponse ursprung,
       @Nullable LocalDate faelligAm,
       boolean ueberfaellig,
-      @Nullable LocalDate bezahltAm) {
+      @Nullable LocalDate bezahltAm,
+      @Nullable LocalDate erinnertAm) {
 
     static Zeile of(final Rechnungslistenzeile zeile) {
       return new Zeile(
@@ -93,7 +96,8 @@ public record RechnungenUebersichtResponse(List<Zeile> rechnungen) {
           RechnungsverweisResponse.of(zeile.storno().ursprung()),
           zeile.faelligAm(),
           zeile.ueberfaellig(),
-          zeile.bezahltAm());
+          zeile.bezahltAm(),
+          zeile.erinnertAm());
     }
   }
 }

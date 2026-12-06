@@ -1,6 +1,7 @@
 package org.mwolff.fbcrm.rechnung.application;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HashMap;
 import java.util.List;
@@ -10,7 +11,6 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.jspecify.annotations.Nullable;
 import org.mwolff.fbcrm.angebot.application.AngebotNichtGefunden;
 import org.mwolff.fbcrm.angebot.domain.Angebot;
 import org.mwolff.fbcrm.angebot.domain.AngebotRepository;
@@ -24,6 +24,7 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.RechnungRepository;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungseinstellungen;
 import org.mwolff.fbcrm.rechnung.domain.RechnungseinstellungenRepository;
+import org.mwolff.fbcrm.rechnung.domain.ZahlungserinnerungRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -45,6 +46,9 @@ import org.springframework.transaction.annotation.Transactional;
  * <p><b>„Heute" ist der Kalendertag nach deutscher Zeit</b> an der Uhr der Anwendung (Plan #587,
  * E3): Er entscheidet je Zeile, ob sie ueberfaellig ist, fuer alle Personen gleich.
  *
+ * <p><b>„erinnert am"</b> (Plan #597, E11): Die letzte Zahlungserinnerung je Rechnung kommt in
+ * <b>einer</b> Abfrage fuer alle Zeilen; die Zeile traegt ihren Tag nur, wenn sie ueberfaellig ist.
+ *
  * <p>Die Stornorechnung ist eine eigene Zeile mit negativem Betrag; sie und die stornierte Rechnung
  * nennen einander, und beide tragen den Grund der Ursprungsrechnung (Plan #514, E10, E11).
  */
@@ -57,6 +61,7 @@ public class RechnungenUebersichtUseCase {
   private final AngebotRepository angebote;
   private final FirmaRepository firmen;
   private final RechnungseinstellungenRepository einstellungen;
+  private final ZahlungserinnerungRepository erinnerungen;
   private final Clock clock;
 
   RechnungenUebersichtUseCase(
@@ -65,12 +70,14 @@ public class RechnungenUebersichtUseCase {
       final AngebotRepository angebote,
       final FirmaRepository firmen,
       final RechnungseinstellungenRepository einstellungen,
+      final ZahlungserinnerungRepository erinnerungen,
       final Clock clock) {
     this.bestand = rechnungen;
     this.nachtraege = nachtraege;
     this.angebote = angebote;
     this.firmen = firmen;
     this.einstellungen = einstellungen;
+    this.erinnerungen = erinnerungen;
     this.clock = clock;
   }
 
@@ -103,17 +110,21 @@ public class RechnungenUebersichtUseCase {
     final Rechnungseinstellungen aktuelle = einstellungen.lies();
     final Map<Long, Rechnung> gegenstuecke = gegenstuecke(alle);
     final LocalDate heute = Geschaeftszone.heute(clock);
+    final Map<Long, Instant> letzteErinnerungen = erinnerungen.letzteJeRechnung();
     return Stream.concat(
             alle.stream()
                 .map(
-                    rechnung ->
-                        zeile(
-                            rechnung,
-                            angebotVon(jeAngebot, rechnung),
-                            namen,
-                            aktuelle,
-                            gegenstuecke.get(rechnung.requireId()),
-                            heute)),
+                    rechnung -> {
+                      final long firmaId = angebotVon(jeAngebot, rechnung).firmaId();
+                      return Rechnungslistenzeile.vonRechnung(
+                          rechnung,
+                          firmaId,
+                          nameVon(namen, firmaId),
+                          rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuelle)),
+                          gegenstuecke.get(rechnung.requireId()),
+                          heute,
+                          letzteErinnerungen.get(rechnung.requireId()));
+                    }),
             nachgetragene.stream()
                 .map(
                     rechnung ->
@@ -121,22 +132,6 @@ public class RechnungenUebersichtUseCase {
                             rechnung, nameVon(namen, rechnung.firmaId()))))
         .sorted(Rechnungsreihenfolge.GEMISCHT_NEUESTE_ZUERST)
         .toList();
-  }
-
-  private static Rechnungslistenzeile zeile(
-      final Rechnung rechnung,
-      final Angebot angebot,
-      final Map<Long, String> namen,
-      final Rechnungseinstellungen aktuelle,
-      final @Nullable Rechnung gegenstueck,
-      final LocalDate heute) {
-    return Rechnungslistenzeile.vonRechnung(
-        rechnung,
-        angebot.firmaId(),
-        nameVon(namen, angebot.firmaId()),
-        rechnung.brutto(GeltenderSteuersatz.fuer(rechnung, aktuelle)),
-        gegenstueck,
-        heute);
   }
 
   /*

@@ -43,6 +43,7 @@ class RechnungsreihenfolgeTest {
         Stornoangaben.KEINE,
         null,
         false,
+        null,
         null);
   }
 

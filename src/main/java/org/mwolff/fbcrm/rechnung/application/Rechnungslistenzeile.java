@@ -1,8 +1,10 @@
 package org.mwolff.fbcrm.rechnung.application;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import org.jspecify.annotations.Nullable;
+import org.mwolff.fbcrm.common.Geschaeftszone;
 import org.mwolff.fbcrm.rechnung.domain.NachgetrageneRechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnung;
 import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
@@ -43,6 +45,8 @@ import org.mwolff.fbcrm.rechnung.domain.Rechnungszustand;
  *     nachgetragener Rechnung (Plan #587, E1, E9)
  * @param ueberfaellig ob die Rechnung heute nach deutscher Zeit ueberfaellig ist (E3)
  * @param bezahltAm der Tag, an dem das Geld kam, oder {@code null} (Plan #587, E7)
+ * @param erinnertAm der Tag der letzten Zahlungserinnerung nach deutscher Zeit, nur an einer
+ *     ueberfaelligen Zeile, sonst {@code null} (Plan #597, E11; #511, Kriterium 12)
  */
 public record Rechnungslistenzeile(
     boolean nachgetragen,
@@ -57,7 +61,8 @@ public record Rechnungslistenzeile(
     Stornoangaben storno,
     @Nullable LocalDate faelligAm,
     boolean ueberfaellig,
-    @Nullable LocalDate bezahltAm) {
+    @Nullable LocalDate bezahltAm,
+    @Nullable LocalDate erinnertAm) {
 
   /**
    * Die Zeile einer von fb.crm geschriebenen Rechnung.
@@ -69,6 +74,8 @@ public record Rechnungslistenzeile(
    * @param gegenstueck an der stornierten Rechnung ihre Stornorechnung, an der Stornorechnung ihr
    *     Ursprung, sonst {@code null}
    * @param heute der heutige Tag nach deutscher Zeit
+   * @param letzteErinnerung der Zeitpunkt der letzten Zahlungserinnerung, oder {@code null} — er
+   *     zaehlt nur, wenn die Rechnung heute ueberfaellig ist (#511, Kriterium 12)
    */
   static Rechnungslistenzeile vonRechnung(
       final Rechnung rechnung,
@@ -76,8 +83,13 @@ public record Rechnungslistenzeile(
       final String firmaName,
       final BigDecimal brutto,
       final @Nullable Rechnung gegenstueck,
-      final LocalDate heute) {
+      final LocalDate heute,
+      final @Nullable Instant letzteErinnerung) {
     final Faelligkeitsangaben faelligkeit = Faelligkeitsangaben.fuer(rechnung, heute);
+    final LocalDate erinnertAm =
+        faelligkeit.ueberfaellig() && letzteErinnerung != null
+            ? LocalDate.ofInstant(letzteErinnerung, Geschaeftszone.ZONE)
+            : null;
     return new Rechnungslistenzeile(
         false,
         rechnung.requireId(),
@@ -91,7 +103,8 @@ public record Rechnungslistenzeile(
         Stornoangaben.fuer(rechnung, gegenstueck),
         faelligkeit.faelligAm(),
         faelligkeit.ueberfaellig(),
-        rechnung.bezahltAm());
+        rechnung.bezahltAm(),
+        erinnertAm);
   }
 
   /**
@@ -115,6 +128,7 @@ public record Rechnungslistenzeile(
         Stornoangaben.KEINE,
         null,
         false,
-        rechnung.bezahltAm());
+        rechnung.bezahltAm(),
+        null);
   }
 }

@@ -51,6 +51,7 @@ class RechnungslistenzeileTest {
                 Stornoangaben.KEINE,
                 LocalDate.of(2026, 10, 10),
                 false,
+                null,
                 null));
   }
 
@@ -177,6 +178,7 @@ class RechnungslistenzeileTest {
                 Stornoangaben.KEINE,
                 null,
                 false,
+                null,
                 null));
   }
 
@@ -203,7 +205,8 @@ class RechnungslistenzeileTest {
             "Adler AG",
             BigDecimal.ONE,
             null,
-            LocalDate.of(2026, 10, 11));
+            LocalDate.of(2026, 10, 11),
+            null);
 
     // Then
     assertThat(zeile.faelligAm()).isEqualTo(LocalDate.of(2026, 10, 10));
@@ -223,7 +226,8 @@ class RechnungslistenzeileTest {
                     "Adler AG",
                     BigDecimal.ONE,
                     null,
-                    LocalDate.of(2026, 10, 10))
+                    LocalDate.of(2026, 10, 10),
+                    null)
                 .ueberfaellig())
         .isFalse();
   }
@@ -244,7 +248,8 @@ class RechnungslistenzeileTest {
             "Adler AG",
             BigDecimal.ONE,
             null,
-            LocalDate.of(2027, 1, 1));
+            LocalDate.of(2027, 1, 1),
+            null);
 
     // Then
     assertThat(zeile.faelligAm()).isEqualTo(LocalDate.of(2026, 10, 10));
@@ -277,10 +282,10 @@ class RechnungslistenzeileTest {
     // When
     final Rechnungslistenzeile stornoZeile =
         Rechnungslistenzeile.vonRechnung(
-            storno, Rechnungsdoppel.FIRMA, "Adler AG", BigDecimal.ONE, ursprung, spaeter);
+            storno, Rechnungsdoppel.FIRMA, "Adler AG", BigDecimal.ONE, ursprung, spaeter, null);
     final Rechnungslistenzeile ursprungZeile =
         Rechnungslistenzeile.vonRechnung(
-            ursprung, Rechnungsdoppel.FIRMA, "Adler AG", BigDecimal.ONE, storno, spaeter);
+            ursprung, Rechnungsdoppel.FIRMA, "Adler AG", BigDecimal.ONE, storno, spaeter, null);
 
     // Then
     assertThat(stornoZeile.faelligAm()).isNull();
@@ -313,6 +318,6 @@ class RechnungslistenzeileTest {
       final BigDecimal brutto,
       final @Nullable Rechnung gegenstueck) {
     return Rechnungslistenzeile.vonRechnung(
-        rechnung, firmaId, firmaName, brutto, gegenstueck, HEUTE);
+        rechnung, firmaId, firmaName, brutto, gegenstueck, HEUTE, null);
   }
 }

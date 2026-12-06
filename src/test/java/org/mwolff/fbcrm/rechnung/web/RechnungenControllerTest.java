@@ -75,6 +75,7 @@ class RechnungenControllerTest {
                     Stornoangaben.KEINE,
                     null,
                     false,
+                    null,
                     null),
                 new Rechnungslistenzeile(
                     false,
@@ -89,6 +90,7 @@ class RechnungenControllerTest {
                     Stornoangaben.KEINE,
                     LocalDate.of(2026, 10, 10),
                     true,
+                    null,
                     null),
                 new Rechnungslistenzeile(
                     true,
@@ -103,7 +105,8 @@ class RechnungenControllerTest {
                     Stornoangaben.KEINE,
                     null,
                     false,
-                    LocalDate.of(2026, 9, 12))));
+                    LocalDate.of(2026, 9, 12),
+                    null)));
 
     // When / Then — der Entwurf traegt keine Nummer, der Brutto kommt aus dem Anwendungsfall.
     mockMvc
@@ -169,6 +172,38 @@ class RechnungenControllerTest {
         .andExpect(content().string(not(containsString("tageUeberfaellig"))));
   }
 
+  @Test
+  void rechnungen_thenEveryZeileCarriesErinnertAmOrNull() throws Exception {
+    // Given — Plan #597, E11: der Server liefert das Datum fertig, die Ansicht rechnet nichts.
+    when(uebersicht.rechnungen())
+        .thenReturn(
+            List.of(
+                new Rechnungslistenzeile(
+                    false,
+                    6L,
+                    "R26-0001",
+                    Webdoppel.FIRMA,
+                    Webdoppel.FIRMENNAME,
+                    LocalDate.of(2026, 9, 30),
+                    BigDecimal.ONE,
+                    Rechnungszustand.GESTELLT,
+                    false,
+                    Stornoangaben.KEINE,
+                    LocalDate.of(2026, 10, 10),
+                    true,
+                    null,
+                    LocalDate.of(2026, 10, 16)),
+                zeile(false, "R26-0002", Rechnungszustand.GESTELLT, null, false, null)));
+
+    // When / Then
+    mockMvc
+        .perform(get("/api/rechnungen"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.rechnungen[0].erinnertAm").value("2026-10-16"))
+        .andExpect(jsonPath("$.rechnungen[1].erinnertAm").value(nullValue()))
+        .andExpect(content().string(containsString("\"erinnertAm\":null")));
+  }
+
   private static Rechnungslistenzeile zeile(
       final boolean nachgetragen,
       final @Nullable String nummer,
@@ -189,7 +224,8 @@ class RechnungenControllerTest {
         Stornoangaben.KEINE,
         faelligAm,
         ueberfaellig,
-        bezahltAm);
+        bezahltAm,
+        null);
   }
 
   @Test
