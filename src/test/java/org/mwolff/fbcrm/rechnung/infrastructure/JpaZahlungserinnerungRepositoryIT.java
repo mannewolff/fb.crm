@@ -21,7 +21,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * <p>Gegenstand ist, was nur der Weg ueber JPA und Datenbank zeigt: die Reihenfolge „neueste
  * zuerst", die Gruppierung von {@code letzteJeRechnung} in einer Abfrage, {@code UNIQUE
  * (anfrage_id)} als zweite Linie gegen den doppelten Klick und {@code ON DELETE RESTRICT}, das die
- * Erinnerung an ihrer Rechnung haelt.
+ * Erinnerung an ihrer Rechnung haelt. Dazu belegen die Tests das Schema aus {@code
+ * V49__zahlungserinnerung.sql} selbst (Issue #598, #637): beide Fremdschluessel weisen eine
+ * unbekannte Rechnung und ein unbekanntes Konto ab, und der Index liegt auf {@code (rechnung_id,
+ * erstellt_am DESC)}.
  */
 class JpaZahlungserinnerungRepositoryIT extends AbstractIntegrationTest {
 
@@ -170,6 +173,48 @@ class JpaZahlungserinnerungRepositoryIT extends AbstractIntegrationTest {
         .isInstanceOf(DataIntegrityViolationException.class)
         .hasMessageContaining("anfrage_id");
     assertThat(repository.findeZu(rechnung)).hasSize(1);
+  }
+
+  @Test
+  void lege_givenAnUnknownAccount_thenTheForeignKeyOnErstelltVonRejectsIt() {
+    // Given — Issue #637: erstellt_von verweist auf ein Konto; nach dem Leeren gibt es genau eins.
+    final UUID anfrage = UUID.randomUUID();
+    final Zahlungserinnerung ohneKonto =
+        new Zahlungserinnerung(
+            null, rechnung, FRUEH, konto + 1, "rechnung/" + rechnung + "/x.pdf", anfrage);
+
+    // When / Then
+    assertThatThrownBy(() -> repository.lege(ohneKonto))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_zahlungserinnerung_erstellt_von");
+    assertThat(repository.findeZuAnfrage(anfrage)).isEmpty();
+  }
+
+  @Test
+  void lege_givenAnUnknownInvoice_thenTheForeignKeyOnRechnungIdRejectsIt() {
+    // Given — Issue #637: die Erinnerung haengt an einer vorhandenen Rechnung.
+    final long unbekannt = Math.max(rechnung, andereRechnung) + 1;
+    final UUID anfrage = UUID.randomUUID();
+
+    // When / Then
+    assertThatThrownBy(() -> repository.lege(neu(unbekannt, FRUEH, anfrage)))
+        .isInstanceOf(DataIntegrityViolationException.class)
+        .hasMessageContaining("rechnung_zahlungserinnerung_rechnung");
+    assertThat(repository.findeZuAnfrage(anfrage)).isEmpty();
+  }
+
+  @Test
+  void migration_thenTheIndexLeadsWithTheInvoiceAndTheNewestPointInTime() {
+    // When — Issue #637: der Index traegt beide Lesewege, neueste zuerst.
+    final String definition =
+        jdbc.queryForObject(
+            "SELECT indexdef FROM pg_indexes WHERE schemaname = 'public'"
+                + " AND tablename = 'rechnung_zahlungserinnerung'"
+                + " AND indexname = 'rechnung_zahlungserinnerung_rechnung_idx'",
+            String.class);
+
+    // Then
+    assertThat(definition).endsWith("(rechnung_id, erstellt_am DESC)");
   }
 
   @Test
