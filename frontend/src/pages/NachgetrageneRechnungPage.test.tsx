@@ -1,6 +1,7 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import type { NavigateFunction } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import NachgetrageneRechnungPage from './NachgetrageneRechnungPage';
@@ -847,5 +848,71 @@ describe('NachgetrageneRechnungPage — Fälligkeit und Zahlungsdatum (#507, Kri
     expect(datum).toHaveValue('2026-03-20');
     expect(nummer).toHaveValue('RE-2026-015');
     expect(screen.getByTestId('adresse')).toHaveTextContent('/rechnungen/nachgetragen/7/bearbeiten');
+  });
+});
+
+describe('NachgetrageneRechnungPage — Wechsel zu einer anderen Rechnung (Issue #633)', () => {
+  const ACHT = { ...GESTELLT, id: 8, nummer: 'RE-2026-015', firmaName: 'Birke GmbH', firmaId: 6 };
+
+  /** Haelt den Weg im Verlauf fest, damit die Probe ihn von aussen geht — wie „Zurück" im Browser. */
+  let verlauf: NavigateFunction | undefined;
+  function Verlauf() {
+    verlauf = useNavigate();
+    return null;
+  }
+
+  it('verwirft den offenen Zahlungsdialog samt Eingabe; Rechnung 8 wird nicht mit der Eingabe für Rechnung 7 bezahlt', async () => {
+    const fetchMock = fetchNachPfad({
+      [WEG]: json(200, GESTELLT),
+      'GET /api/nachgetragene-rechnungen/8': json(200, ACHT),
+      [WEG_ZUSTAND]: json(200, { ...BEZAHLT, bezahltAm: '2026-03-20' }),
+      'PUT /api/nachgetragene-rechnungen/8/zustand': json(200, {
+        ...ACHT,
+        zustand: 'BEZAHLT',
+        version: 4,
+        bezahltAm: '2026-03-20',
+      }),
+    });
+    const nutzer = userEvent.setup();
+
+    // Im Verlauf liegt Rechnung 8 vor Rechnung 7; die Probe beginnt bei Rechnung 7.
+    renderMitTheme(
+      <MemoryRouter
+        initialEntries={['/rechnungen/nachgetragen/8', '/rechnungen/nachgetragen/7']}
+        initialIndex={1}
+      >
+        <KopfPfadProvider>
+          <Verlauf />
+          <Routes>
+            <Route path="/rechnungen/nachgetragen/:id" element={<NachgetrageneRechnungPage />} />
+          </Routes>
+        </KopfPfadProvider>
+      </MemoryRouter>,
+    );
+    await geladen();
+    const dialog = await zahlungsdialog(nutzer);
+    const feld = within(dialog).getByLabelText(/Zahlungsdatum/u);
+    await nutzer.clear(feld);
+    await nutzer.type(feld, '2026-03-20');
+
+    act(() => {
+      verlauf?.(-1);
+    });
+    // Auch verdeckt gesucht: Ein offen gebliebener Dialog verbaerge die Seite vor den Rollen.
+    await screen.findByRole('heading', { level: 1, name: 'Rechnung RE-2026-015', hidden: true });
+
+    // Der Dialog gehoerte Rechnung 7 — mit ihr ist er samt Eingabe fort.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(
+      within(screen.getByTestId('kopfkarte-chips')).getByText('Gestellt'),
+    ).toBeInTheDocument();
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/nachgetragene-rechnungen/8/zustand',
+      expect.anything(),
+    );
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      '/api/nachgetragene-rechnungen/7/zustand',
+      expect.anything(),
+    );
   });
 });

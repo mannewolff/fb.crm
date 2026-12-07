@@ -167,7 +167,20 @@ function Angaben({ nachtrag }: { readonly nachtrag: Nachtrag }) {
   );
 }
 
+/**
+ * Die Seite, je nachgetragener Rechnung neu aufgebaut (wie {@link RechnungPage}).
+ *
+ * Der Wechsel zu einer anderen nachgetragenen Rechnung — im Verlauf oder ueber einen Verweis —
+ * bleibt auf derselben Route. Ohne den Schluessel trueege die Ansicht der einen Rechnung den offenen
+ * Zahlungsdialog samt Eingabe, Meldungen und Abweisungen zur anderen hinueber, und die Bestaetigung
+ * im Dialog setzte die neue Rechnung mit der Eingabe fuer die alte auf bezahlt (Issue #633).
+ */
 export default function NachgetrageneRechnungPage() {
+  const { id } = useParams();
+  return <Nachtragsansicht key={id} />;
+}
+
+function Nachtragsansicht() {
   const { darfFachlichSchreiben } = useRechte();
   const { id } = useParams();
   const kennung = kennungAus(id);
