@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.net.IDN;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -114,10 +115,8 @@ public final class HerkunftsFilter extends OncePerRequestFilter {
   static String originVon(final String adresse) {
     final URI uri;
     try {
-      uri = mitAsciiHost(new URI(adresse));
-    } catch (final URISyntaxException | IllegalArgumentException e) {
-      // IllegalArgumentException kommt aus IDN.toASCII: Der Host ist auch als internationaler
-      // Name keiner.
+      uri = mitAsciiHost(new URI(adresse), adresse);
+    } catch (final URISyntaxException e) {
       throw new IllegalArgumentException(ungueltig(adresse), e);
     }
     final String schema = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
@@ -141,13 +140,24 @@ public final class HerkunftsFilter extends OncePerRequestFilter {
    * (Punycode), hier {@code https://xn--bro-hoa.example.org}; gegen sie wird verglichen. Der Port
    * hinter dem letzten Doppelpunkt bleibt, wie er ist, und wird danach von {@link URI} geprueft.
    *
+   * <p><b>Nur wenn Java und Browser dieselbe ASCII-Form bilden</b> (Issue #644). {@link IDN} folgt
+   * der aelteren Regel (RFC 3490) und macht aus {@code faß.example.org} den <i>anderen</i> Host
+   * {@code fass.example.org}; der Browser schickt {@code xn--fa-hia.example.org}. Die Instanz
+   * fuehrte dann eine fremde Origin als eigene. Darum wird die ASCII-Form zurueckgewandelt und mit
+   * dem eingetragenen Namen verglichen: Kommt nicht derselbe Name heraus — so bei {@code ß}, beim
+   * griechischen Schluss-Sigma, bei unsichtbaren Verbindungszeichen und bei Zeichen, die erst eine
+   * Normalisierung zu Buchstaben macht —, startet die Instanz nicht und verlangt die ASCII-Form in
+   * der Konfiguration.
+   *
    * @param uri die Adresse, wie sie in {@code FBCRM_BASE_URL} steht
+   * @param adresse dieselbe Adresse als Text, fuer die Meldung
    * @return die Adresse unveraendert, wenn {@link URI} ihren Host schon kennt oder sie keinen
    *     nennt, sonst Schema, ASCII-Host und Port
    * @throws URISyntaxException wenn Schema, ASCII-Host und Port zusammen keine Adresse ergeben
-   * @throws IllegalArgumentException wenn der Host kein gueltiger Domainname ist
+   * @throws IllegalArgumentException wenn der Host kein gueltiger Domainname ist oder Java ihn
+   *     anders umwandelt als ein Browser
    */
-  private static URI mitAsciiHost(final URI uri) throws URISyntaxException {
+  private static URI mitAsciiHost(final URI uri, final String adresse) throws URISyntaxException {
     final String gegenstelle = uri.getAuthority();
     if (uri.getHost() != null || gegenstelle == null) {
       return uri;
@@ -155,7 +165,24 @@ public final class HerkunftsFilter extends OncePerRequestFilter {
     final int doppelpunkt = gegenstelle.lastIndexOf(':');
     final String host = doppelpunkt < 0 ? gegenstelle : gegenstelle.substring(0, doppelpunkt);
     final String port = doppelpunkt < 0 ? "" : gegenstelle.substring(doppelpunkt);
-    return new URI(uri.getScheme() + "://" + IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES) + port);
+    final String ascii;
+    try {
+      ascii = IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES);
+    } catch (final IllegalArgumentException e) {
+      // Der Host ist auch als internationaler Name keiner.
+      throw new IllegalArgumentException(ungueltig(adresse), e);
+    }
+    final String eingetragen =
+        Normalizer.normalize(host.toLowerCase(Locale.ROOT), Normalizer.Form.NFC);
+    // Auch die Rueckwandlung klein: IDN laesst reine ASCII-Teile wie Example.ORG, wie sie sind.
+    if (!IDN.toUnicode(ascii).toLowerCase(Locale.ROOT).equals(eingetragen)) {
+      throw new IllegalArgumentException(
+          "FBCRM_BASE_URL nennt einen Domainnamen, den Java anders in seine ASCII-Form umwandelt"
+              + " als ein Browser, etwa wegen eines ß. Bitte die ASCII-Form (Punycode) eintragen,"
+              + " so wie der Browser sie nach dem Kopieren der Adresse zeigt (xn--…): "
+              + adresse);
+    }
+    return new URI(uri.getScheme() + "://" + ascii + port);
   }
 
   private static String ungueltig(final String adresse) {

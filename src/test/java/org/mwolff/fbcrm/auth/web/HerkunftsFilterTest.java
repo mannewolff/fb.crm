@@ -292,6 +292,7 @@ class HerkunftsFilterTest {
     "https://büro.example.org:443, https://xn--bro-hoa.example.org",
     "https://büro.example.org:8443, https://xn--bro-hoa.example.org:8443",
     "http://münchen.de, http://xn--mnchen-3ya.de",
+    "https://büro.example.org, https://xn--bro-hoa.example.org",
     "https://crm.büro.example, https://crm.xn--bro-hoa.example"
   })
   void origin_ofAnAddressWithAnInternationalDomain_thenTheAsciiFormTheBrowserSends(
@@ -347,6 +348,7 @@ class HerkunftsFilterTest {
         "https://büro_intern.example.org",
         "https://büro.example.org:hafen",
         "https://:8443",
+        "https://FAẞ.example.org",
         "ftp://büro.example.org"
       })
   void origin_ofAnInternationalAddressWithoutAValidHost_thenRejectedAtStart(final String adresse) {
@@ -354,5 +356,49 @@ class HerkunftsFilterTest {
     assertThatIllegalArgumentException()
         .isThrownBy(() -> HerkunftsFilter.originVon(adresse))
         .withMessageContaining("FBCRM_BASE_URL");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://faß.example.org",
+        "https://straße.example.org",
+        "https://crm.faß.example.org:8443",
+        "https://σίσυφος.example.org",
+        "https://a‍b.example.org",
+        "https://a‌b.example.org",
+        "https://büro。example.org",
+        "https://ｂüro.example.org"
+      })
+  void filter_withADomainJavaConvertsUnlikeABrowser_thenRejectedAtStart(final String adresse) {
+    // When / Then — der Angriff aus Issue #644: Java macht aus faß.example.org den fremden Host
+    // fass.example.org, der Browser schickt xn--fa-hia.example.org. Statt die fremde Origin als
+    // eigene zu fuehren, startet die Instanz nicht und verlangt die ASCII-Form.
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> new HerkunftsFilter(adresse, false, new ObjectMapper()))
+        .withMessageContaining("FBCRM_BASE_URL")
+        .withMessageContaining("Punycode");
+  }
+
+  @Test
+  void post_fromTheSsDomainOfAnSzAddress_thenForbiddenAndTheOwnOriginPasses()
+      throws ServletException, IOException {
+    // Given — die Instanz unter https://faß.example.org, eingetragen in der ASCII-Form, die der
+    // Browser schickt; der Angreifer betreibt https://fass.example.org
+    final HerkunftsFilter eszett =
+        new HerkunftsFilter("https://xn--fa-hia.example.org", false, new ObjectMapper());
+    final MockHttpServletResponse fremd = new MockHttpServletResponse();
+    final MockHttpServletResponse eigen = new MockHttpServletResponse();
+
+    // When
+    final boolean vomAngreifer =
+        laesstDurch(eszett, anfrage("POST", "https://fass.example.org"), fremd);
+    final boolean vonDerInstanz =
+        laesstDurch(eszett, anfrage("POST", "https://xn--fa-hia.example.org"), eigen);
+
+    // Then
+    assertThat(vomAngreifer).isFalse();
+    assertThat(fremd.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+    assertThat(vonDerInstanz).isTrue();
   }
 }
