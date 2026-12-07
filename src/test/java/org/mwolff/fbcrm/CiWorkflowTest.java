@@ -15,6 +15,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.yaml.snakeyaml.LoaderOptions;
 import org.yaml.snakeyaml.Yaml;
 import org.yaml.snakeyaml.constructor.SafeConstructor;
@@ -47,12 +49,20 @@ class CiWorkflowTest {
    * ungepruefte Cast ist damit fuer jede gueltige Workflow-Datei richtig — und eine ungueltige soll
    * hier ohnehin scheitern.
    */
-  @SuppressWarnings("unchecked")
   private static Map<String, Object> workflow() throws IOException {
+    return alsWorkflow(workflowText());
+  }
+
+  /** Der Workflow als Text, mit Kommentaren — SnakeYAML verwirft sie beim Lesen. */
+  private static String workflowText() throws IOException {
+    return Files.readString(WURZEL.resolve(".github/workflows/ci.yml"), StandardCharsets.UTF_8);
+  }
+
+  /** Ein Workflow-Text als Abbildung; Cast-Begruendung wie bei {@link #workflow()}. */
+  @SuppressWarnings("unchecked")
+  private static Map<String, Object> alsWorkflow(final String text) {
     final Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
-    return (Map<String, Object>)
-        yaml.load(
-            Files.readString(WURZEL.resolve(".github/workflows/ci.yml"), StandardCharsets.UTF_8));
+    return (Map<String, Object>) yaml.load(text);
   }
 
   private static JsonNode config() throws IOException {
@@ -447,5 +457,125 @@ class CiWorkflowTest {
         }
       }
     }
+  }
+
+  // --- Auslieferung: jede Action an einer vollstaendigen Commit-SHA (Issue #640) ---------------
+
+  /** Eine vollstaendige Commit-SHA. Nur sie kann beim Upstream niemand mehr verschieben. */
+  private static final Pattern VOLLE_SHA = Pattern.compile("[0-9a-f]{40}");
+
+  /**
+   * Eine {@code uses:}-Zeile im Text: die Action an einer vollstaendigen SHA, dahinter ihre Version
+   * als Kommentar — wer die SHA spaeter erneuert, sieht, welche Fassung er geprueft hatte.
+   */
+  private static final Pattern USES_ZEILE =
+      Pattern.compile("^\\s*(?:-\\s+)?uses:\\s+[^@\\s]+@[0-9a-f]{40} # v\\d+\\.\\d+\\.\\d+$");
+
+  /** Der Commit, auf den der Angreifer jeden Tag und Branch von {@code actions/…} verschiebt. */
+  private static final String SCHADCODE = "badc0de".repeat(5) + "badcd";
+
+  /**
+   * Alle {@code uses:}-Eintraege eines Workflows — an jedem Schritt und an jedem Job, der einen
+   * wiederverwendbaren Workflow aufruft.
+   */
+  @SuppressWarnings("unchecked")
+  private static List<String> usesEintraege(final Map<String, Object> workflow) {
+    final List<String> eintraege = new ArrayList<>();
+    for (final Object job : ((Map<String, Object>) workflow.get("jobs")).values()) {
+      final Map<String, Object> abbildung = (Map<String, Object>) job;
+      if (abbildung.containsKey("uses")) {
+        eintraege.add(String.valueOf(abbildung.get("uses")));
+      }
+      final Object schritte = abbildung.get("steps");
+      if (schritte != null) {
+        for (final Map<String, Object> schritt : (List<Map<String, Object>>) schritte) {
+          if (schritt.containsKey("uses")) {
+            eintraege.add(String.valueOf(schritt.get("uses")));
+          }
+        }
+      }
+    }
+    return eintraege;
+  }
+
+  /**
+   * Der Commit, den GitHub fuer einen {@code uses:}-Eintrag ausfuehrt, nachdem ein Angreifer mit
+   * Schreibzugang zum Upstream jeden Tag und Branch auf seinen Commit verschoben hat. Eine
+   * vollstaendige SHA bezeichnet genau einen Commit; sie kann er nicht verschieben.
+   */
+  private static String nachDemAngriff(final String uses) {
+    final String verweis = uses.substring(uses.lastIndexOf('@') + 1);
+    return VOLLE_SHA.matcher(verweis).matches() ? verweis : SCHADCODE;
+  }
+
+  /** Die Commits, die ein Workflow nach dem Angriff ausfuehrt, in der Reihenfolge der Eintraege. */
+  private static List<String> ausgefuehrtNachDemAngriff(final Map<String, Object> workflow) {
+    return usesEintraege(workflow).stream().map(CiWorkflowTest::nachDemAngriff).toList();
+  }
+
+  @Test
+  void workflow_givenATagMovedUpstream_thenNoJobRunsTheAttackersCode() throws IOException {
+    // Given — der Angreifer hat v4 und jeden anderen Tag beim Upstream auf seinen Commit gesetzt
+    final List<String> eintraege = usesEintraege(workflow());
+
+    // When
+    final List<String> ausgefuehrt = ausgefuehrtNachDemAngriff(workflow());
+
+    // Then — jeder Schritt laeuft mit genau dem Commit, der im Workflow steht
+    assertThat(eintraege).isNotEmpty();
+    assertThat(ausgefuehrt).doesNotContain(SCHADCODE);
+    for (int i = 0; i < eintraege.size(); i++) {
+      assertThat(eintraege.get(i)).endsWith("@" + ausgefuehrt.get(i));
+    }
+  }
+
+  @Test
+  void workflow_givenTheCacheBackOnItsMovableTag_thenTheAttackersCodeWouldRun() throws IOException {
+    // Given — der Stand vor der Festlegung: actions/cache in verify und pit ueber den Tag v4
+    final Pattern festgelegt = Pattern.compile("actions/cache@[0-9a-f]{40} # v\\S+");
+    assertThat(festgelegt.matcher(workflowText()).results().count())
+        .as("actions/cache an einer SHA in verify und pit")
+        .isEqualTo(2);
+    final String vorher = festgelegt.matcher(workflowText()).replaceAll("actions/cache@v4");
+
+    // When
+    final List<String> ausgefuehrt = ausgefuehrtNachDemAngriff(alsWorkflow(vorher));
+
+    // Then — beide Aufrufe liefen mit dem Schadcode; die Gegenprobe zeigt, dass die Pruefung greift
+    assertThat(ausgefuehrt).filteredOn(SCHADCODE::equals).hasSize(2);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "actions/cache@v4",
+        "actions/cache@v4.3.0",
+        "actions/cache@main",
+        "actions/cache@0057852",
+        "actions/cache@0057852BFAA89A56745CBA8C7296529D2FC39830",
+        "actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830a"
+      })
+  void nachDemAngriff_givenAnythingButAFullSha_thenTheAttackerDecides(final String uses) {
+    // When / Then — Tag, Branch, kurze SHA: alles, was beim Upstream verschiebbar ist
+    assertThat(nachDemAngriff(uses)).isEqualTo(SCHADCODE);
+  }
+
+  @Test
+  void nachDemAngriff_givenAFullSha_thenRunsExactlyThatCommit() {
+    // When / Then
+    assertThat(nachDemAngriff("actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830"))
+        .isEqualTo("0057852bfaa89a56745cba8c7296529d2fc39830");
+  }
+
+  @Test
+  void workflow_givenEveryUsesLine_thenNamesItsVersionBehindTheSha() throws IOException {
+    // Given — die Kommentare kennt nur der Text, SnakeYAML verwirft sie
+    final List<String> zeilen =
+        workflowText().lines().filter(zeile -> zeile.matches("^\\s*(?:-\\s+)?uses:.*")).toList();
+
+    // When / Then — jede Zeile in der Form "uses: owner/action@<sha> # vX.Y.Z", und keine
+    // uses-Angabe des Workflows steht ausserhalb einer solchen Zeile
+    assertThat(zeilen).isNotEmpty().allMatch(zeile -> USES_ZEILE.matcher(zeile).matches());
+    assertThat(zeilen).hasSameSizeAs(usesEintraege(workflow()));
   }
 }
