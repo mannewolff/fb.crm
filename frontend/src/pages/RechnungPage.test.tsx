@@ -2621,10 +2621,17 @@ describe('RechnungPage — Zahlungserinnerung (#511, Kriterien 1, 2, 8, 11, 14 b
       .map(([, init]) => (init?.headers as Record<string, string> | undefined)?.['Idempotency-Key']);
   }
 
-  /** Oeffnet die Seite und wartet, bis die Rechnung da ist. */
+  /**
+   * Oeffnet die Seite und wartet, bis die Rechnung da und die Liste der Erinnerungen gelesen ist.
+   *
+   * Bis dahin ist die Taste zum Erzeugen gesperrt; gibt es keine Taste, ist nichts abzuwarten.
+   */
   async function oeffnen() {
     renderSeite();
     await screen.findByRole('heading', { level: 1, name: 'Rechnung RE-2026-0042' });
+    await waitFor(() => {
+      expect(erzeugenTaste()?.hasAttribute('disabled') ?? false).toBe(false);
+    });
   }
 
   test('Szenario: Erste Zahlungserinnerung zu einer überfälligen Rechnung', async () => {
@@ -2769,6 +2776,46 @@ describe('RechnungPage — Zahlungserinnerung (#511, Kriterien 1, 2, 8, 11, 14 b
 
     await screen.findByRole('heading', { name: /^Zahlungserinnerungen/u });
     expect(eintraege()).toHaveLength(1);
+  });
+
+  it('sperrt die Taste, bis die Liste der Erinnerungen gelesen ist, und behält danach die neue Erinnerung (Kriterium 8)', async () => {
+    // Die Liste haengt: Kaeme ihre Antwort erst nach dem Erzeugen an, ueberschriebe sie den neuen
+    // Eintrag. Darum laesst sich vorher gar nicht erst erzeugen.
+    const nutzer = userEvent.setup();
+    const liste = haltenderWeg();
+    const fetchMock = fetchNachPfad({
+      [WEG]: json(200, UEBERFAELLIG),
+      [WEG_ERINNERUNGEN]: liste.weg,
+      [WEG_ERINNERN]: json(201, ZWEITE),
+    });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: 'Rechnung RE-2026-0042' });
+
+    expect(screen.getByRole('button', { name: ERZEUGEN })).toBeDisabled();
+    expect(schluessel(fetchMock)).toHaveLength(0);
+
+    liste.freigeben(json(200, [ERINNERUNG]));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: ERZEUGEN })).toBeEnabled();
+    });
+    await nutzer.click(screen.getByRole('button', { name: ERZEUGEN }));
+
+    await waitFor(() => {
+      expect(eintraege()).toHaveLength(2);
+    });
+    expect(schluessel(fetchMock)).toHaveLength(1);
+  });
+
+  it('gibt die Taste auch frei, wenn die Liste der Erinnerungen nicht zu lesen war (E12)', async () => {
+    fetchNachPfad({ [WEG]: json(200, UEBERFAELLIG), [WEG_ERINNERUNGEN]: json(500, {}) });
+
+    renderSeite();
+    await screen.findByRole('heading', { level: 1, name: 'Rechnung RE-2026-0042' });
+
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: ERZEUGEN })).toBeEnabled();
+    });
   });
 
   it('sperrt die Taste, solange die Anfrage läuft (Kriterium 8, E2)', async () => {

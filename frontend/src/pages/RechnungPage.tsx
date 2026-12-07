@@ -1069,6 +1069,8 @@ function Rechnungsansicht() {
   const [eigene, setzeEigene] = useState<readonly EigeneEingabe[] | null>(null);
   // Die Zahlungserinnerungen der Rechnung; `null`, solange die Liste nicht zu lesen war (E12).
   const [erinnerungen, setzeErinnerungen] = useState<readonly Zahlungserinnerung[] | null>([]);
+  // Die Rechnung, deren Liste der Erinnerungen fertig gelesen ist — mit Erfolg oder ohne.
+  const [erinnerungenGelesenZu, setzeErinnerungenGelesenZu] = useState<number | null>(null);
   // Der Schluessel der laufenden Absicht; `null`, bis der naechste Klick einen bildet (E2).
   const [absicht, setzeAbsicht] = useState<string | null>(null);
   // Die eigenen Angaben, die der Zahlungserinnerung fehlen (E8).
@@ -1109,8 +1111,15 @@ function Rechnungsansicht() {
       .then(setzeErinnerungen)
       .catch(() => {
         setzeErinnerungen(null);
+      })
+      .finally(() => {
+        setzeErinnerungenGelesenZu(gestellteId);
       });
   }, [gestellteId]);
+
+  // Solange die Liste unterwegs ist, laesst sich nicht erzeugen: Ihre Antwort setzt die Liste als
+  // Ganzes und ueberschriebe einen Eintrag, den das Erzeugen inzwischen eingesetzt hat.
+  const erinnerungenUnterwegs = gestellteId !== null && erinnerungenGelesenZu !== gestellteId;
 
   const reihen = alsReihen(zeilen);
 
@@ -1552,7 +1561,7 @@ function Rechnungsansicht() {
             onClick={() => {
               void erinnern(rechnung);
             }}
-            disabled={laeuft}
+            disabled={laeuft || erinnerungenUnterwegs}
             symbol={<IconBellRinging size={SYMBOL_TASTE} stroke={1.8} />}
           >
             {ERINNERN}
