@@ -6,6 +6,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.net.IDN;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.util.List;
@@ -42,7 +43,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * <p><b>Die eigene Origin</b> stammt aus der oeffentlichen Adresse der Instanz ({@code
  * FBCRM_BASE_URL}, {@code fbcrm.mail.base-url}) und nicht aus den Koepfen der Anfrage: Eine aus
  * Kopfzeilen gebaute Adresse liesse sich faelschen (CLAUDE-security.md). Eine Adresse ohne Schema
- * {@code http} oder {@code https} oder ohne Host verhindert den Start.
+ * {@code http} oder {@code https} oder ohne Host verhindert den Start. Ein internationaler
+ * Domainname gilt in seiner ASCII-Form, so wie der Browser ihn schickt (Issue #642).
  *
  * <p><b>Im Entwicklungsbetrieb</b> ({@code FBCRM_DEV_MODE=true}) gilt zusaetzlich genau eine
  * weitere Origin als eigene: {@value #VITE_ORIGIN}, unter der der Browser die Oberflaeche vom
@@ -112,8 +114,10 @@ public final class HerkunftsFilter extends OncePerRequestFilter {
   static String originVon(final String adresse) {
     final URI uri;
     try {
-      uri = new URI(adresse);
-    } catch (final URISyntaxException e) {
+      uri = mitAsciiHost(new URI(adresse));
+    } catch (final URISyntaxException | IllegalArgumentException e) {
+      // IllegalArgumentException kommt aus IDN.toASCII: Der Host ist auch als internationaler
+      // Name keiner.
       throw new IllegalArgumentException(ungueltig(adresse), e);
     }
     final String schema = uri.getScheme() == null ? "" : uri.getScheme().toLowerCase(Locale.ROOT);
@@ -126,6 +130,32 @@ public final class HerkunftsFilter extends OncePerRequestFilter {
     return port == -1 || port == standardport
         ? schema + "://" + host
         : schema + "://" + host + ":" + port;
+  }
+
+  /**
+   * Dieselbe Adresse mit dem Host in seiner ASCII-Form (Issue #642).
+   *
+   * <p>{@link URI} erkennt einen Host nur aus ASCII-Zeichen. Bei einer Adresse mit internationalem
+   * Domainnamen wie {@code https://büro.example.org} liefert {@link URI#getHost()} {@code null},
+   * obwohl sie so im Browser steht. Der Browser schickt im Kopf {@code Origin} die ASCII-Form
+   * (Punycode), hier {@code https://xn--bro-hoa.example.org}; gegen sie wird verglichen. Der Port
+   * hinter dem letzten Doppelpunkt bleibt, wie er ist, und wird danach von {@link URI} geprueft.
+   *
+   * @param uri die Adresse, wie sie in {@code FBCRM_BASE_URL} steht
+   * @return die Adresse unveraendert, wenn {@link URI} ihren Host schon kennt oder sie keinen
+   *     nennt, sonst Schema, ASCII-Host und Port
+   * @throws URISyntaxException wenn Schema, ASCII-Host und Port zusammen keine Adresse ergeben
+   * @throws IllegalArgumentException wenn der Host kein gueltiger Domainname ist
+   */
+  private static URI mitAsciiHost(final URI uri) throws URISyntaxException {
+    final String gegenstelle = uri.getAuthority();
+    if (uri.getHost() != null || gegenstelle == null) {
+      return uri;
+    }
+    final int doppelpunkt = gegenstelle.lastIndexOf(':');
+    final String host = doppelpunkt < 0 ? gegenstelle : gegenstelle.substring(0, doppelpunkt);
+    final String port = doppelpunkt < 0 ? "" : gegenstelle.substring(doppelpunkt);
+    return new URI(uri.getScheme() + "://" + IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES) + port);
   }
 
   private static String ungueltig(final String adresse) {

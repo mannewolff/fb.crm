@@ -199,7 +199,8 @@ Signaturgeheimnis, und jeder könnte sich eine gültige Sitzung bauen:
   `openssl rand -base64 48`,
 - `FBCRM_BASE_URL` — die öffentliche Adresse der Instanz, etwa `https://crm.example.org`, genau so,
   wie sie im Browser oben steht; die Mail mit dem Code nennt sie als Klartext, damit erkennbar ist,
-  zu welcher Instanz der Code gehört. Zugleich nimmt fb.crm Änderungen nur von dieser Adresse an:
+  zu welcher Instanz der Code gehört. Eine Adresse mit Umlauten, etwa `https://büro.example.org`,
+  darf so eingetragen werden. Zugleich nimmt fb.crm Änderungen nur von dieser Adresse an:
   Jedes Speichern, Hochladen und Löschen, das von einer anderen Adresse ausgeht — auch von einer
   anderen Subdomain derselben Domain —, weist es ab. Weicht der Wert von der Adresse im Browser ab,
   etwa im Schema (`http` statt `https`) oder im Port, scheitert darum jedes Speichern. Nur im

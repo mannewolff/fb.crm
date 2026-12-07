@@ -282,4 +282,77 @@ class HerkunftsFilterTest {
     // Then
     assertThat(durch).isTrue();
   }
+
+  @ParameterizedTest
+  @CsvSource({
+    "https://büro.example.org, https://xn--bro-hoa.example.org",
+    "https://büro.example.org/, https://xn--bro-hoa.example.org",
+    "https://büro.example.org/fbcrm/, https://xn--bro-hoa.example.org",
+    "HTTPS://BÜRO.Example.ORG, https://xn--bro-hoa.example.org",
+    "https://büro.example.org:443, https://xn--bro-hoa.example.org",
+    "https://büro.example.org:8443, https://xn--bro-hoa.example.org:8443",
+    "http://münchen.de, http://xn--mnchen-3ya.de",
+    "https://crm.büro.example, https://crm.xn--bro-hoa.example"
+  })
+  void origin_ofAnAddressWithAnInternationalDomain_thenTheAsciiFormTheBrowserSends(
+      final String adresse, final String origin) {
+    // When / Then — der Fund aus Issue #642: URI kennt fuer büro.example.org keinen Host, der
+    // Browser schickt im Kopf Origin die ASCII-Form (Punycode)
+    assertThat(HerkunftsFilter.originVon(adresse)).isEqualTo(origin);
+  }
+
+  @Test
+  void filter_withAnInternationalDomainAsThePublicAddress_thenStartsAndTheOwnOriginPasses()
+      throws ServletException, IOException {
+    // Given — die Adresse so eingetragen, wie sie im Browser oben steht
+    final HerkunftsFilter umlaut =
+        new HerkunftsFilter("https://büro.example.org", false, new ObjectMapper());
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch =
+        laesstDurch(umlaut, anfrage("POST", "https://xn--bro-hoa.example.org"), antwort);
+
+    // Then
+    assertThat(durch).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://xn--bro-hoa.angreifer.org",
+        "https://angreifer.xn--bro-hoa.example.org",
+        "https://buro.example.org",
+        "http://xn--bro-hoa.example.org"
+      })
+  void post_fromAnotherOriginThanTheInternationalDomain_thenForbidden(final String origin)
+      throws ServletException, IOException {
+    // Given
+    final HerkunftsFilter umlaut =
+        new HerkunftsFilter("https://büro.example.org", false, new ObjectMapper());
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(umlaut, anfrage("POST", origin), antwort);
+
+    // Then
+    assertThat(durch).isFalse();
+    assertThat(antwort.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://nutzer@büro.example.org",
+        "https://büro_intern.example.org",
+        "https://büro.example.org:hafen",
+        "https://:8443",
+        "ftp://büro.example.org"
+      })
+  void origin_ofAnInternationalAddressWithoutAValidHost_thenRejectedAtStart(final String adresse) {
+    // When / Then — auch auf dem Weg ueber die ASCII-Form bleibt die Pruefung beim Start streng
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> HerkunftsFilter.originVon(adresse))
+        .withMessageContaining("FBCRM_BASE_URL");
+  }
 }
