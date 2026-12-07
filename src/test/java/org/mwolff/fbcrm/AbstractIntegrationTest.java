@@ -62,8 +62,15 @@ public abstract class AbstractIntegrationTest {
   private static final List<String> MIT_KENNZEICHEN =
       List.of("angebot_anlage", "rechnung", "rechnung_nachgetragen");
 
+  /**
+   * Die Verbindungsgrenze liegt ueber der Vorgabe von 100 (Issue #641): Jeder Anwendungskontext,
+   * den die Suite im Cache haelt, belegt die zehn Verbindungen seines Pools bis zum Ende des Laufs.
+   * Mit zehn Kontexten war die Vorgabe erreicht, und {@code AccountPersistenceIT} bekam fuer seine
+   * zweite Instanz keine Verbindung mehr.
+   */
   static final PostgreSQLContainer<?> POSTGRES =
-      new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"));
+      new PostgreSQLContainer<>(DockerImageName.parse("postgres:16-alpine"))
+          .withCommand("postgres", "-c", "fsync=off", "-c", "max_connections=300");
 
   /**
    * Dasselbe Abbild wie der Dienst {@code minio} in {@code docker-compose.yml}: {@code minio/minio}
