@@ -202,7 +202,9 @@ Signaturgeheimnis, und jeder könnte sich eine gültige Sitzung bauen:
   zu welcher Instanz der Code gehört. Zugleich nimmt fb.crm Änderungen nur von dieser Adresse an:
   Jedes Speichern, Hochladen und Löschen, das von einer anderen Adresse ausgeht — auch von einer
   anderen Subdomain derselben Domain —, weist es ab. Weicht der Wert von der Adresse im Browser ab,
-  etwa im Schema (`http` statt `https`) oder im Port, scheitert darum jedes Speichern,
+  etwa im Schema (`http` statt `https`) oder im Port, scheitert darum jedes Speichern. Nur im
+  Entwicklungsmodus (`FBCRM_DEV_MODE=true`) nimmt fb.crm Änderungen zusätzlich von
+  `http://localhost:5173` an, der Adresse des Entwicklungsservers der Oberfläche,
 - `FBCRM_DEV_MODE=false` — schaltet den Entwicklungsmodus ab; danach verweigert fb.crm den Start
   mit dem voreingestellten Signaturgeheimnis.
 

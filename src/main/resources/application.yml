@@ -107,6 +107,8 @@ fbcrm:
   # Einmalcode nennt sie als Klartext, und ihre Origin ist die einzige, von der ein schreibender
   # Aufruf angenommen wird (HerkunftsFilter, Issue #635). Aus der Anfrage laesst sie sich nicht
   # ableiten — eine aus Kopfzeilen gebaute Adresse waere faelschbar (CLAUDE-security.md).
+  # Im Entwicklungsbetrieb (dev-mode oben) gilt zusaetzlich http://localhost:5173, die Origin des
+  # Vite-Servers (Issue #641).
   mail:
     enabled: ${FBCRM_MAIL_ENABLED:false}
     from: ${FBCRM_MAIL_FROM:no-reply@fbcrm.local}

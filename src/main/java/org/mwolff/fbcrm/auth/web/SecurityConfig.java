@@ -6,6 +6,7 @@ import org.mwolff.fbcrm.auth.AuthProperties;
 import org.mwolff.fbcrm.auth.domain.AccountRepository;
 import org.mwolff.fbcrm.auth.domain.Role;
 import org.mwolff.fbcrm.auth.domain.SessionTokens;
+import org.mwolff.fbcrm.common.OperationsProperties;
 import org.mwolff.fbcrm.mail.MailProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -97,6 +98,7 @@ public class SecurityConfig {
   private final Clock clock;
   private final VerbotenAntwort verbotenAntwort;
   private final MailProperties mail;
+  private final OperationsProperties betrieb;
   private final ObjectMapper json;
 
   public SecurityConfig(
@@ -107,6 +109,7 @@ public class SecurityConfig {
       final Clock clock,
       final VerbotenAntwort verbotenAntwort,
       final MailProperties mail,
+      final OperationsProperties betrieb,
       final ObjectMapper json) {
     this.properties = properties;
     this.tokens = tokens;
@@ -115,6 +118,7 @@ public class SecurityConfig {
     this.clock = clock;
     this.verbotenAntwort = verbotenAntwort;
     this.mail = mail;
+    this.betrieb = betrieb;
     this.json = json;
   }
 
@@ -166,7 +170,7 @@ public class SecurityConfig {
                 fehler
                     .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
                     .accessDeniedHandler(verbotenAntwort))
-        .addFilterAt(new HerkunftsFilter(mail.baseUrl(), json), CsrfFilter.class)
+        .addFilterAt(new HerkunftsFilter(mail.baseUrl(), betrieb.devMode(), json), CsrfFilter.class)
         .addFilterBefore(
             new SessionAuthenticationFilter(properties, tokens, accounts, cookies, clock),
             UsernamePasswordAuthenticationFilter.class)

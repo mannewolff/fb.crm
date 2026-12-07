@@ -53,6 +53,7 @@ import org.mwolff.fbcrm.auth.web.SecurityConfig;
 import org.mwolff.fbcrm.auth.web.SessionCookieFactory;
 import org.mwolff.fbcrm.auth.web.VerbotenAntwort;
 import org.mwolff.fbcrm.common.Bearbeitungskonflikt;
+import org.mwolff.fbcrm.common.OperationsProperties;
 import org.mwolff.fbcrm.common.Urheber;
 import org.mwolff.fbcrm.common.web.Bedingungskopf;
 import org.mwolff.fbcrm.common.web.BedingungskopfKonfiguration;
@@ -1668,6 +1669,7 @@ class RechnungControllerTest {
     kontext.registerBean(
         MailProperties.class,
         () -> new MailProperties(false, "no-reply@fbcrm.local", "https://localhost"));
+    kontext.registerBean(OperationsProperties.class, () -> new OperationsProperties(false));
     kontext.registerBean(ObjectMapper.class, () -> new ObjectMapper());
     kontext.registerBean(
         RechnungController.class,

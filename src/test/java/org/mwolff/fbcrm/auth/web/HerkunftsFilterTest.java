@@ -18,7 +18,8 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 
 /**
- * Die Pruefung der Herkunft schreibender Aufrufe (Issue #635).
+ * Die Pruefung der Herkunft schreibender Aufrufe (Issue #635), im Entwicklungsbetrieb zusaetzlich
+ * mit der Origin des Vite-Servers (Issue #641).
  *
  * <p>Ob der Filter im Band der Sicherheitskette sitzt und den Angriff gegen den laufenden Server
  * abweist, belegt {@code HerkunftsPruefungIT}; hier steht die Entscheidung selbst, Fall fuer Fall.
@@ -28,8 +29,14 @@ class HerkunftsFilterTest {
   private static final String EIGENE_ORIGIN = "https://crm.example.org";
   private static final String PFAD = "/api/angebote/7/anlagen";
 
+  /** Die Vorgabe von {@code FBCRM_BASE_URL}: der lokale Stack hinter Caddy. */
+  private static final String LOKALER_STACK = "https://localhost";
+
+  /** Die Adresse, unter der der Browser die Oberflaeche vom Vite-Server laedt. */
+  private static final String VITE = "http://localhost:5173";
+
   private final HerkunftsFilter filter =
-      new HerkunftsFilter("https://crm.example.org", new ObjectMapper());
+      new HerkunftsFilter("https://crm.example.org", false, new ObjectMapper());
 
   private MockHttpServletRequest anfrage(final String methode, final String origin) {
     final MockHttpServletRequest anfrage = new MockHttpServletRequest(methode, PFAD);
@@ -42,9 +49,21 @@ class HerkunftsFilterTest {
   private boolean laesstDurch(
       final MockHttpServletRequest anfrage, final MockHttpServletResponse antwort)
       throws ServletException, IOException {
+    return laesstDurch(filter, anfrage, antwort);
+  }
+
+  private static boolean laesstDurch(
+      final HerkunftsFilter pruefung,
+      final MockHttpServletRequest anfrage,
+      final MockHttpServletResponse antwort)
+      throws ServletException, IOException {
     final MockFilterChain kette = new MockFilterChain();
-    filter.doFilter(anfrage, antwort, kette);
+    pruefung.doFilter(anfrage, antwort, kette);
     return kette.getRequest() != null;
+  }
+
+  private static HerkunftsFilter lokal(final boolean entwicklungsbetrieb) {
+    return new HerkunftsFilter(LOKALER_STACK, entwicklungsbetrieb, new ObjectMapper());
   }
 
   @ParameterizedTest
@@ -171,7 +190,7 @@ class HerkunftsFilterTest {
       throws ServletException, IOException {
     // Given
     final HerkunftsFilter mitSchraegstrich =
-        new HerkunftsFilter("https://crm.example.org/", new ObjectMapper());
+        new HerkunftsFilter("https://crm.example.org/", false, new ObjectMapper());
     final MockFilterChain kette = new MockFilterChain();
 
     // When
@@ -179,5 +198,88 @@ class HerkunftsFilterTest {
 
     // Then
     assertThat(kette.getRequest()).isNotNull();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE"})
+  void writingCall_fromViteInDevMode_thenPasses(final String methode)
+      throws ServletException, IOException {
+    // Given — der Fund aus Issue #641: Die Vorgabe erlaubt https://localhost, der Browser am
+    // Vite-Server meldet http://localhost:5173, und Vites Proxy schreibt die Origin nicht um.
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(lokal(true), anfrage(methode, VITE), antwort);
+
+    // Then
+    assertThat(durch).isTrue();
+    assertThat(antwort.getStatus()).isEqualTo(HttpStatus.OK.value());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE"})
+  void writingCall_fromViteOutsideDevMode_thenForbidden(final String methode)
+      throws ServletException, IOException {
+    // Given — ausserhalb des Entwicklungsbetriebs gilt allein die Origin aus FBCRM_BASE_URL
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(lokal(false), anfrage(methode, VITE), antwort);
+
+    // Then
+    assertThat(durch).isFalse();
+    assertThat(antwort.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+  }
+
+  @Test
+  void writingCall_fromTheOwnOriginInDevMode_thenStillPasses()
+      throws ServletException, IOException {
+    // Given — Vite und der lokale Stack hinter Caddy laufen nebeneinander
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(lokal(true), anfrage("POST", LOKALER_STACK), antwort);
+
+    // Then
+    assertThat(durch).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "https://angreifer.localhost",
+        "https://localhost:5173",
+        "http://localhost:5174",
+        "http://localhost",
+        "http://127.0.0.1:5173",
+        "http://angreifer.localhost:5173",
+        "http://localhost:5173.angreifer.org",
+        "null"
+      })
+  void post_fromAnyOtherOriginInDevMode_thenForbidden(final String origin)
+      throws ServletException, IOException {
+    // Given — der Entwicklungsbetrieb oeffnet genau eine weitere Origin, keine Klasse von ihnen
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(lokal(true), anfrage("POST", origin), antwort);
+
+    // Then
+    assertThat(durch).isFalse();
+    assertThat(antwort.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+  }
+
+  @Test
+  void filter_inDevModeWithViteAsThePublicAddress_thenStartsAndViteStillPasses()
+      throws ServletException, IOException {
+    // Given — wer FBCRM_BASE_URL selbst auf den Vite-Server stellt, nennt dieselbe Origin zweimal
+    final HerkunftsFilter doppelt = new HerkunftsFilter(VITE, true, new ObjectMapper());
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(doppelt, anfrage("POST", VITE), antwort);
+
+    // Then
+    assertThat(durch).isTrue();
   }
 }

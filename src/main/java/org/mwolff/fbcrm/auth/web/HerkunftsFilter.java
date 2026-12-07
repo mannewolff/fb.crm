@@ -8,6 +8,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -43,6 +44,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Kopfzeilen gebaute Adresse liesse sich faelschen (CLAUDE-security.md). Eine Adresse ohne Schema
  * {@code http} oder {@code https} oder ohne Host verhindert den Start.
  *
+ * <p><b>Im Entwicklungsbetrieb</b> ({@code FBCRM_DEV_MODE=true}) gilt zusaetzlich genau eine
+ * weitere Origin als eigene: {@value #VITE_ORIGIN}, unter der der Browser die Oberflaeche vom
+ * Vite-Server laedt (Issue #641). Dessen Proxy reicht {@code /api} an Spring Boot weiter, schreibt
+ * den Kopf {@code Origin} aber nicht um; ohne die Ausnahme scheiterte dort jedes Speichern samt
+ * Anmeldung. Ausserhalb des Entwicklungsbetriebs gilt allein die Origin aus {@code FBCRM_BASE_URL}.
+ *
  * <p>Die Abweisung ist ein 403 als RFC-9457 Problem Detail mit eigenem Satz — nicht dem der
  * Rollenpruefung, denn an der Rolle liegt es hier nicht.
  *
@@ -62,20 +69,34 @@ public final class HerkunftsFilter extends OncePerRequestFilter {
   /** Die Schemata einer Origin mit ihrem Standardport, den eine Origin nie nennt. */
   private static final Map<String, Integer> STANDARDPORT = Map.of("http", 80, "https", 443);
 
-  private final String eigeneOrigin;
+  /**
+   * Die Origin des Vite-Servers aus {@code frontend/vite.config.ts}, nur im Entwicklungsbetrieb.
+   */
+  static final String VITE_ORIGIN = "http://localhost:5173";
+
+  private final Set<String> eigeneOrigins;
   private final ObjectMapper json;
 
   /**
    * Legt den Filter fuer die oeffentliche Adresse der Instanz an.
    *
    * @param oeffentlicheAdresse die Adresse aus {@code FBCRM_BASE_URL}
+   * @param entwicklungsbetrieb ob {@code FBCRM_DEV_MODE} gesetzt ist; dann gilt auch die Origin des
+   *     Vite-Servers als eigene
    * @param json schreibt das Problem Detail der Abweisung
    * @throws IllegalArgumentException wenn die Adresse kein Schema {@code http}/{@code https} oder
    *     keinen Host traegt
    */
-  public HerkunftsFilter(final String oeffentlicheAdresse, final ObjectMapper json) {
+  public HerkunftsFilter(
+      final String oeffentlicheAdresse,
+      final boolean entwicklungsbetrieb,
+      final ObjectMapper json) {
     super();
-    this.eigeneOrigin = originVon(oeffentlicheAdresse);
+    final String eigene = originVon(oeffentlicheAdresse);
+    // Set.copyOf statt Set.of: Nennt FBCRM_BASE_URL selbst den Vite-Server, waeren beide gleich,
+    // und Set.of wiese das Duplikat mit einer Ausnahme beim Start ab.
+    this.eigeneOrigins =
+        entwicklungsbetrieb ? Set.copyOf(List.of(eigene, VITE_ORIGIN)) : Set.of(eigene);
     this.json = json;
   }
 
@@ -118,7 +139,7 @@ public final class HerkunftsFilter extends OncePerRequestFilter {
       final FilterChain filterChain)
       throws ServletException, IOException {
     final String origin = request.getHeader(HttpHeaders.ORIGIN);
-    if (LESEND.contains(request.getMethod()) || origin == null || eigeneOrigin.equals(origin)) {
+    if (LESEND.contains(request.getMethod()) || origin == null || eigeneOrigins.contains(origin)) {
       filterChain.doFilter(request, response);
       return;
     }
