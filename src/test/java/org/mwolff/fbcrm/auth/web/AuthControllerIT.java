@@ -179,7 +179,7 @@ class AuthControllerIT extends AbstractIntegrationTest {
     final ResponseEntity<String> unbekannteAdresse = melde(rest, "fremd@example.org", FALSCH);
 
     // Then — Kriterium 3: auch keine Kopfzeile verraet den Unterschied.
-    assertThat(ohneZeitstempel(unbekannteAdresse)).isEqualTo(ohneZeitstempel(falsch));
+    assertThat(ohneTransportangaben(unbekannteAdresse)).isEqualTo(ohneTransportangaben(falsch));
   }
 
   @Test
@@ -280,10 +280,19 @@ class AuthControllerIT extends AbstractIntegrationTest {
         .contains("Max-Age=2592000");
   }
 
-  private static HttpHeaders ohneZeitstempel(final ResponseEntity<String> antwort) {
+  /**
+   * Die Kopfzeilen der Antwort ohne das, was der Webserver je Verbindung setzt und die Anwendung
+   * nicht bestimmt: den Zeitstempel und die Angaben zur Verbindung. Ob Tomcat eine Verbindung offen
+   * haelt oder schliesst, haengt davon ab, wie viele Anfragen schon ueber sie liefen — zwei gleiche
+   * Antworten tragen darum einmal {@code Connection: close} und einmal {@code keep-alive} mit
+   * {@code Keep-Alive}.
+   */
+  private static HttpHeaders ohneTransportangaben(final ResponseEntity<String> antwort) {
     final HttpHeaders kopf = new HttpHeaders();
     kopf.putAll(antwort.getHeaders());
     kopf.remove(HttpHeaders.DATE);
+    kopf.remove(HttpHeaders.CONNECTION);
+    kopf.remove("Keep-Alive");
     return kopf;
   }
 
