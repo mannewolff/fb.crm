@@ -35,14 +35,27 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+      # Der Cache von setup-java deckt nur ~/.m2/repository. Ohne diesen Eintrag laedt der
+      # Wrapper Maven in jedem Lauf neu von Maven Central.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
       # Die Gates rufen "mvn" wie lokal; hier steht dahinter der Maven-Wrapper, damit CI die
-      # Maven-Version aus .mvn/wrapper faehrt und nicht die des Runners.
+      # Maven-Version aus .mvn/wrapper faehrt und nicht die des Runners. Der erste Aufruf holt
+      # Maven, falls der Cache leer ist — mit Wiederholung, denn antwortet Maven Central einmal
+      # nicht, waere der Lauf sonst rot, ohne dass ein Gate gelaufen ist.
       - name: Maven-Wrapper als mvn bereitstellen
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           printf '#!/bin/sh\nexec "%s/mvnw" "$@"\n' "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/bin/mvn"
           chmod +x "$RUNNER_TEMP/bin/mvn"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          for versuch in 1 2 3 4 5; do
+            "$GITHUB_WORKSPACE/mvnw" --version && exit 0
+            sleep $((versuch * 10))
+          done
+          exit 1
       # Bereich betrieb: Die Workflow-Config muss gueltiges JSON sein. Er steht vor dem langen
       # Maven-Lauf, damit eine kaputte Config in Sekunden scheitert.
       - id: gate-betrieb-json
@@ -67,12 +80,22 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
+      # Wrapper-Cache und Wiederholung wie im Job verify.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ hashFiles('.mvn/wrapper/maven-wrapper.properties') }}
       - name: Maven-Wrapper als mvn bereitstellen
         run: |
           mkdir -p "$RUNNER_TEMP/bin"
           printf '#!/bin/sh\nexec "%s/mvnw" "$@"\n' "$GITHUB_WORKSPACE" > "$RUNNER_TEMP/bin/mvn"
           chmod +x "$RUNNER_TEMP/bin/mvn"
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          for versuch in 1 2 3 4 5; do
+            "$GITHUB_WORKSPACE/mvnw" --version && exit 0
+            sleep $((versuch * 10))
+          done
+          exit 1
       - id: gate-pit
         continue-on-error: true
         run: mvn -Ppit -Dskip.frontend=true test

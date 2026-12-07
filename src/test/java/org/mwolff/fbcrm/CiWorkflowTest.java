@@ -281,6 +281,75 @@ class CiWorkflowTest {
   }
 
   @Test
+  void javaJobs_givenTheWrapper_thenKeepItsMavenDownloadInTheCache() throws IOException {
+    // When / Then — der Cache von setup-java deckt nur ~/.m2/repository; ohne diesen Eintrag
+    // laedt der Wrapper Maven in jedem Lauf neu von Maven Central.
+    for (final String job : List.of("verify", "pit")) {
+      final Map<String, Object> cache = mit(job, "actions/cache");
+      assertThat(cache).as("Job %s", job).containsEntry("path", "~/.m2/wrapper");
+      assertThat(String.valueOf(cache.get("key")))
+          .as("Job %s", job)
+          .contains("hashFiles('.mvn/wrapper/maven-wrapper.properties')");
+    }
+  }
+
+  @Test
+  void javaJobs_givenTheWrapper_thenFetchMavenWithRetriesBeforeTheFirstGate() throws IOException {
+    // When / Then — antwortet Maven Central einmal nicht, ist der Lauf sonst nach einer Sekunde
+    // rot, ohne dass ein Gate gelaufen ist.
+    for (final String job : List.of("verify", "pit")) {
+      final int holen = positionMitName(job, "Maven-Wrapper als mvn bereitstellen");
+      final String kommando = String.valueOf(schritte(job).get(holen).get("run"));
+
+      assertThat(kommando)
+          .as("Job %s", job)
+          .contains("for versuch in 1 2 3 4 5")
+          .contains("/mvnw\" --version && exit 0")
+          .contains("sleep");
+      assertThat(kommando.strip()).as("Job %s", job).endsWith("exit 1");
+      assertThat(holen).as("Job %s", job).isLessThan(ersterGate(job));
+      assertThat(positionMitAction(job, "actions/cache")).as("Job %s", job).isLessThan(holen);
+    }
+  }
+
+  /** Die Position des einzigen Schritts eines Jobs mit dem genannten {@code name}. */
+  private static int positionMitName(final String job, final String name) throws IOException {
+    final List<Integer> treffer = new ArrayList<>();
+    final List<Map<String, Object>> alle = schritte(job);
+    for (int i = 0; i < alle.size(); i++) {
+      if (name.equals(alle.get(i).get("name"))) {
+        treffer.add(i);
+      }
+    }
+    assertThat(treffer).as("Job %s traegt genau einen Schritt \"%s\"", job, name).hasSize(1);
+    return treffer.getFirst();
+  }
+
+  /** Die Position des einzigen Schritts eines Jobs, der die genannte Action benutzt. */
+  private static int positionMitAction(final String job, final String action) throws IOException {
+    final List<Integer> treffer = new ArrayList<>();
+    final List<Map<String, Object>> alle = schritte(job);
+    for (int i = 0; i < alle.size(); i++) {
+      if (String.valueOf(alle.get(i).get("uses")).startsWith(action + "@")) {
+        treffer.add(i);
+      }
+    }
+    assertThat(treffer).as("Job %s benutzt %s genau einmal", job, action).hasSize(1);
+    return treffer.getFirst();
+  }
+
+  /** Die Position des ersten Gate-Schritts eines Jobs. */
+  private static int ersterGate(final String job) throws IOException {
+    final List<Map<String, Object>> alle = schritte(job);
+    for (int i = 0; i < alle.size(); i++) {
+      if (String.valueOf(alle.get(i).get("id")).startsWith("gate-")) {
+        return i;
+      }
+    }
+    throw new AssertionError("Job " + job + " traegt kein Gate.");
+  }
+
+  @Test
   void frontend_givenThePackageFile_thenUsesItsNodeVersionAndTheMavenOne() throws IOException {
     // Given
     final JsonNode paket = JSON.readTree(WURZEL.resolve("frontend/package.json").toFile());
