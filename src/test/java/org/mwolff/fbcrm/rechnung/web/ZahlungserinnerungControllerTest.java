@@ -47,6 +47,7 @@ import org.mwolff.fbcrm.common.Urheber;
 import org.mwolff.fbcrm.common.web.Bedingungskopf;
 import org.mwolff.fbcrm.common.web.BedingungskopfKonfiguration;
 import org.mwolff.fbcrm.common.web.GlobalExceptionHandler;
+import org.mwolff.fbcrm.mail.MailProperties;
 import org.mwolff.fbcrm.rechnung.application.AnfrageGehoertZuAndererRechnung;
 import org.mwolff.fbcrm.rechnung.application.ErinnerungsangabenFehlen;
 import org.mwolff.fbcrm.rechnung.application.RechnungGeaendert;
@@ -484,6 +485,10 @@ class ZahlungserinnerungControllerTest {
     kontext.registerBean(AccountRepository.class, () -> konten);
     kontext.registerBean(SessionCookieFactory.class, SessionCookieFactory::new);
     kontext.registerBean(VerbotenAntwort.class, () -> new VerbotenAntwort(new ObjectMapper()));
+    kontext.registerBean(
+        MailProperties.class,
+        () -> new MailProperties(false, "no-reply@fbcrm.local", "https://localhost"));
+    kontext.registerBean(ObjectMapper.class, () -> new ObjectMapper());
     kontext.registerBean(
         ZahlungserinnerungController.class,
         () -> new ZahlungserinnerungController(erzeugen, lesen));

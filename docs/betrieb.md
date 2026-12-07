@@ -197,8 +197,12 @@ Signaturgeheimnis, und jeder könnte sich eine gültige Sitzung bauen:
 
 - `FBCRM_SESSION_SECRET` — ein eigenes Signaturgeheimnis für die Sitzungen, erzeugt mit
   `openssl rand -base64 48`,
-- `FBCRM_BASE_URL` — die öffentliche Adresse der Instanz, etwa `https://crm.example.org`; die Mail
-  mit dem Code nennt sie als Klartext, damit erkennbar ist, zu welcher Instanz der Code gehört,
+- `FBCRM_BASE_URL` — die öffentliche Adresse der Instanz, etwa `https://crm.example.org`, genau so,
+  wie sie im Browser oben steht; die Mail mit dem Code nennt sie als Klartext, damit erkennbar ist,
+  zu welcher Instanz der Code gehört. Zugleich nimmt fb.crm Änderungen nur von dieser Adresse an:
+  Jedes Speichern, Hochladen und Löschen, das von einer anderen Adresse ausgeht — auch von einer
+  anderen Subdomain derselben Domain —, weist es ab. Weicht der Wert von der Adresse im Browser ab,
+  etwa im Schema (`http` statt `https`) oder im Port, scheitert darum jedes Speichern,
 - `FBCRM_DEV_MODE=false` — schaltet den Entwicklungsmodus ab; danach verweigert fb.crm den Start
   mit dem voreingestellten Signaturgeheimnis.
 
@@ -331,7 +335,9 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
 
 Pflicht in der Server-`.env` sind `FBCRM_SESSION_SECRET` (`openssl rand -base64 48`),
-`FBCRM_BASE_URL` und `FBCRM_DOMAIN`; ohne sie bricht schon `docker compose config` ab. Das
+`FBCRM_BASE_URL` und `FBCRM_DOMAIN`; ohne sie bricht schon `docker compose config` ab.
+`FBCRM_BASE_URL` ist dabei `https://` gefolgt vom Wert aus `FBCRM_DOMAIN` — weicht sie ab, weist
+fb.crm jedes Speichern ab (Abschnitt „Betrieb unter eigenem Namen"). Das
 Overlay setzt `FBCRM_DEV_MODE` fest auf `false` — mit dem voreingestellten Secret startet die
 Anwendung dort nicht. Auch hier wirkt eine Änderung der `.env` erst nach dem Aufruf oben, nicht
 nach `docker compose restart`.

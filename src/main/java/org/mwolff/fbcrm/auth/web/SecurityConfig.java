@@ -1,10 +1,12 @@
 package org.mwolff.fbcrm.auth.web;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Clock;
 import org.mwolff.fbcrm.auth.AuthProperties;
 import org.mwolff.fbcrm.auth.domain.AccountRepository;
 import org.mwolff.fbcrm.auth.domain.Role;
 import org.mwolff.fbcrm.auth.domain.SessionTokens;
+import org.mwolff.fbcrm.mail.MailProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -16,6 +18,7 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.CsrfFilter;
 
 /**
  * Die Zugangsregel der Anwendung (K1).
@@ -26,11 +29,14 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * SPA-Fallback (E20). Jeder andere Pfad unter {@code /api} oder {@code /actuator} verlangt eine
  * Sitzung.
  *
- * <p><b>Kein CSRF-Synchronizer-Token.</b> Das Session-Cookie traegt {@code SameSite=Strict} und
- * wird deshalb nie bei einem Aufruf gesendet, der von einer fremden Seite ausgeht — damit faellt
- * die Voraussetzung eines CSRF-Angriffs weg (CLAUDE-security.md). Ein zusaetzliches Token braechte
- * keinen weiteren Schutz, aber einen zweiten Weg, auf dem eine Anmeldung scheitern kann. Faellt
- * {@code SameSite=Strict} jemals weg, muss das Token hier wieder hinein.
+ * <p><b>Kein CSRF-Synchronizer-Token, sondern die Pruefung der Herkunft</b> (Issue #635). Das
+ * Session-Cookie traegt {@code SameSite=Strict} und wird nie bei einem Aufruf gesendet, der von
+ * einer fremden <i>Site</i> ausgeht. Eine fremde Subdomain derselben registrierbaren Domain ist
+ * aber dieselbe Site, und von dort kaeme ein schreibender Aufruf mit der Sitzung an. Den haelt der
+ * {@link HerkunftsFilter} auf: Jeder schreibende Aufruf, dessen {@code Origin} nicht die eigene der
+ * Instanz ({@code FBCRM_BASE_URL}) ist, endet mit 403. Er sitzt an der Stelle des abgeschalteten
+ * {@code CsrfFilter}, also vor der Sitzungspruefung. Faellt {@code SameSite=Strict} jemals weg,
+ * bleibt die Pruefung der Herkunft die Abwehr; das Frontend braucht dafuer kein Token.
  *
  * <p><b>Warum {@code /actuator/env} und Konsorten nicht in der Liste stehen:</b> Sie existieren gar
  * nicht — {@code management.endpoints.web.exposure.include} laesst nur {@code health} und {@code
@@ -61,9 +67,10 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * VerbotenAntwort} mit 403 als Problem Detail (A9); fehlt die Sitzung, bleibt es beim nackten 401.
  *
  * <p>Reines Wiring ohne eigene Entscheidung im Code — den Handler mit Verhalten traegt {@link
- * VerbotenAntwort}. Dass die Regel greift, weisen {@code AccessRuleIT}, {@code RollenZugangIT} und
- * {@code SecurityHeadersIT} gegen den laufenden Server nach. Deshalb ist die Klasse vom
- * Mutationstest ausgenommen (CLAUDE-java.md §5.2).
+ * VerbotenAntwort}, die Entscheidung ueber die Herkunft {@link HerkunftsFilter}. Dass die Regel
+ * greift, weisen {@code AccessRuleIT}, {@code RollenZugangIT}, {@code SecurityHeadersIT} und {@code
+ * HerkunftsPruefungIT} gegen den laufenden Server nach. Deshalb ist die Klasse vom Mutationstest
+ * ausgenommen (CLAUDE-java.md §5.2).
  */
 @Configuration
 @EnableWebSecurity
@@ -89,6 +96,8 @@ public class SecurityConfig {
   private final SessionCookieFactory cookies;
   private final Clock clock;
   private final VerbotenAntwort verbotenAntwort;
+  private final MailProperties mail;
+  private final ObjectMapper json;
 
   public SecurityConfig(
       final AuthProperties properties,
@@ -96,13 +105,17 @@ public class SecurityConfig {
       final AccountRepository accounts,
       final SessionCookieFactory cookies,
       final Clock clock,
-      final VerbotenAntwort verbotenAntwort) {
+      final VerbotenAntwort verbotenAntwort,
+      final MailProperties mail,
+      final ObjectMapper json) {
     this.properties = properties;
     this.tokens = tokens;
     this.accounts = accounts;
     this.cookies = cookies;
     this.clock = clock;
     this.verbotenAntwort = verbotenAntwort;
+    this.mail = mail;
+    this.json = json;
   }
 
   /*
@@ -153,6 +166,7 @@ public class SecurityConfig {
                 fehler
                     .authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED))
                     .accessDeniedHandler(verbotenAntwort))
+        .addFilterAt(new HerkunftsFilter(mail.baseUrl(), json), CsrfFilter.class)
         .addFilterBefore(
             new SessionAuthenticationFilter(properties, tokens, accounts, cookies, clock),
             UsernamePasswordAuthenticationFilter.class)

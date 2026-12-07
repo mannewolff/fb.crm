@@ -57,6 +57,7 @@ import org.mwolff.fbcrm.common.Urheber;
 import org.mwolff.fbcrm.common.web.Bedingungskopf;
 import org.mwolff.fbcrm.common.web.BedingungskopfKonfiguration;
 import org.mwolff.fbcrm.common.web.GlobalExceptionHandler;
+import org.mwolff.fbcrm.mail.MailProperties;
 import org.mwolff.fbcrm.rechnung.application.AbrechenbareAngeboteUseCase;
 import org.mwolff.fbcrm.rechnung.application.Abrechnungsangabe;
 import org.mwolff.fbcrm.rechnung.application.AbrechnungsstandUseCase;
@@ -1664,6 +1665,10 @@ class RechnungControllerTest {
     kontext.registerBean(AccountRepository.class, () -> konten);
     kontext.registerBean(SessionCookieFactory.class, SessionCookieFactory::new);
     kontext.registerBean(VerbotenAntwort.class, () -> new VerbotenAntwort(new ObjectMapper()));
+    kontext.registerBean(
+        MailProperties.class,
+        () -> new MailProperties(false, "no-reply@fbcrm.local", "https://localhost"));
+    kontext.registerBean(ObjectMapper.class, () -> new ObjectMapper());
     kontext.registerBean(
         RechnungController.class,
         () -> new RechnungController(lesen, aendern, loeschen, stellen, zustand, storno, dokument));

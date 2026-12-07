@@ -1,0 +1,183 @@
+package org.mwolff.fbcrm.auth.web;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.ServletException;
+import java.io.IOException;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockFilterChain;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+
+/**
+ * Die Pruefung der Herkunft schreibender Aufrufe (Issue #635).
+ *
+ * <p>Ob der Filter im Band der Sicherheitskette sitzt und den Angriff gegen den laufenden Server
+ * abweist, belegt {@code HerkunftsPruefungIT}; hier steht die Entscheidung selbst, Fall fuer Fall.
+ */
+class HerkunftsFilterTest {
+
+  private static final String EIGENE_ORIGIN = "https://crm.example.org";
+  private static final String PFAD = "/api/angebote/7/anlagen";
+
+  private final HerkunftsFilter filter =
+      new HerkunftsFilter("https://crm.example.org", new ObjectMapper());
+
+  private MockHttpServletRequest anfrage(final String methode, final String origin) {
+    final MockHttpServletRequest anfrage = new MockHttpServletRequest(methode, PFAD);
+    if (origin != null) {
+      anfrage.addHeader(HttpHeaders.ORIGIN, origin);
+    }
+    return anfrage;
+  }
+
+  private boolean laesstDurch(
+      final MockHttpServletRequest anfrage, final MockHttpServletResponse antwort)
+      throws ServletException, IOException {
+    final MockFilterChain kette = new MockFilterChain();
+    filter.doFilter(anfrage, antwort, kette);
+    return kette.getRequest() != null;
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE"})
+  void writingCall_fromForeignSubdomain_thenForbiddenAsProblemDetail(final String methode)
+      throws ServletException, IOException {
+    // Given
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(anfrage(methode, "https://angreifer.example.org"), antwort);
+
+    // Then
+    assertThat(durch).isFalse();
+    assertThat(antwort.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+    assertThat(antwort.getContentType()).isEqualTo(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+    assertThat(antwort.getContentAsString())
+        .contains("\"status\":403")
+        .contains("\"detail\":\"" + HerkunftsFilter.FREMDE_HERKUNFT_DETAIL + "\"");
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "null",
+        "http://crm.example.org",
+        "https://crm.example.org:8443",
+        "https://crm.example.org.angreifer.org",
+        "https://example.org",
+        ""
+      })
+  void post_fromAnyOtherOrigin_thenForbidden(final String origin)
+      throws ServletException, IOException {
+    // Given
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(anfrage("POST", origin), antwort);
+
+    // Then
+    assertThat(durch).isFalse();
+    assertThat(antwort.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"POST", "PUT", "PATCH", "DELETE"})
+  void writingCall_fromTheOwnOrigin_thenPasses(final String methode)
+      throws ServletException, IOException {
+    // Given
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(anfrage(methode, EIGENE_ORIGIN), antwort);
+
+    // Then
+    assertThat(durch).isTrue();
+    assertThat(antwort.getStatus()).isEqualTo(HttpStatus.OK.value());
+  }
+
+  @Test
+  void writingCall_withoutOrigin_thenPasses() throws ServletException, IOException {
+    // Given — kein Browser: Ein Browser schickt bei jedem schreibenden Aufruf einer fremden Seite
+    // eine Origin mit, ohne Kopf kommt der Aufruf aus keiner Seite.
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(anfrage("POST", null), antwort);
+
+    // Then
+    assertThat(durch).isTrue();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"GET", "HEAD", "OPTIONS", "TRACE"})
+  void readingCall_fromForeignSubdomain_thenPasses(final String methode)
+      throws ServletException, IOException {
+    // Given
+    final MockHttpServletResponse antwort = new MockHttpServletResponse();
+
+    // When
+    final boolean durch = laesstDurch(anfrage(methode, "https://angreifer.example.org"), antwort);
+
+    // Then
+    assertThat(durch).isTrue();
+  }
+
+  @ParameterizedTest
+  @CsvSource({
+    "https://crm.example.org, https://crm.example.org",
+    "https://crm.example.org/, https://crm.example.org",
+    "https://crm.example.org/fbcrm/, https://crm.example.org",
+    "HTTPS://CRM.Example.ORG, https://crm.example.org",
+    "https://crm.example.org:443, https://crm.example.org",
+    "https://crm.example.org:8443, https://crm.example.org:8443",
+    "http://localhost:80, http://localhost",
+    "http://localhost:5173, http://localhost:5173",
+    "http://localhost:443, http://localhost:443",
+    "https://localhost:80, https://localhost:80"
+  })
+  void origin_ofThePublicAddress_thenSchemeHostAndNonDefaultPort(
+      final String adresse, final String origin) {
+    // When / Then
+    assertThat(HerkunftsFilter.originVon(adresse)).isEqualTo(origin);
+  }
+
+  @ParameterizedTest
+  @ValueSource(
+      strings = {
+        "crm.example.org",
+        "/nur/ein/pfad",
+        "ftp://crm.example.org",
+        "https://",
+        "https:crm.example.org"
+      })
+  void origin_ofAnAddressWithoutSchemeOrHost_thenRejectedAtStart(final String adresse) {
+    // When / Then
+    assertThatIllegalArgumentException()
+        .isThrownBy(() -> HerkunftsFilter.originVon(adresse))
+        .withMessageContaining("FBCRM_BASE_URL");
+  }
+
+  @Test
+  void filter_withTrailingSlashInThePublicAddress_thenOwnOriginStillPasses()
+      throws ServletException, IOException {
+    // Given
+    final HerkunftsFilter mitSchraegstrich =
+        new HerkunftsFilter("https://crm.example.org/", new ObjectMapper());
+    final MockFilterChain kette = new MockFilterChain();
+
+    // When
+    mitSchraegstrich.doFilter(anfrage("POST", EIGENE_ORIGIN), new MockHttpServletResponse(), kette);
+
+    // Then
+    assertThat(kette.getRequest()).isNotNull();
+  }
+}

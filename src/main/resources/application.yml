@@ -104,8 +104,9 @@ fbcrm:
     trusted-proxies: ${FBCRM_TRUSTED_PROXIES:}
   # Der Mailversand (MailProperties). Default aus: Wer Mail hinausschicken will, sagt es
   # ausdruecklich. FBCRM_BASE_URL ist die oeffentliche Adresse der Instanz; die Mail mit dem
-  # Einmalcode nennt sie als Klartext. Aus der Anfrage laesst sie sich nicht ableiten — eine aus
-  # Kopfzeilen gebaute Adresse waere faelschbar (CLAUDE-security.md).
+  # Einmalcode nennt sie als Klartext, und ihre Origin ist die einzige, von der ein schreibender
+  # Aufruf angenommen wird (HerkunftsFilter, Issue #635). Aus der Anfrage laesst sie sich nicht
+  # ableiten — eine aus Kopfzeilen gebaute Adresse waere faelschbar (CLAUDE-security.md).
   mail:
     enabled: ${FBCRM_MAIL_ENABLED:false}
     from: ${FBCRM_MAIL_FROM:no-reply@fbcrm.local}
